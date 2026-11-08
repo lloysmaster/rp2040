@@ -35,9 +35,9 @@ static float angle_pitch = 0.0f;
 static float angle_yaw = 0.0f;
 
 
-#define PID_KP_MAX 50.0f
-#define PID_KI_MAX 5.0f
-#define PID_KD_MAX 5.0f
+#define PID_KP_MAX 90.0f
+#define PID_KI_MAX 10.0f
+#define PID_KD_MAX 10.0f
 #define PID_KFF_MAX 5.0f
 
 
@@ -73,9 +73,9 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) 
     ff_gain[axis] = kff;
     // Mismos límites que en attitude_init(); pid_init además resetea el integrador
     switch (axis) {
-        case 0: pid_init(&roll_pid,  kp, ki, kd, 500.0f, 2000.0f); break;
-        case 1: pid_init(&pitch_pid, kp, ki, kd, 500.0f, 2000.0f); break;
-        case 2: pid_init(&yaw_pid,   kp, ki, kd, 300.0f, 1500.0f); break;
+        case 0: pid_init(&roll_pid,  kp, ki, kd, 500.0f, 200.0f); break;
+        case 1: pid_init(&pitch_pid, kp, ki, kd, 500.0f, 200.0f); break;
+        case 2: pid_init(&yaw_pid,   kp, ki, kd, 300.0f, 100.0f); break;
     }
         // pid_init puso kff en 0: se vuelve a aplicar el feedforward de ese eje
     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
@@ -156,9 +156,9 @@ static void apply_sensor_filter(const q16_16 gyro[3], float filtered[3], float d
 }
 
 void attitude_init(void) {
-    pid_init(&roll_pid, 38.0f, 0.11f, 0.008f, 500.0f, 2000.0f);
-    pid_init(&pitch_pid, 38.0f, 0.11f, 0.008f, 500.0f, 2000.0f);
-    pid_init(&yaw_pid, 38.0f, 0.1f, 0.0f, 300.0f, 1500.0f);
+    pid_init(&roll_pid, 65.0f, 0.3f, 0.009f, 500.0f, 200.0f);
+    pid_init(&pitch_pid, 65.0f, 0.3f, 0.009f, 500.0f, 200.0f);
+    pid_init(&yaw_pid, 80.0f, 0.25f, 0.0f, 300.0f, 100.0f);
     for (int i = 0; i < 3; ++i) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
     }

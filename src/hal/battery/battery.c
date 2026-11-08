@@ -14,12 +14,12 @@ static uint32_t last_sample_us = 0;
 
 static float read_adc_volts(uint8_t input) {
     adc_select_input(input);
-    const uint16_t raw = adc_read();
-    return ((float)raw * BATTERY_ADC_VREF_V) / BATTERY_ADC_MAX;
+    return ((float)adc_read() * BATTERY_ADC_VREF_V) / BATTERY_ADC_MAX;
 }
 
 static float read_pack_voltage(void) {
-    return read_adc_volts(BATTERY_VOLTAGE_ADC_INPUT) * BATTERY_VOLTAGE_DIVIDER;
+    adc_select_input(BATTERY_VOLTAGE_ADC_INPUT);
+    return (float)adc_read() * BATTERY_VOLTS_PER_COUNT;
 }
 
 static float read_pack_current(void) {
@@ -46,10 +46,7 @@ void battery_init(void) {
     }
     voltage_filtered_v = sum / 16.0f;
 
-    uint8_t cells = (uint8_t)((voltage_filtered_v / BATTERY_CELL_MAX_V) + 0.99f);
-    if (cells < 1) cells = 1;
-    if (cells > 8) cells = 8;
-    battery_state.cell_count = cells;
+    battery_state.cell_count = BATTERY_CELL_COUNT;
 
     last_sample_us = time_us_32();
     battery_update();

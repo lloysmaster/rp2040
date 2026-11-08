@@ -1,33 +1,44 @@
 #ifndef CONFIG_BATTERY_H
 #define CONFIG_BATTERY_H
 
-// --- Sensado de batería (telemetría CRSF BATTERY_SENSOR) ---
-// Divisor resistivo de tensión conectado a ADC0 (GP26) y sensor de corriente
-// opcional conectado a ADC1 (GP27). Ajustar según el hardware real.
-
 #define BATTERY_VOLTAGE_ADC_PIN   26
 #define BATTERY_VOLTAGE_ADC_INPUT 0
 
 #define BATTERY_CURRENT_ADC_PIN   27
 #define BATTERY_CURRENT_ADC_INPUT 1
-
-// Poner en 0 si no hay sensor de corriente conectado (se reporta 0 A)
 #define BATTERY_CURRENT_SENSOR_ENABLED 0
 
-// Referencia y resolución del ADC de la RP2040
 #define BATTERY_ADC_VREF_V 3.3f
 #define BATTERY_ADC_MAX    4095.0f
 
-// Relación del divisor: Vbat = Vadc * BATTERY_VOLTAGE_DIVIDER
-// Ejemplo típico para 6S con R1=100k y R2=10k -> (100k + 10k) / 10k = 11.0
-#define BATTERY_VOLTAGE_DIVIDER 4.0303f
+// ---- Lo único que hay que tocar ------------------------------------------
+#define BATTERY_CELL_COUNT 4          // 3 -> 3S, 4 -> 4S
+#define BATTERY_R1_OHMS    47000u     // entre V+ batería y el pin ADC
+#define BATTERY_R2_OHMS    10000u     // entre el pin ADC y GND
+// --------------------------------------------------------------------------
 
-// Sensor de corriente: salida lineal (ej. ACS712 / sensor del PDB)
-#define BATTERY_CURRENT_OFFSET_V   0.0f   // Tensión de salida con 0 A
-#define BATTERY_CURRENT_SCALE_A_V  40.0f  // Amperios por voltio de salida
+// Rango por celda (en mV enteros para poder validar en compilación)
+#define BATTERY_CELL_MIN_MV 3400u
+#define BATTERY_CELL_MAX_MV 4200u
+#define BATTERY_CELL_MIN_V  ((float)BATTERY_CELL_MIN_MV / 1000.0f)
+#define BATTERY_CELL_MAX_V  ((float)BATTERY_CELL_MAX_MV / 1000.0f)
 
-// Rango de tensión por celda usado para estimar el porcentaje restante
-#define BATTERY_CELL_MIN_V 3.40f
-#define BATTERY_CELL_MAX_V 4.20f
+// Todo lo siguiente lo resuelve el compilador
+#define BATTERY_PACK_MAX_V      ((float)BATTERY_CELL_COUNT * BATTERY_CELL_MAX_V)
+#define BATTERY_VOLTAGE_DIVIDER ((float)(BATTERY_R1_OHMS + BATTERY_R2_OHMS) / (float)BATTERY_R2_OHMS)
+
+// Voltios de batería por cada cuenta del ADC: Vbat = raw * BATTERY_VOLTS_PER_COUNT
+#define BATTERY_VOLTS_PER_COUNT \
+    (BATTERY_ADC_VREF_V / BATTERY_ADC_MAX * BATTERY_VOLTAGE_DIVIDER)
+
+// Sensor de corriente
+#define BATTERY_CURRENT_OFFSET_V   0.0f
+#define BATTERY_CURRENT_SCALE_A_V  40.0f
+
+// Validación: con la batería llena el pin no debe superar 3.3 V
+_Static_assert(
+    ((unsigned long long)BATTERY_CELL_COUNT * BATTERY_CELL_MAX_MV * BATTERY_R2_OHMS)
+        / (BATTERY_R1_OHMS + BATTERY_R2_OHMS) <= 3300ull,
+    "Divisor de bateria: el ADC superaria 3.3 V con la bateria llena");
 
 #endif // CONFIG_BATTERY_H
