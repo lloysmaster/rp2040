@@ -35,9 +35,9 @@ static float angle_pitch = 0.0f;
 static float angle_yaw = 0.0f;
 
 
-#define PID_KP_MAX 90.0f
-#define PID_KI_MAX 10.0f
-#define PID_KD_MAX 10.0f
+#define PID_KP_MAX 250.0f
+#define PID_KI_MAX 150.0f
+#define PID_KD_MAX 90.0f
 #define PID_KFF_MAX 5.0f
 
 
@@ -156,9 +156,9 @@ static void apply_sensor_filter(const q16_16 gyro[3], float filtered[3], float d
 }
 
 void attitude_init(void) {
-    pid_init(&roll_pid, 65.0f, 0.3f, 0.009f, 500.0f, 200.0f);
-    pid_init(&pitch_pid, 65.0f, 0.3f, 0.009f, 500.0f, 200.0f);
-    pid_init(&yaw_pid, 80.0f, 0.25f, 0.0f, 300.0f, 100.0f);
+    pid_init(&roll_pid, 145.0f, 100.0f, 0.4f, 500.0f, 200.0f);
+    pid_init(&pitch_pid, 145.0f, 100.0f, 0.4f, 500.0f, 200.0f);
+    pid_init(&yaw_pid, 180.0f, 80.0f, 0.0f, 300.0f, 100.0f);
     for (int i = 0; i < 3; ++i) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
     }
