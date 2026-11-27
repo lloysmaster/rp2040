@@ -11,7 +11,7 @@ Qué hace:
 - Permite **ajustar los PID en vuelo** (con los motores desarmados) desde el control.
 
 > ⚠️ **Seguridad:** probá siempre con las **hélices quitadas**. Este firmware está en desarrollo y los PID todavía se están tuneando.
-
+[![Ver video en YouTube](https://img.youtube.com/vi/ud4n6kZlHIc/maxresdefault.jpg)](https://www.youtube.com/shorts/ud4n6kZlHIc)
 ---
 
 ## Contenido
