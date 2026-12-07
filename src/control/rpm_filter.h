@@ -4,11 +4,13 @@
 // Filtro RPM del giroscopio en punto fijo (señal Q16.16, coeficientes Q2.30).
 // Un notch por motor y armónico, aplicado a cada eje. Los coeficientes dependen
 // solo de (motor, armónico), así que se calculan una vez y se comparten entre
-// los tres ejes. Se recalcula UN notch por llamada a rpm_filter_update(), así el
-// costo de seno/coseno es constante por iteración del bucle.
+// los tres ejes. En cada llamada a rpm_filter_update() se recalculan hasta
+// RPM_FILTER_UPDATES_PER_CALL notches (round-robin), así el costo de seno/coseno
+// está acotado por iteración del bucle.
 //
 // Uso:
 //   rpm_filter_init(&f, LOOP_FREQ_HZ, 5.0f, 100.0f);
+//   rpm_filter_set_harmonic_q(&f, 0, 3.0f);   // opcional: Q distinto por armónico
 //   cada iteración:  rpm_filter_set_motor_hz(&f, m, rpm_mecanico / 60.0f)  (o 0 si no hay dato)
 //                    rpm_filter_update(&f);
 //                    v = rpm_filter_apply(&f, eje, v);
@@ -24,6 +26,14 @@
 #define RPM_FILTER_MAX_FRAC   0.45f   // fraccion de fs: por encima el notch se desactiva
 #define RPM_FILTER_HYST_HZ    2.0f    // no se recalcula si la frecuencia se movio menos (sin/cos en float por software son caros)
 
+// Notches recalculados por llamada. Con 12 notches y 1 por ciclo, cada notch se
+// actualiza cada 12 ciclos (6 ms a 2 kHz): en un golpe de gas el motor se mueve
+// mas rapido que eso y el notch queda desfasado del pico. Con 2 la latencia
+// baja a 3 ms. La histeresis evita que esto cueste algo en crucero.
+#ifndef RPM_FILTER_UPDATES_PER_CALL
+#define RPM_FILTER_UPDATES_PER_CALL 2
+#endif
+
 // Notch con b2 = b0 y a1 = b1: solo 3 coeficientes distintos.
 typedef struct {
     int32_t b0, b1, a2;
@@ -38,7 +48,8 @@ typedef struct {
 } rpm_notch_state_t;
 
 typedef struct {
-    float fs_hz, q, min_hz;
+    float fs_hz, min_hz;
+    float q[RPM_FILTER_HARMONICS];       // Q de cada armonico
     float motor_hz[RPM_FILTER_MOTORS];   // frecuencia mecanica (rpm / 60); <= 0 = sin dato
     rpm_notch_coef_t coef[RPM_FILTER_MOTORS][RPM_FILTER_HARMONICS];
     rpm_notch_state_t st[RPM_FILTER_AXES][RPM_FILTER_MOTORS][RPM_FILTER_HARMONICS];
@@ -47,9 +58,11 @@ typedef struct {
 
 static inline void rpm_filter_init(rpm_filter_t *f, float fs_hz, float q, float min_hz) {
     f->fs_hz = fs_hz;
-    f->q = q;
     f->min_hz = min_hz;
     f->next = 0;
+    for (int h = 0; h < RPM_FILTER_HARMONICS; ++h) {
+        f->q[h] = q;
+    }
     for (int m = 0; m < RPM_FILTER_MOTORS; ++m) {
         f->motor_hz[m] = 0.0f;
         for (int h = 0; h < RPM_FILTER_HARMONICS; ++h) {
@@ -60,6 +73,14 @@ static inline void rpm_filter_init(rpm_filter_t *f, float fs_hz, float q, float 
                 f->st[a][m][h].primed = false;
             }
         }
+    }
+}
+
+// harmonic: 0 = fundamental (giro del rotor, desbalance), 1 = 2x (paso de pala
+// en una bipala), 2 = 3x.
+static inline void rpm_filter_set_harmonic_q(rpm_filter_t *f, uint8_t harmonic, float q) {
+    if (harmonic < RPM_FILTER_HARMONICS && q > 0.0f) {
+        f->q[harmonic] = q;
     }
 }
 
@@ -77,8 +98,7 @@ static inline void rpm_filter_deactivate(rpm_filter_t *f, int m, int h) {
     }
 }
 
-// Recalcula un notch por llamada (round-robin sobre motor x armonico).
-static inline void rpm_filter_update(rpm_filter_t *f) {
+static inline void rpm_filter_update_one(rpm_filter_t *f) {
     const int idx = f->next;
     f->next = (uint8_t)((idx + 1) % (RPM_FILTER_MOTORS * RPM_FILTER_HARMONICS));
     const int m = idx / RPM_FILTER_HARMONICS;
@@ -94,13 +114,19 @@ static inline void rpm_filter_update(rpm_filter_t *f) {
 
     const float w = 2.0f * FILT_PI_F * hz / f->fs_hz;
     const float cw = cosf(w);
-    const float alpha = sinf(w) / (2.0f * f->q);
+    const float alpha = sinf(w) / (2.0f * f->q[h]);
     const float a0 = 1.0f + alpha;
     c->b0 = filt_q30(1.0f / a0);
     c->b1 = filt_q30(-2.0f * cw / a0);   // |b1| < 2: entra en Q2.30
     c->a2 = filt_q30((1.0f - alpha) / a0);
     c->hz = hz;
     c->active = true;
+}
+
+static inline void rpm_filter_update(rpm_filter_t *f) {
+    for (int i = 0; i < RPM_FILTER_UPDATES_PER_CALL; ++i) {
+        rpm_filter_update_one(f);
+    }
 }
 
 // y = b0*(x + x2) + b1*(x1 - y1) - a2*y2   (equivale al biquad notch completo)

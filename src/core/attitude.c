@@ -69,20 +69,15 @@ static float angle_yaw = 0.0f;
 // ofrece un notch estático opcional. Son valores de partida para probar.
 // ---------------------------------------------------------------------------
 #if DSHOT_BIDIRECTIONAL
-    // Corte del PT1 de velocidades angulares. Rango razonable para probar: 100 a
-    // 150 Hz (más alto = menos retardo y más ruido).
     #ifndef GYRO_PT1_CUTOFF_HZ
-    #define GYRO_PT1_CUTOFF_HZ 120.0f
+    #define GYRO_PT1_CUTOFF_HZ 100.0f      // antes 120
     #endif
-    // Segundo pasa-bajos (biquad Butterworth) sobre el giro.
     #ifndef GYRO_LPF2_CUTOFF_HZ
-    #define GYRO_LPF2_CUTOFF_HZ 250.0f
+    #define GYRO_LPF2_CUTOFF_HZ 220.0f     // antes 250
     #endif
-    // Filtro RPM: Q de cada notch y frecuencia mínima por debajo de la cual se apaga.
-    #define RPM_FILTER_Q 5.0f
-    #define RPM_FILTER_MIN_HZ 100.0f
-    // Cuánto se mantiene la última RPM si el ESC no responde (10 ms).
-    #define RPM_HOLD_SAMPLES (LOOP_FREQ_HZ / 100)
+    #define RPM_FILTER_Q 4.0f
+    #define RPM_FILTER_MIN_HZ 80.0f        // antes 100 (ralentí ~50-100 Hz)
+    #define RPM_HOLD_SAMPLES (LOOP_FREQ_HZ / 200)   // 5 ms; antes 10 ms
 #else
     #ifndef GYRO_PT1_CUTOFF_HZ
     #define GYRO_PT1_CUTOFF_HZ 90.0f
@@ -231,8 +226,8 @@ static float rc_rate_cached(uint8_t i, uint16_t channel) {
 }
 
 void attitude_init(void) {
-    pid_init(&roll_pid, 145.0f, 100.0f, 0.4f, 500.0f, 200.0f);
-    pid_init(&pitch_pid, 145.0f, 100.0f, 0.4f, 500.0f, 200.0f);
+    pid_init(&roll_pid, 145.0f, 100.0f, 0.06f, 500.0f, 200.0f);
+    pid_init(&pitch_pid, 145.0f, 100.0f, 0.06f, 500.0f, 200.0f);
     pid_init(&yaw_pid, 180.0f, 80.0f, 0.0f, 300.0f, 100.0f);
     for (int i = 0; i < 3; ++i) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
@@ -249,6 +244,9 @@ void attitude_init(void) {
     }
 #if DSHOT_BIDIRECTIONAL
     rpm_filter_init(&rpm_filter, (float)LOOP_FREQ_HZ, RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
+    rpm_filter_set_harmonic_q(&rpm_filter, 0, 3.0f);  // rotación / desbalance
+    rpm_filter_set_harmonic_q(&rpm_filter, 1, 4.0f);  // paso de pala
+    rpm_filter_set_harmonic_q(&rpm_filter, 2, 5.0f);
     for (int m = 0; m < RPM_FILTER_MOTORS; ++m) {
         motor_hz_last[m] = 0.0f;
         motor_hz_age[m] = RPM_HOLD_SAMPLES;

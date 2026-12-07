@@ -1,8 +1,8 @@
--arreglar clipping de mixer ./
--reconfigurar mpu/preparar para 2k/4khz de loop
+x-arreglar clipping de mixer ./
+x-reconfigurar mpu/preparar para 2k/4khz de loop
 -preparar protocolo crossfire mas rapido para reducir los calculos nesesarios
--usar mas de 1 lowpassfilter/ pt1(200 Hz - 250 Hz, suponiendo rigido y limpio) y pt2 (400 Hz - 500 Hz,)
--tunear pid
--mejorar pio dshot
--pasar a usar punto fijo desde el mpu hasta el filtro de pasos bajos
+x-usar mas de 1 lowpassfilter/ pt1(200 Hz - 250 Hz, suponiendo rigido y limpio) y pt2 (400 Hz - 500 Hz,)
+x-tunear pid
+x-mejorar pio dshot
+x-pasar a usar punto fijo desde el mpu hasta el filtro de pasos bajos
 
