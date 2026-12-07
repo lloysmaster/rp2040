@@ -1,22 +1,36 @@
+; Reemplaza SOLO el bloque ".program dshot" de tu dshot.pio.
+; Deja intacto ".program dshot_unidir".
+;
+; Reloj PIO = 12 MHz (DSHOT_BIDIR_PIO_CLOCK_HZ) -> 1 ciclo = 83.33 ns
+;   Bit TX  = 40 ciclos = 3.333 us  (DShot300 real)
+;   '0'     = 15 ciclos en bajo (37.5 %), 25 en alto
+;   '1'     = 30 ciclos en bajo (75 %),   10 en alto      (linea invertida)
+;   RX      = 1 muestra cada 8 ciclos = 0.667 us = 4 muestras por celda GCR
+;             (la respuesta va a 375 kbit/s = 2.667 us por celda)
+; El bucle de RX es infinito: autopush de 32 muestras, se detiene solo al llenarse
+; el FIFO (4 palabras = 128 muestras) y el driver reinicia la SM en cada trama.
+
 .program dshot
+.side_set 1
 
 .wrap_target
-    pull block
-    set y, 15
-
+    set pindirs, 1  side 1          ; tomar el bus
+    pull block      side 1          ; esperar trama
+    set y, 15       side 1
 bitloop:
-    out x, 1
-    jmp !x, do_zero
-
+    out x, 1        side 0 [7]      ;  8 ciclos bajos
+    jmp !x do_zero  side 0 [6]      ; +7 = 15 bajos (comun a 0 y 1)
 do_one:
-    set pins, 1 [14]
-    set pins, 0 [10]
-    jmp check_loop
-
+    nop             side 0 [14]     ; +15 = 30 bajos
+    jmp y-- bitloop side 1 [9]      ; 10 altos
+    jmp done        side 1
 do_zero:
-    set pins, 1 [7]
-    set pins, 0 [17]
-
-check_loop:
-    jmp y--, bitloop
+    nop             side 1 [8]      ;  9 altos
+    jmp y-- bitloop side 1 [15]     ; 16 altos = 25
+done:
+    set pindirs, 0  side 1          ; soltar el bus (pull-up)
+    wait 0 pin 0    side 1          ; inicio de la respuesta del ESC
+rxloop:
+    in pins, 1      side 1 [6]      ; 7 ciclos
+    jmp rxloop      side 1          ; + 1 = 8 ciclos por muestra
 .wrap

@@ -2,17 +2,22 @@
 #define PID_H
 
 #include <stdbool.h>
+#include "math/fixed_point.h"
+#include "control/gyro_filter.h"   // pt1_t
 
 typedef struct {
     float kp;
     float ki;
     float kd;
     float integral;
-    float prev_measurement;
     float max_output;
     float max_integral;
     float max_i_term; // Limite directo sobre la contribución I
-
+    // Término D: derivada por muestra en Q16.16 filtrada con dos PT1 (PT2)
+    pt1_t  d_lpf[2];
+    q16_16 d_prev;
+    float  d_fs_hz;
+    bool   d_primed;
     // Feedforward
     float kff;
     float max_ff_term;
@@ -21,9 +26,16 @@ typedef struct {
     bool  ff_primed;
 } pid_t;
 
+// pid_init ya configura el filtro D con LOOP_FREQ_HZ (y resetea su estado).
 void pid_init(pid_t *pid, float kp, float ki, float kd, float max_output, float max_integral);
+void pid_set_d_filter(pid_t *pid, float cutoff_hz, float fs_hz);
 void pid_set_ff(pid_t *pid, float kff, float max_ff_term);
 void pid_reset(pid_t *pid);
+
+// measurement_q es la misma medición en Q16.16 (evita float -> fixed en cada ciclo).
+float pid_update_fixed(pid_t *pid, float setpoint, float measurement,
+                       q16_16 measurement_q, float dt_s);
+// Compatibilidad: convierte la medición y llama a pid_update_fixed.
 float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s);
 
 #endif

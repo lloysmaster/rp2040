@@ -246,6 +246,54 @@ void mpu_read_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output) {
     mpu_gyro_to_fixed(gyro_raw, gyro_output);
 }
 
+// ---- Promediado de muestras ----
+// Con el DLPF puenteado el sensor entrega 8 kHz y el bucle corre a menos: se
+// promedian las muestras crudas de cada ciclo (el promedio atenua lo que de
+// otro modo se plegaria por debajo de Nyquist). El acelerometro solo se lee en
+// la ultima muestra del grupo: se actualiza a 1 kHz y no hace falta mas.
+static int32_t g_gyro_sum[3];
+static int16_t g_accel_last[3];
+static uint8_t g_sum_count;
+
+void mpu_accumulate_gyro(void) {
+    uint8_t raw[6];
+    int16_t gyro_raw[3];
+    mpu_read(MPU_REG_GYRO_XOUT_H, raw, sizeof(raw));
+    mpu_decode_raw(raw, gyro_raw);
+    for (int i = 0; i < 3; ++i) g_gyro_sum[i] += gyro_raw[i];
+    ++g_sum_count;
+}
+
+void mpu_accumulate_imu(void) {
+    uint8_t raw[14];
+    int16_t gyro_raw[3];
+    mpu_read(MPU_REG_ACCEL_XOUT_H, raw, sizeof(raw));
+    mpu_decode_raw(raw, g_accel_last);
+    mpu_decode_raw(&raw[8], gyro_raw);   // los bytes 6 y 7 son la temperatura
+    for (int i = 0; i < 3; ++i) g_gyro_sum[i] += gyro_raw[i];
+    ++g_sum_count;
+}
+
+void mpu_take_averaged_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output) {
+    const float inv_n = 1.0f / (float)(g_sum_count ? g_sum_count : 1);
+    const float inv_sensitivity = (1.0f / g_gyro_sensitivity) * DEG_TO_RAD_F;
+
+    // Misma rotacion de 90 grados que mpu_gyro_to_fixed
+    const float avg_x = (float)g_gyro_sum[1] * inv_n;
+    const float avg_y = (float)g_gyro_sum[0] * inv_n;
+    const float avg_z = (float)g_gyro_sum[2] * inv_n;
+    g_last_gyro_raw[0] = (int16_t)(-avg_x);
+    g_last_gyro_raw[1] = (int16_t)(-avg_y);
+    g_last_gyro_raw[2] = (int16_t)(-avg_z);
+    gyro_output[0] = float_to_q16(-(avg_x - g_cal.gyro_bias_lsb[1]) * inv_sensitivity);
+    gyro_output[1] = float_to_q16(-(avg_y - g_cal.gyro_bias_lsb[0]) * inv_sensitivity);
+    gyro_output[2] = float_to_q16(-(avg_z - g_cal.gyro_bias_lsb[2]) * inv_sensitivity);
+    mpu_accel_to_fixed(g_accel_last, accel_output);
+
+    for (int i = 0; i < 3; ++i) g_gyro_sum[i] = 0;
+    g_sum_count = 0;
+}
+
 bool mpu_calibrate(uint16_t samples, uint16_t max_spread_lsb) {
     if (samples == 0) {
         return false;

@@ -56,12 +56,16 @@ add_executable(rp2040
                       src/hal/rx/crossfire.c
                       src/core/attitude.c
                       src/control/pid.c
+                      src/control/gyro_filter.h
                       src/control/mixer.c
+                      src/control/rpm_filter.h
                       src/hal/esc/dshot.c
                       src/hal/gps/gps.c
                       src/hal/battery/battery.c
                       src/telemetry/telemetry.c
                       src/debug/gyro_debug.c
+                      src/diag/prearm.h
+                      src/diag/diag_common.h
     )
 
 pico_generate_pio_header(rp2040 ${CMAKE_CURRENT_LIST_DIR}/src/hal/esc/dshot.pio)
@@ -80,7 +84,8 @@ target_link_libraries(rp2040
         hardware_dma
         hardware_pio
         hardware_uart
-        hardware_adc)
+        hardware_adc
+        hardware_vreg)
 
 # Add the standard include files to the build
 target_include_directories(rp2040 PRIVATE
@@ -89,4 +94,5 @@ target_include_directories(rp2040 PRIVATE
 )
 
 pico_add_extra_outputs(rp2040)
+add_compile_definitions(DSHOT_BIDIRECTIONAL=1)
 

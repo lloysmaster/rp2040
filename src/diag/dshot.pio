@@ -1,0 +1,53 @@
+; Dos programas en el mismo archivo. Solo se carga el que corresponde a
+; DSHOT_BIDIRECTIONAL (ver dshot.c). Ambos usan 20 ciclos por bit.
+
+; ---------------------------------------------------------------------------
+; Bidirectional DShot: linea invertida (reposo en alto) + recepcion GCR.
+; ---------------------------------------------------------------------------
+.program dshot
+.side_set 1
+
+.wrap_target
+    set pindirs, 1  side 1          ; pin como salida, en alto (reposo)
+    pull block      side 1
+    set y, 15       side 1
+bitloop:
+    out x, 1        side 0 [3]      ; 4 ciclos en bajo (comun)
+    jmp !x do_zero  side 0 [3]      ; +4 = 8 en bajo
+do_one:
+    nop             side 0 [6]      ; +7 = 15 en bajo
+    jmp y-- bitloop side 1 [4]      ; 5 en alto -> 20 ciclos (75 %)
+    jmp done        side 1
+do_zero:
+    jmp y-- bitloop side 1 [11]     ; 12 en alto -> 20 ciclos (40 %)
+done:
+    set pindirs, 0  side 1          ; soltar la linea
+    wait 0 pin 0    side 1          ; flanco de bajada = inicio de respuesta
+    set x, 20       side 1 [6]      ; ir al centro del primer bit
+rxloop:
+    in pins, 1      side 1 [14]     ; 16 ciclos por bit
+    jmp x-- rxloop  side 1          ; 21 muestras, autopush
+.wrap
+
+; ---------------------------------------------------------------------------
+; DShot normal (unidireccional): reposo en bajo, el pin siempre es salida
+; (pindirs se configura desde C). Sin recepcion.
+; ---------------------------------------------------------------------------
+.program dshot_unidir
+.side_set 1
+
+.wrap_target
+    pull block      side 0          ; espera la trama, linea en bajo
+    set y, 15       side 0
+bitloop:
+    out x, 1        side 1 [3]      ; 4 ciclos en alto (comun)
+    jmp !x do_zero  side 1 [3]      ; +4 = 8 en alto
+do_one:
+    nop             side 1 [6]      ; +7 = 15 en alto
+    jmp y-- bitloop side 0 [4]      ; 5 en bajo -> 20 ciclos (75 %)
+    jmp done        side 0
+do_zero:
+    jmp y-- bitloop side 0 [11]     ; 12 en bajo -> 20 ciclos (40 %)
+done:
+    nop             side 0          ; fin de trama, vuelve a esperar
+.wrap

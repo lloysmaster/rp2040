@@ -3,22 +3,35 @@
 #include "attitude.h"
 #include "control/pid.h"
 #include "control/mixer.h"
+#include "control/gyro_filter.h"
 #include "hal/esc/dshot.h"
 #include "config/rcMap.h"
 #include "config/gyro.h"
+#include "config/loopConfig.h"
+
+// El filtro RPM necesita la telemetría eRPM: solo existe con DShot bidireccional.
+#if DSHOT_BIDIRECTIONAL
+#include "control/rpm_filter.h"
+#endif
+
 _Static_assert(RC_BASE_RATE_DPS * RC_RATE / (1.0f - RC_SUPER_RATE) < 0.85f * GYRO_FULL_SCALE_DPS,
                "Rate maximo demasiado cerca del fondo de escala del giro");
-
-typedef struct {
-    float prev_filtered[3];
-} filter_state_t;
 
 static pid_t roll_pid;
 static pid_t pitch_pid;
 static pid_t yaw_pid;
 static bool attitude_ready = false;
 static flight_mode_t current_mode = FLIGHT_MODE_STABILIZED;
-static filter_state_t filter_state;
+static pt1_t gyro_pt1[3];
+static biquad_t gyro_lpf2[3];
+static uint16_t rc_cache_ch[3] = { 0xFFFF, 0xFFFF, 0xFFFF };
+static float rc_cache_rate[3];
+
+#if DSHOT_BIDIRECTIONAL
+static rpm_filter_t rpm_filter;
+static float motor_hz_last[RPM_FILTER_MOTORS];
+static uint16_t motor_hz_age[RPM_FILTER_MOTORS];
+#endif
 
 #define ATT_FF_ROLL   0.25f
 #define ATT_FF_PITCH  0.25f
@@ -44,10 +57,54 @@ static float angle_yaw = 0.0f;
 // Constante de tiempo del filtro complementario. Equivale al alpha 0.98 que se
 // usaba con el periodo fijo de 5 ms: tau = dt * alpha / (1 - alpha).
 #define ATTITUDE_COMPLEMENTARY_TAU_S 0.245f
-// Corte del filtro de velocidades angulares. Equivale al alpha 0.18 que se
-// usaba a 200 Hz: fc = (1 - alpha) / (2 * pi * dt * alpha).
-#define ATTITUDE_RATE_FILTER_CUTOFF_HZ 80.0f
 #define PI_F 3.14159265359f
+
+// ---------------------------------------------------------------------------
+// Cadena de filtros del giro según el modo de DShot (se puede sobrescribir
+// cualquiera de estos valores con -D al compilar).
+//
+// Con DShot bidireccional el filtro RPM elimina el ruido de los motores y los
+// pasa-bajos pueden ir altos (poco retardo). Sin telemetría no hay filtro RPM:
+// todo el ruido de los motores llega al D, así que los cortes bajan y se
+// ofrece un notch estático opcional. Son valores de partida para probar.
+// ---------------------------------------------------------------------------
+#if DSHOT_BIDIRECTIONAL
+    // Corte del PT1 de velocidades angulares. Rango razonable para probar: 100 a
+    // 150 Hz (más alto = menos retardo y más ruido).
+    #ifndef GYRO_PT1_CUTOFF_HZ
+    #define GYRO_PT1_CUTOFF_HZ 120.0f
+    #endif
+    // Segundo pasa-bajos (biquad Butterworth) sobre el giro.
+    #ifndef GYRO_LPF2_CUTOFF_HZ
+    #define GYRO_LPF2_CUTOFF_HZ 250.0f
+    #endif
+    // Filtro RPM: Q de cada notch y frecuencia mínima por debajo de la cual se apaga.
+    #define RPM_FILTER_Q 5.0f
+    #define RPM_FILTER_MIN_HZ 100.0f
+    // Cuánto se mantiene la última RPM si el ESC no responde (10 ms).
+    #define RPM_HOLD_SAMPLES (LOOP_FREQ_HZ / 100)
+#else
+    #ifndef GYRO_PT1_CUTOFF_HZ
+    #define GYRO_PT1_CUTOFF_HZ 90.0f
+    #endif
+    #ifndef GYRO_LPF2_CUTOFF_HZ
+    #define GYRO_LPF2_CUTOFF_HZ 180.0f
+    #endif
+#endif
+
+// Notch estático opcional (en Hz enteros; 0 = desactivado). Útil sin telemetría
+// para atacar un pico fijo (resonancia del frame, frecuencia de hélice a un
+// régimen típico). Se mide con el debug del giroscopio.
+#ifndef GYRO_STATIC_NOTCH_HZ
+#define GYRO_STATIC_NOTCH_HZ 0
+#endif
+#ifndef GYRO_STATIC_NOTCH_Q
+#define GYRO_STATIC_NOTCH_Q 4.0f
+#endif
+
+#if GYRO_STATIC_NOTCH_HZ > 0
+static biquad_t gyro_notch[3];
+#endif
 
 static float q16_to_float(q16_16 value) {
     return (float)value / 65536.0f;
@@ -57,9 +114,7 @@ void attitude_reset_pids(void) {
     pid_reset(&roll_pid);
     pid_reset(&pitch_pid);
     pid_reset(&yaw_pid);
-    for (int i = 0; i < 3; ++i) {
-        filter_state.prev_filtered[i] = 0.0f;
-    }
+    // El filtro del giro no se resetea acá: sigue corriendo estando desarmado.
 }
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) {
     if (axis > 2) return PID_STATUS_BAD_AXIS;
@@ -119,40 +174,60 @@ static float rc_to_rate(uint16_t channel) {
     // 5. Mapeo final a rad/s usando tu MAX_RATE_RAD_S como referencia máxima
     return sign * finalRate * RC_BASE_RATE_RAD_S;
 }
-// Un alpha fijo ata el corte del filtro al periodo del bucle: al cambiar la
-// frecuencia habria que retocarlo a mano. Se deriva de dt para que el corte en
-// Hz sea el mismo a cualquier cadencia.
-static float lowpass_alpha(float cutoff_hz, float dt_s) {
-    const float rc = 1.0f / (2.0f * PI_F * cutoff_hz);
-    return dt_s / (rc + dt_s);
+
+// Cadena (todas las etapas se alimentan en todos los modos para que el estado
+// esté al día):
+//   DShot bidireccional: filtro RPM -> [notch estático] -> PT1 -> biquad pasa-bajos
+//   DShot normal:                      [notch estático] -> PT1 -> biquad pasa-bajos
+// Los coeficientes se calculan una vez para LOOP_FREQ_HZ (el bucle está
+// sincronizado con el sensor).
+static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
+#if DSHOT_BIDIRECTIONAL
+    rpm_filter_update(&rpm_filter);   // recalcula un notch por llamada
+#endif
+    for (int i = 0; i < 3; ++i) {
+        q16_16 v = gyro[i];
+#if DSHOT_BIDIRECTIONAL
+        v = rpm_filter_apply(&rpm_filter, (uint8_t)i, v);
+#endif
+#if GYRO_STATIC_NOTCH_HZ > 0
+        v = biquad_apply(&gyro_notch[i], v);
+#endif
+        /* aquí iría el notch dinámico */
+        const q16_16 lp = biquad_apply(&gyro_lpf2[i], pt1_apply(&gyro_pt1[i], v));
+        filtered_q[i] = (current_mode == FLIGHT_MODE_KALMAN) ? gyro[i] : lp;
+    }
 }
 
-static void apply_lowpass_filter(const float raw[3], float filtered[3], float alpha) {
-    for (int i = 0; i < 3; ++i) {
-        filter_state.prev_filtered[i] = filter_state.prev_filtered[i] + alpha * (raw[i] - filter_state.prev_filtered[i]);
-        filtered[i] = filter_state.prev_filtered[i];
+// Con DShot normal no hay RPM: la función existe para no cambiar la API, pero
+// no hace nada.
+void attitude_set_motor_hz(uint8_t motor, bool valid, float mech_hz) {
+#if DSHOT_BIDIRECTIONAL
+    if (motor >= RPM_FILTER_MOTORS) return;
+    if (valid && isfinite(mech_hz)) {
+        motor_hz_last[motor] = mech_hz;
+        motor_hz_age[motor] = 0;
+    } else if (motor_hz_age[motor] < RPM_HOLD_SAMPLES) {
+        ++motor_hz_age[motor];
+    } else {
+        motor_hz_last[motor] = 0.0f;   // sin telemetría: deja de filtrarse
     }
+    rpm_filter_set_motor_hz(&rpm_filter, motor, motor_hz_last[motor]);
+#else
+    (void)motor;
+    (void)valid;
+    (void)mech_hz;
+#endif
 }
 
-static void apply_sensor_filter(const q16_16 gyro[3], float filtered[3], float dt_s) {
-    float raw[3];
-    for (int i = 0; i < 3; ++i) {
-        raw[i] = q16_to_float(gyro[i]);
+// rc_to_rate cuesta mucho en float por software y el canal cambia a la cadencia
+// de CRSF, no a la del bucle: se recalcula solo si el valor cambió.
+static float rc_rate_cached(uint8_t i, uint16_t channel) {
+    if (channel != rc_cache_ch[i]) {
+        rc_cache_ch[i] = channel;
+        rc_cache_rate[i] = rc_to_rate(channel);
     }
-
-    switch (current_mode) {
-        case FLIGHT_MODE_KALMAN:
-            for (int i = 0; i < 3; ++i) {
-                filtered[i] = raw[i];
-            }
-            break;
-        case FLIGHT_MODE_STABILIZED:
-        case FLIGHT_MODE_ACRO:
-        default:
-            apply_lowpass_filter(raw, filtered,
-                               lowpass_alpha(ATTITUDE_RATE_FILTER_CUTOFF_HZ, dt_s));
-            break;
-    }
+    return rc_cache_rate[i];
 }
 
 void attitude_init(void) {
@@ -163,8 +238,22 @@ void attitude_init(void) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
     }
     for (int i = 0; i < 3; ++i) {
-        filter_state.prev_filtered[i] = 0.0f;
+        pt1_init(&gyro_pt1[i], GYRO_PT1_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+        biquad_reset(&gyro_lpf2[i]);
+        biquad_set_lowpass(&gyro_lpf2[i], GYRO_LPF2_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+#if GYRO_STATIC_NOTCH_HZ > 0
+        biquad_reset(&gyro_notch[i]);
+        biquad_set_notch(&gyro_notch[i], (float)GYRO_STATIC_NOTCH_HZ,
+                         GYRO_STATIC_NOTCH_Q, (float)LOOP_FREQ_HZ);
+#endif
     }
+#if DSHOT_BIDIRECTIONAL
+    rpm_filter_init(&rpm_filter, (float)LOOP_FREQ_HZ, RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
+    for (int m = 0; m < RPM_FILTER_MOTORS; ++m) {
+        motor_hz_last[m] = 0.0f;
+        motor_hz_age[m] = RPM_HOLD_SAMPLES;
+    }
+#endif
     angle_roll = 0.0f;
     angle_pitch = 0.0f;
     angle_yaw = 0.0f;
@@ -229,6 +318,10 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
         return;
     }
 
+    // Antes del chequeo de conexión: el filtro no se queda con datos viejos
+    q16_16 filtered_q[3];
+    apply_sensor_filter(gyro, filtered_q);
+
     if (!rc_data->is_connected) {
         output->roll_output = 0;
         output->pitch_output = 0;
@@ -238,19 +331,17 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
         return;
     }
 
-    float filtered_rates[3];
-    apply_sensor_filter(gyro, filtered_rates, dt_s);
-    const float roll_rate = filtered_rates[0];
-    const float pitch_rate = filtered_rates[1];
-    const float yaw_rate = filtered_rates[2];
+    const float roll_rate = q16_to_float(filtered_q[0]);
+    const float pitch_rate = q16_to_float(filtered_q[1]);
+    const float yaw_rate = q16_to_float(filtered_q[2]);
 
-    const float desired_roll  = RC_SIGN_ROLL  * rc_to_rate(rc_data->channels[RC_CHANNEL_ROLL]);
-    const float desired_pitch = RC_SIGN_PITCH * rc_to_rate(rc_data->channels[RC_CHANNEL_PITCH]);
-    const float desired_yaw   = RC_SIGN_YAW   * rc_to_rate(rc_data->channels[RC_CHANNEL_YAW]);
+    const float desired_roll  = RC_SIGN_ROLL  * rc_rate_cached(0, rc_data->channels[RC_CHANNEL_ROLL]);
+    const float desired_pitch = RC_SIGN_PITCH * rc_rate_cached(1, rc_data->channels[RC_CHANNEL_PITCH]);
+    const float desired_yaw   = RC_SIGN_YAW   * rc_rate_cached(2, rc_data->channels[RC_CHANNEL_YAW]);
 
-    output->roll_output = (int32_t)pid_update(&roll_pid, desired_roll, roll_rate, dt_s);
-    output->pitch_output = (int32_t)pid_update(&pitch_pid, desired_pitch, pitch_rate, dt_s);
-    output->yaw_output = (int32_t)pid_update(&yaw_pid, desired_yaw, yaw_rate, dt_s);
+    output->roll_output = (int32_t)pid_update_fixed(&roll_pid, desired_roll, roll_rate, filtered_q[0], dt_s);
+    output->pitch_output = (int32_t)pid_update_fixed(&pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s);
+    output->yaw_output = (int32_t)pid_update_fixed(&yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s);
 
     const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
     const uint16_t throttle_min = 172u;

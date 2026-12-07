@@ -145,4 +145,8 @@ float mpu_get_nominal_gyro_sensitivity(void);
  */
 void mpu_enable_drdy(void);
 
+void mpu_accumulate_gyro(void);
+void mpu_accumulate_imu(void);
+void mpu_take_averaged_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output);
+
 #endif // MPU_H

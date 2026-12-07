@@ -1,11 +1,43 @@
 #include "pid.h"
 #include <stddef.h>
+#include <math.h>
+#include "config/loopConfig.h"
 
 // Corte del filtro sobre la derivada del setpoint. Los paquetes CRSF llegan
 // a otra cadencia que el bucle, así que la derivada sale "escalonada" y hay
 // que suavizarla.
 #define PID_FF_FILTER_CUTOFF_HZ 40.0f
+// Filtro del término D: dos PT1 en cascada (PT2).
+#define PID_D_FILTER_CUTOFF_HZ  100.0f
+// Corrección para que el corte del conjunto quede en el valor pedido:
+// 1 / sqrt(sqrt(2) - 1)
+#define PID_PT2_CORRECTION      1.553774f
 #define PID_TWO_PI              6.28318530718f
+
+static float pt1_alpha(float cutoff_hz, float dt_s) {
+    const float rc = 1.0f / (PID_TWO_PI * cutoff_hz);
+    return dt_s / (rc + dt_s);
+}
+
+void pid_set_d_filter(pid_t *pid, float cutoff_hz, float fs_hz) {
+    if (pid == NULL) return;
+    const float fc = cutoff_hz * PID_PT2_CORRECTION;
+    pt1_init(&pid->d_lpf[0], fc, fs_hz);
+    pt1_init(&pid->d_lpf[1], fc, fs_hz);
+    pid->d_fs_hz = fs_hz;
+}
+
+// No toca los coeficientes (kp, ki, kd, k de los PT1): solo el estado.
+static void pid_clear_state(pid_t *pid) {
+    pid->integral = 0.0f;
+    pid->d_lpf[0].y = 0;
+    pid->d_lpf[1].y = 0;
+    pid->d_prev = 0;
+    pid->d_primed = false;
+    pid->prev_setpoint = 0.0f;
+    pid->ff_filtered = 0.0f;
+    pid->ff_primed = false;
+}
 
 void pid_init(pid_t *pid, float kp, float ki, float kd, float max_output, float max_i_term) {
     if (pid == NULL) return;
@@ -13,16 +45,15 @@ void pid_init(pid_t *pid, float kp, float ki, float kd, float max_output, float 
     pid->kp = kp;
     pid->ki = ki;
     pid->kd = kd;
-    pid->integral = 0.0f;
-    pid->prev_measurement = 0.0f;
     pid->max_output = max_output;
     pid->max_i_term = max_i_term; // Limite directo sobre la contribución I
     pid->kff = 0.0f;
     pid->max_ff_term = 0.0f;
-    pid->prev_setpoint = 0.0f;
-    pid->ff_filtered = 0.0f;
-    pid->ff_primed = false;
+    // Sin esto k = 0 en los PT1 y el término D valdría 0 para siempre
+    pid_set_d_filter(pid, PID_D_FILTER_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+    pid_clear_state(pid);
 }
+
 void pid_set_ff(pid_t *pid, float kff, float max_ff_term) {
     if (pid == NULL) return;
     pid->kff = kff;
@@ -30,15 +61,19 @@ void pid_set_ff(pid_t *pid, float kff, float max_ff_term) {
     pid->ff_filtered = 0.0f;
     pid->ff_primed = false;
 }
+
 void pid_reset(pid_t *pid) {
     if (pid == NULL) return;
-    pid->integral = 0.0f;
-    pid->prev_measurement = 0.0f;
-    pid->ff_filtered = 0.0f;
-    pid->ff_primed = false;
+    pid_clear_state(pid);
 }
 
 float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s) {
+    return pid_update_fixed(pid, setpoint, measurement,
+                            (q16_16)lrintf(measurement * 65536.0f), dt_s);
+}
+
+float pid_update_fixed(pid_t *pid, float setpoint, float measurement,
+                       q16_16 measurement_q, float dt_s) {
     if (pid == NULL || dt_s <= 0.0f) return 0.0f;
 
     float error = setpoint - measurement;
@@ -58,11 +93,19 @@ float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s) {
         pid->integral = i_term / pid->ki;
     }
 
-    // 3. Término Derivativo sobre la medición (previene Derivative Kick)
-    float d_measurement = (measurement - pid->prev_measurement) / dt_s;
-    float d_term = -pid->kd * d_measurement;
+    // 3. Término Derivativo sobre la medición (previene Derivative Kick).
+    // Se filtra la diferencia por muestra (chica, entra de sobra en Q16.16) y
+    // recién al final se pasa a rad/s^2 multiplicando por fs.
+    if (!pid->d_primed) {
+        pid->d_prev = measurement_q;   // primera muestra tras reset: sin salto
+        pid->d_primed = true;
+    }
+    const q16_16 delta = measurement_q - pid->d_prev;
+    pid->d_prev = measurement_q;
+    const q16_16 d_f = pt1_apply(&pid->d_lpf[1], pt1_apply(&pid->d_lpf[0], delta));
+    const float d_term = -pid->kd * ((float)d_f * (1.0f / 65536.0f)) * pid->d_fs_hz;
 
-    // 4. feed foward
+    // 4. Feedforward
     float ff_term = 0.0f;
     if (pid->kff > 0.0f) {
         if (!pid->ff_primed) {
@@ -74,9 +117,8 @@ float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s) {
         const float d_setpoint = (setpoint - pid->prev_setpoint) / dt_s;
         pid->prev_setpoint = setpoint;
 
-        const float rc = 1.0f / (PID_TWO_PI * PID_FF_FILTER_CUTOFF_HZ);
-        const float alpha = dt_s / (rc + dt_s);
-        pid->ff_filtered += alpha * (d_setpoint - pid->ff_filtered);
+        pid->ff_filtered += pt1_alpha(PID_FF_FILTER_CUTOFF_HZ, dt_s) *
+                            (d_setpoint - pid->ff_filtered);
 
         ff_term = pid->kff * pid->ff_filtered;
         if (ff_term > pid->max_ff_term) ff_term = pid->max_ff_term;
@@ -92,6 +134,5 @@ float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s) {
         output = -pid->max_output;
     }
 
-    pid->prev_measurement = measurement;
     return output;
 }

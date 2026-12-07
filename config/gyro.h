@@ -12,9 +12,9 @@
 #define GYRO_FULL_SCALE_DPS 1000
 
 // Sensibilidad real del giroscopio en LSB/(°/s). Nominales del MPU6500:
-//   +-250 °/s -> 131.0 
+//   +-250 °/s -> 131.0
 //   +-500 °/s -> 65.5
-//   +-1000 °/s -> 32.8 
+//   +-1000 °/s -> 32.8
 //   +-2000 °/s -> 16.4
 // Cada sensor difiere algunos puntos porcentuales del nominal: medirlo con el
 // debug de giro (tecla 'r') y copiar aquí el valor. Debe pertenecer al fondo de
@@ -26,16 +26,19 @@
 // equivocado.
 #define GYRO_SENSITIVITY_MAX_DEVIATION 0.25f
 
-// Filtro digital interno (DLPF) del giroscopio: 1 = 184 Hz de banda y salida a
-// 1 kHz. Con 0 el DLPF queda puenteado (250 Hz de banda, salida a 8 kHz) y el
-// bucle vería aliasing de las vibraciones del motor.
-#define MPU_DLPF_CFG 0x01
+// Filtro digital interno (DLPF) del giroscopio:
+//   7 = 3600 Hz de banda y salida a 8 kHz (casi puenteado): lo que se usa con
+//       el filtrado en software (filtro RPM, lowpass) y bucle de 4 kHz.
+//   1 = 184 Hz de banda y salida a 1 kHz (solo sirve para bucles de 1 kHz).
+// El bucle promedia pares de muestras de 8 kHz (ver LOOP_DECIMATION).
+#define MPU_DLPF_CFG 0x07
 
-// Filtro digital interno del acelerómetro (ACCEL_CONFIG2): 1 = 184 Hz.
+// Filtro digital interno del acelerómetro (ACCEL_CONFIG2): 1 = 218 Hz.
+// El acelerómetro se actualiza a 1 kHz como máximo, aunque se lea a 8 kHz.
 #define MPU_ACCEL_DLPF_CFG 0x01
 
-// Divisor de la tasa de salida: 0 deja el 1 kHz que fija el DLPF. La cadencia
-// del sensor debe ser al menos la del bucle de control.
+// Divisor de la tasa de salida. NO tiene efecto con MPU_DLPF_CFG 7 (el sensor
+// entrega 8 kHz fijos); solo actúa con DLPF entre 1 y 6.
 #define MPU_SMPLRT_DIV 0x00
 
 // Sensibilidad del acelerómetro en LSB/g (escala +-2 g del MPU6500).
@@ -45,7 +48,8 @@
 #define GYRO_CALIBRATION_SAMPLES 1000
 
 // Movimiento máximo tolerado durante la calibración (pico a pico, en LSB).
-// Si se supera, la calibración se descarta porque el dron no estaba quieto.
-#define GYRO_CALIBRATION_MAX_SPREAD_LSB 250
+// Con 3600 Hz de banda el ruido pico a pico ronda 100-160 LSB en reposo: si la
+// calibración se rechaza sin que el dron se mueva, subir este valor a ~400.
+#define GYRO_CALIBRATION_MAX_SPREAD_LSB 450
 
 #endif // CONFIG_GYRO_H
