@@ -9,7 +9,7 @@
 
 // Fondo de escala del giroscopio en °/s: 250, 500, 1000 o 2000. Define el
 // registro GYRO_CONFIG y la sensibilidad nominal correspondiente.
-#define GYRO_FULL_SCALE_DPS 1000
+#define GYRO_FULL_SCALE_DPS 2000
 
 // Sensibilidad real del giroscopio en LSB/(°/s). Nominales del MPU6500:
 //   +-250 °/s -> 131.0
@@ -19,7 +19,7 @@
 // Cada sensor difiere algunos puntos porcentuales del nominal: medirlo con el
 // debug de giro (tecla 'r') y copiar aquí el valor. Debe pertenecer al fondo de
 // escala elegido arriba; si no, se ignora y se usa el nominal.
-#define GYRO_SENSITIVITY_LSB_PER_DPS 32.8f
+#define GYRO_SENSITIVITY_LSB_PER_DPS 16.4f
 
 // Desvío máximo aceptado respecto de la sensibilidad nominal (fracción). Un
 // error mayor no es de escala: es un giro mal hecho o el fondo de escala
@@ -50,6 +50,6 @@
 // Movimiento máximo tolerado durante la calibración (pico a pico, en LSB).
 // Con 3600 Hz de banda el ruido pico a pico ronda 100-160 LSB en reposo: si la
 // calibración se rechaza sin que el dron se mueva, subir este valor a ~400.
-#define GYRO_CALIBRATION_MAX_SPREAD_LSB 450
+#define GYRO_CALIBRATION_MAX_SPREAD_LSB 300
 
 #endif // CONFIG_GYRO_H

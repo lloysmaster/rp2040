@@ -226,8 +226,8 @@ static float rc_rate_cached(uint8_t i, uint16_t channel) {
 }
 
 void attitude_init(void) {
-    pid_init(&roll_pid, 145.0f, 100.0f, 0.06f, 500.0f, 200.0f);
-    pid_init(&pitch_pid, 145.0f, 100.0f, 0.06f, 500.0f, 200.0f);
+    pid_init(&roll_pid, 145.0f, 100.0f, 0.08f, 500.0f, 200.0f);
+    pid_init(&pitch_pid, 145.0f, 100.0f, 0.08f, 500.0f, 200.0f);
     pid_init(&yaw_pid, 180.0f, 80.0f, 0.0f, 300.0f, 100.0f);
     for (int i = 0; i < 3; ++i) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);

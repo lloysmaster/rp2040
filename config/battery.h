@@ -12,7 +12,7 @@
 #define BATTERY_ADC_MAX    4095.0f
 
 // ---- Lo único que hay que tocar ------------------------------------------
-#define BATTERY_CELL_COUNT 4          // 3 -> 3S, 4 -> 4S
+#define BATTERY_CELL_COUNT 3          // 3 -> 3S, 4 -> 4S
 #define BATTERY_R1_OHMS    47000u     // entre V+ batería y el pin ADC
 #define BATTERY_R2_OHMS    10000u     // entre el pin ADC y GND
 // --------------------------------------------------------------------------
