@@ -7,6 +7,7 @@
 #include "config/gyro.h"
 #include "hal/mpu/mpu.h"
 
+#define RAD_TO_DEG_F 57.2957795f
 #define GYRO_DEBUG_PRINT_PERIOD_US 250000u
 #define GYRO_DEBUG_SATURATION_LSB 32000
 #define GYRO_DEBUG_SENSITIVITY_STEP 0.1f
@@ -312,7 +313,7 @@ void gyro_debug_feed(const q16_16 gyro[3], const q16_16 accel[3], float dt_s) {
 
     if (!measuring) {
         for (int i = 0; i < 3; ++i) {
-            if (absf(q16_to_float(gyro[i])) > GYRO_DEBUG_MOVEMENT_DPS) {
+            if (absf(q16_to_float(gyro[i]) * RAD_TO_DEG_F) > GYRO_DEBUG_MOVEMENT_DPS) {
                 reset_drift();
                 drift_restarted = true;
                 break;
@@ -321,7 +322,7 @@ void gyro_debug_feed(const q16_16 gyro[3], const q16_16 accel[3], float dt_s) {
     }
 
     for (int i = 0; i < 3; ++i) {
-        const float rate = q16_to_float(gyro[i]);
+        const float rate = q16_to_float(gyro[i]) * RAD_TO_DEG_F;
         last_rate_dps[i] = rate;
         if (measuring) {
             measured_deg[i] += rate * dt_s;

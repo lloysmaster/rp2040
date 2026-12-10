@@ -21,7 +21,7 @@
 
 void gyro_debug_init(void);
 
-// Alimenta el debug con cada muestra del IMU (giro en °/s en Q16.16).
+// Alimenta el debug con cada muestra del IMU (giro en rad/s en Q16.16).
 void gyro_debug_feed(const q16_16 gyro[3], const q16_16 accel[3], float dt_s);
 
 // Procesa las teclas recibidas por el puerto serie e imprime el estado

@@ -47,6 +47,24 @@
 // Calibración de sesgo: a 500 Hz de muestreo, 1000 muestras son ~2 s.
 #define GYRO_CALIBRATION_SAMPLES 1000
 
+// Intento de calibración dentro del bucle principal: 2 s de datos.
+#define GYRO_CALIBRATION_LOOP_SAMPLES (LOOP_FREQ_HZ * 2)
+// Espera tras entrar al bucle (que los motores terminen de pitar y vibrar).
+#define GYRO_CALIBRATION_SETTLE_US 1500000u
+// Criterios de rechazo. Son valores de partida: ajustarlos con las cifras que
+// imprime cada intento por USB.
+#define GYRO_CALIBRATION_MAX_STD_LSB   60.0f
+#define GYRO_CALIBRATION_MAX_BIAS_DPS  10.0f  // más que esto es giro, no sesgo
+#define GYRO_CALIBRATION_MAX_DRIFT_DPS 1.0f   // entre bloques de 0,2 s
+#define ACCEL_CALIBRATION_MAX_DRIFT_G  0.03f
+
+// Offsets del acelerómetro (LSB, ejes del sensor). Se miden UNA vez con el dron
+// nivelado, usando la línea "[CAL] offsets accel" del arranque. No se recalculan
+// en cada encendido: sobre un piso inclinado se perdería la referencia.
+#define ACCEL_OFFSET_X_LSB 0.0f
+#define ACCEL_OFFSET_Y_LSB 0.0f
+#define ACCEL_OFFSET_Z_LSB 0.0f
+
 // Movimiento máximo tolerado durante la calibración (pico a pico, en LSB).
 // Con 3600 Hz de banda el ruido pico a pico ronda 100-160 LSB en reposo: si la
 // calibración se rechaza sin que el dron se mueva, subir este valor a ~400.

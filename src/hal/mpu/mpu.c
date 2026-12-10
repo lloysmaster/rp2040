@@ -3,6 +3,8 @@
 #include "hardware/dma.h"
 #include "math/fixed_point.h"
 #include "config/gyro.h"
+#include <math.h>
+#include <stdio.h>
 
 static mpu_config_t *g_cfg;
 
@@ -86,7 +88,16 @@ static void mpu_decode_raw(const uint8_t raw[6], int16_t out[3]) {
     out[2] = (int16_t)(((uint16_t)raw[4] << 8) | raw[5]);
 }
 
-void mpu_init(mpu_config_t *config) {
+// Los registros de configuración solo se pueden leer a 1 MHz.
+static uint8_t mpu_read_config(uint8_t reg) {
+    uint8_t value = 0;
+    spi_set_baudrate(g_cfg->spi, MPU_SPI_WRITE_HZ);
+    mpu_read(reg, &value, 1);
+    spi_set_baudrate(g_cfg->spi, MPU_SPI_READ_HZ);
+    return value;
+}
+
+bool mpu_init(mpu_config_t *config) {
     g_cfg = config;
 
     // Configurar SPI a 1MHz para inicialización segura
@@ -108,6 +119,14 @@ void mpu_init(mpu_config_t *config) {
     // Solicitar canales DMA libres del sistema
     if (dma_tx_chan < 0) dma_tx_chan = dma_claim_unused_channel(true);
     if (dma_rx_chan < 0) dma_rx_chan = dma_claim_unused_channel(true);
+
+    // Reset completo: un reinicio del RP2040 no reinicia el sensor, así que
+    // sin esto podrían quedar valores de una ejecución anterior.
+    mpu_write(MPU_REG_PWR_MGMT_1, 0x80);
+    sleep_ms(100);
+    mpu_write(MPU_REG_SIGNAL_RESET, 0x07);
+    sleep_ms(100);
+    mpu_write(MPU_REG_USER_CTRL, 0x10);   // solo SPI (I2C deshabilitado)
 
     // Despertar el sensor antes de configurarlo (reloj interno automático)
     mpu_write(MPU_REG_PWR_MGMT_1, 0x01);
@@ -135,6 +154,22 @@ void mpu_init(mpu_config_t *config) {
     }
     g_cal.valid = false;
     g_cal.samples = 0;
+    g_cal.accel_bias_lsb[0] = ACCEL_OFFSET_X_LSB;
+    g_cal.accel_bias_lsb[1] = ACCEL_OFFSET_Y_LSB;
+    g_cal.accel_bias_lsb[2] = ACCEL_OFFSET_Z_LSB;
+
+    // Escala del acelerómetro explícita (+-2 g), y comprobar que todo quedó escrito
+    mpu_write(MPU_REG_ACCEL_CONFIG, 0x00);
+
+    const uint8_t who = mpu_read_config(MPU_REG_WHO_AM_I);
+    const bool known = who == 0x70 || who == 0x71 || who == 0x73; // 6500/9250/9255
+    const bool config_ok =
+        mpu_read_config(MPU_REG_CONFIG) == MPU_DLPF_CFG &&
+        mpu_read_config(MPU_REG_GYRO_CONFIG) == mpu_gyro_fs_bits(g_gyro_fs_dps) &&
+        mpu_read_config(MPU_REG_ACCEL_CONFIG) == 0x00;
+    printf("[MPU] WHO_AM_I=0x%02X (%s), configuracion %s\n", who,
+           known ? "reconocido" : "DESCONOCIDO", config_ok ? "verificada" : "NO COINCIDE");
+    return known && config_ok;
 }
 
 void mpu_write(uint8_t reg, uint8_t data) {
@@ -253,6 +288,7 @@ void mpu_read_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output) {
 // la ultima muestra del grupo: se actualiza a 1 kHz y no hace falta mas.
 static int32_t g_gyro_sum[3];
 static int16_t g_accel_last[3];
+static float g_avg_gyro[3];   // último promedio, en ejes del sensor y sin sesgo restado
 static uint8_t g_sum_count;
 
 void mpu_accumulate_gyro(void) {
@@ -282,6 +318,9 @@ void mpu_take_averaged_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output) {
     const float avg_x = (float)g_gyro_sum[1] * inv_n;
     const float avg_y = (float)g_gyro_sum[0] * inv_n;
     const float avg_z = (float)g_gyro_sum[2] * inv_n;
+    g_avg_gyro[0] = avg_y;
+    g_avg_gyro[1] = avg_x;
+    g_avg_gyro[2] = avg_z;
     g_last_gyro_raw[0] = (int16_t)(-avg_x);
     g_last_gyro_raw[1] = (int16_t)(-avg_y);
     g_last_gyro_raw[2] = (int16_t)(-avg_z);
@@ -294,59 +333,111 @@ void mpu_take_averaged_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output) {
     g_sum_count = 0;
 }
 
+// ---- Calibración del sesgo del giroscopio ----
+// Un solo acumulador para el bucle principal y para mpu_calibrate(). La ventana
+// se parte en bloques para detectar movimientos lentos que el pico a pico no ve.
+#define CAL_BLOCKS 10
+
+static struct {
+    uint16_t target, count, block_len, max_spread;
+    double g_sum[3], g_sq[3], a_sum[3];
+    float g_min[3], g_max[3];
+    float g_block[3], a_block[3];
+    float g_block_min[3], g_block_max[3], a_block_min[3], a_block_max[3];
+} cs;
+
+void mpu_cal_start(uint16_t samples, uint16_t max_spread_lsb) {
+    cs.target = samples < CAL_BLOCKS ? CAL_BLOCKS : samples - samples % CAL_BLOCKS;
+    cs.block_len = cs.target / CAL_BLOCKS;
+    cs.max_spread = max_spread_lsb;
+    cs.count = 0;
+    for (int i = 0; i < 3; ++i) {
+        cs.g_sum[i] = cs.g_sq[i] = cs.a_sum[i] = 0.0;
+        cs.g_min[i] = cs.g_block_min[i] = cs.a_block_min[i] = 1e9f;
+        cs.g_max[i] = cs.g_block_max[i] = cs.a_block_max[i] = -1e9f;
+        cs.g_block[i] = cs.a_block[i] = 0.0f;
+    }
+}
+
+static mpu_cal_status_t cal_add(const float gyro[3], const int16_t accel[3]) {
+    if (cs.target == 0) return MPU_CAL_RUNNING;   // falta mpu_cal_start()
+
+    ++cs.count;
+    for (int i = 0; i < 3; ++i) {
+        const float g = gyro[i];
+        cs.g_sum[i] += g;
+        cs.g_sq[i] += (double)g * g;
+        cs.a_sum[i] += accel[i];
+        if (g < cs.g_min[i]) cs.g_min[i] = g;
+        if (g > cs.g_max[i]) cs.g_max[i] = g;
+        cs.g_block[i] += g;
+        cs.a_block[i] += accel[i];
+        if (cs.count % cs.block_len == 0) {
+            const float gm = cs.g_block[i] / cs.block_len;
+            const float am = cs.a_block[i] / cs.block_len;
+            if (gm < cs.g_block_min[i]) cs.g_block_min[i] = gm;
+            if (gm > cs.g_block_max[i]) cs.g_block_max[i] = gm;
+            if (am < cs.a_block_min[i]) cs.a_block_min[i] = am;
+            if (am > cs.a_block_max[i]) cs.a_block_max[i] = am;
+            cs.g_block[i] = cs.a_block[i] = 0.0f;
+        }
+    }
+    if (cs.count < cs.target) return MPU_CAL_RUNNING;
+
+    bool motion = false, rotation = false, accel_bad = false;
+    float norm_sq = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        const double mean = cs.g_sum[i] / cs.count;
+        double var = cs.g_sq[i] / cs.count - mean * mean;
+        if (var < 0.0) var = 0.0;
+        g_cal.gyro_mean_lsb[i] = (float)mean;
+        g_cal.gyro_std_lsb[i] = sqrtf((float)var);
+        g_cal.gyro_spread_lsb[i] = (int32_t)(cs.g_max[i] - cs.g_min[i]);
+        g_cal.accel_mean_lsb[i] = (float)(cs.a_sum[i] / cs.count);
+
+        if (g_cal.gyro_spread_lsb[i] > (int32_t)cs.max_spread ||
+            g_cal.gyro_std_lsb[i] > GYRO_CALIBRATION_MAX_STD_LSB) motion = true;
+        if (fabsf(g_cal.gyro_mean_lsb[i]) > GYRO_CALIBRATION_MAX_BIAS_DPS * g_gyro_sensitivity ||
+            cs.g_block_max[i] - cs.g_block_min[i] >
+                GYRO_CALIBRATION_MAX_DRIFT_DPS * g_gyro_sensitivity) rotation = true;
+        if (cs.a_block_max[i] - cs.a_block_min[i] >
+                ACCEL_CALIBRATION_MAX_DRIFT_G * ACCEL_SENSITIVITY_LSB_PER_G) accel_bad = true;
+        const float a_g = g_cal.accel_mean_lsb[i] / ACCEL_SENSITIVITY_LSB_PER_G;
+        norm_sq += a_g * a_g;
+    }
+    if (norm_sq < 0.85f * 0.85f || norm_sq > 1.15f * 1.15f) accel_bad = true;
+    g_cal.samples = cs.count;
+    cs.target = 0;
+
+    // Un intento rechazado no toca el sesgo ni la validez anteriores.
+    if (motion) return MPU_CAL_FAIL_MOTION;
+    if (rotation) return MPU_CAL_FAIL_ROTATION;
+    if (accel_bad) return MPU_CAL_FAIL_ACCEL;
+
+    for (int i = 0; i < 3; ++i) g_cal.gyro_bias_lsb[i] = g_cal.gyro_mean_lsb[i];
+    g_cal.valid = true;
+    return MPU_CAL_OK;
+}
+
+mpu_cal_status_t mpu_cal_feed(void) {
+    return cal_add(g_avg_gyro, g_accel_last);
+}
+
 bool mpu_calibrate(uint16_t samples, uint16_t max_spread_lsb) {
     if (samples == 0) {
         return false;
     }
-
-    int64_t gyro_sum[3] = {0, 0, 0};
-    int64_t accel_sum[3] = {0, 0, 0};
-    int16_t gyro_min[3] = {INT16_MAX, INT16_MAX, INT16_MAX};
-    int16_t gyro_max[3] = {INT16_MIN, INT16_MIN, INT16_MIN};
-
-    for (uint16_t s = 0; s < samples; ++s) {
-        int16_t gyro[3];
-        int16_t accel[3];
-        mpu_read_gyro_raw(gyro);
+    mpu_cal_start(samples, max_spread_lsb);
+    mpu_cal_status_t status;
+    do {
+        int16_t gyro_raw[3], accel[3];
+        mpu_read_gyro_raw(gyro_raw);
         mpu_read_accel_raw(accel);
-
-        for (int i = 0; i < 3; ++i) {
-            gyro_sum[i] += gyro[i];
-            accel_sum[i] += accel[i];
-            if (gyro[i] < gyro_min[i]) gyro_min[i] = gyro[i];
-            if (gyro[i] > gyro_max[i]) gyro_max[i] = gyro[i];
-        }
+        const float gyro[3] = { gyro_raw[0], gyro_raw[1], gyro_raw[2] };
+        status = cal_add(gyro, accel);
         sleep_ms(2); // ~500 Hz de muestreo
-    }
-
-    int32_t spread[3];
-    bool steady = true;
-    for (int i = 0; i < 3; ++i) {
-        spread[i] = (int32_t)gyro_max[i] - (int32_t)gyro_min[i];
-        if (spread[i] > (int32_t)max_spread_lsb) {
-            steady = false;
-        }
-    }
-
-    for (int i = 0; i < 3; ++i) {
-        g_cal.gyro_spread_lsb[i] = spread[i];
-    }
-    g_cal.samples = samples;
-
-    if (!steady) {
-        // El sensor se movió: no se aplican los nuevos sesgos.
-        g_cal.valid = false;
-        return false;
-    }
-
-    for (int i = 0; i < 3; ++i) {
-        g_cal.gyro_bias_lsb[i] = (float)gyro_sum[i] / (float)samples;
-        g_cal.accel_bias_lsb[i] = (float)accel_sum[i] / (float)samples;
-    }
-    // El eje Z mide +1 g con el dron nivelado: ese componente no es sesgo.
-    g_cal.accel_bias_lsb[2] -= ACCEL_SENSITIVITY_LSB_PER_G;
-    g_cal.valid = true;
-    return true;
+    } while (status == MPU_CAL_RUNNING);
+    return status == MPU_CAL_OK;
 }
 
 const mpu_calibration_t *mpu_get_calibration(void) {
@@ -380,6 +471,7 @@ bool mpu_set_gyro_full_scale(uint16_t full_scale_dps) {
         g_cal.gyro_bias_lsb[i] = 0.0f;
     }
     g_cal.valid = false;
+    cs.target = 0;   // descartar un intento a medias en la escala anterior
     return true;
 }
 

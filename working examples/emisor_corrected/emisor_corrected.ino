@@ -743,20 +743,48 @@ void setup() {
   peerInfo.encrypt = false;
   esp_now_add_peer(&peerInfo);
 
-  // 2. Calibración rápida de centros al iniciar
-  long sumX = 0, sumY = 0, sum2X = 0;
-  int muestras = 30;
-
-  for (int i = 0; i < muestras; i++) {
-    sumX  += readAdc(joyXPin);
-    sumY  += readAdc(joyYPin);
-    sum2X += readAdc(joy2XPin);
-    delay(3);
+  // 2. Calibración de centros al iniciar. No se acepta si algún stick se mueve
+  // o está lejos de donde debería. Tras 5 intentos se usa la referencia guardada
+  // (o 2048) para no dejar el emisor trabado sin Bluetooth.
+  const int pins[3] = {joyXPin, joyYPin, joy2XPin};
+  int centers[3];
+  bool centersOk = false;
+  for (int intento = 0; intento < 5 && !centersOk; intento++) {
+    long sum[3] = {0, 0, 0};
+    int lo[3] = {4095, 4095, 4095};
+    int hi[3] = {0, 0, 0};
+    const int muestras = 200;   // ~1 s
+    for (int i = 0; i < muestras; i++) {
+      for (int k = 0; k < 3; k++) {
+        int v = readAdc(pins[k]);
+        sum[k] += v;
+        lo[k] = min(lo[k], v);
+        hi[k] = max(hi[k], v);
+      }
+      delay(5);
+    }
+    centersOk = true;
+    for (int k = 0; k < 3; k++) {
+      centers[k] = sum[k] / muestras;
+      // Con referencia guardada (calibración hecha a mano) se exige estar cerca
+      int expected = refCenter[k] >= 0 ? refCenter[k] : 2048;
+      int tolerance = refCenter[k] >= 0 ? 120 : 600;
+      if (hi[k] - lo[k] > 120 || abs(centers[k] - expected) > tolerance) {
+        centersOk = false;
+        Serial.printf("Centro %d rechazado: prom=%d pp=%d esperado=%d. Soltar los sticks.\n",
+                      k, centers[k], hi[k] - lo[k], expected);
+      }
+    }
   }
 
-  CH0_CENTER = sumX / muestras;
-  CH1_CENTER = sumY / muestras;
-  CH3_CENTER = sum2X / muestras;
+  if (!centersOk) {
+    Serial.println("AVISO: centros sin validar, se usa la referencia. Revisar con chk_center.");
+    for (int k = 0; k < 3; k++) centers[k] = refCenter[k] >= 0 ? refCenter[k] : 2048;
+  }
+
+  CH0_CENTER = centers[0];
+  CH1_CENTER = centers[1];
+  CH3_CENTER = centers[2];
 
   filteredCh[0] = CH0_CENTER;
   filteredCh[1] = CH1_CENTER;

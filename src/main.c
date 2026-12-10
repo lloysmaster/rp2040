@@ -18,6 +18,7 @@
 #include "config/rcMap.h"
 #include "config/loopConfig.h"
 #include "config/debugConfig.h"
+#include "diag/prearm.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
 #define IMU_TIMEOUT_US 10000u
@@ -33,6 +34,27 @@ volatile uint32_t drdy_count = 0;
 void gpio_callback(uint gpio, uint32_t events) {
     if (gpio == 14) { // Pin DRDY
         drdy_count++;
+    }
+}
+
+static void print_calibration_attempt(mpu_cal_status_t st) {
+    static const char *const text[] = {
+        "en curso", "OK", "RECHAZADA: movimiento o vibracion",
+        "RECHAZADA: girando, o sesgo demasiado grande",
+        "RECHAZADA: acelerometro inestable o distinto de 1 g"
+    };
+    const mpu_calibration_t *c = mpu_get_calibration();
+    printf("[CAL] %s\n", text[st]);
+    printf("[CAL] giro medio %+.1f %+.1f %+.1f | desvio %.1f %.1f %.1f | pico a pico %ld %ld %ld (LSB)\n",
+           (double)c->gyro_mean_lsb[0], (double)c->gyro_mean_lsb[1], (double)c->gyro_mean_lsb[2],
+           (double)c->gyro_std_lsb[0], (double)c->gyro_std_lsb[1], (double)c->gyro_std_lsb[2],
+           (long)c->gyro_spread_lsb[0], (long)c->gyro_spread_lsb[1], (long)c->gyro_spread_lsb[2]);
+    if (st == MPU_CAL_OK) {
+        // Solo sirve si el dron está nivelado: copiar en config/gyro.h
+        const float z = c->accel_mean_lsb[2];
+        printf("[CAL] offsets accel (si esta nivelado): X=%.0f Y=%.0f Z=%.0f\n",
+               (double)c->accel_mean_lsb[0], (double)c->accel_mean_lsb[1],
+               (double)(z - (z < 0.0f ? -ACCEL_SENSITIVITY_LSB_PER_G : ACCEL_SENSITIVITY_LSB_PER_G)));
     }
 }
 
@@ -63,20 +85,12 @@ int main() {
         .gyro_sensitivity_lsb_per_dps = GYRO_SENSITIVITY_LSB_PER_DPS
     };
 
-    mpu_init(&cfg);
-    printf("[DEBUG] MPU6500 inicializado\n");
+    const bool imu_detected = mpu_init(&cfg);
+    printf("[DEBUG] MPU6500 %s\n", imu_detected ? "inicializado" : "NO RESPONDE: no se podra armar");
     mpu_enable_drdy();
 
-    // Calibración de sesgo en reposo: el dron debe estar quieto y sin movimiento durante esta fase. Se promedian varias muestras y se descartan si hay movimiento.
-    printf("[DEBUG] Calibrando sensores: no mover el dron...\n");
-    if (mpu_calibrate(GYRO_CALIBRATION_SAMPLES, GYRO_CALIBRATION_MAX_SPREAD_LSB)) {
-        const mpu_calibration_t *cal = mpu_get_calibration();
-        printf("[DEBUG] Calibracion OK: sesgo giro X=%+.1f Y=%+.1f Z=%+.1f LSB\n",
-               (double)cal->gyro_bias_lsb[0], (double)cal->gyro_bias_lsb[1],
-               (double)cal->gyro_bias_lsb[2]);
-    } else {
-        printf("[DEBUG] Calibracion rechazada (hubo movimiento): repetir con 'z' desde el debug\n");
-    }
+    // La calibración del giro se hace dentro del bucle principal, se reintenta
+    // sola y sin ella no se puede armar.
 
     // Habilitar interrupción física en el flanco de subida del pin DRDY
     gpio_set_irq_enabled_with_callback(14, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
@@ -92,7 +106,7 @@ int main() {
     #if GYRO_DEBUG_ENABLED
         gyro_debug_init();
     #endif
-    dshot_init(MOTOR_BASE_PIN);
+    const bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
     for (int k = 0; k < 3; ++k) {
     dshot_send_command(DSHOT_CMD_BEEP1);
     sleep_ms(500);
@@ -110,6 +124,11 @@ int main() {
     uint16_t esc_throttle[4] = {0, 0, 0, 0};
 
     bool imu_fault = false;
+
+    bool cal_running = false;
+    uint32_t cal_wait_t0 = time_us_32();
+    bool switch_seen_low = false;
+    prearm_reason_t prearm = PREARM_CAL;
 
     uint32_t drdy_seen = drdy_count;   // flancos ya atendidos
     uint8_t  group = 0;                // muestras de 8 kHz juntadas para el ciclo actual
@@ -190,6 +209,21 @@ int main() {
                 attitude_update(rc_data, gyro_data, &last_attitude_cmd, dt_s);
                 mixer_mix(&last_attitude_cmd, &last_motor_cmd);
                 control_ran = true;
+
+                // Calibración del giro: solo desarmado y mientras no haya una válida
+                if (!esc_armed && !mpu_get_calibration()->valid &&
+                    time_us_32() - cal_wait_t0 >= GYRO_CALIBRATION_SETTLE_US) {
+                    if (!cal_running) {
+                        mpu_cal_start(GYRO_CALIBRATION_LOOP_SAMPLES, GYRO_CALIBRATION_MAX_SPREAD_LSB);
+                        cal_running = true;
+                    }
+                    const mpu_cal_status_t st = mpu_cal_feed();
+                    if (st != MPU_CAL_RUNNING) {
+                        cal_running = false;
+                        print_calibration_attempt(st);
+                        resync_imu = true;   // el printf pudo frenar el bucle
+                    }
+                }
             }
         }
 
@@ -199,6 +233,24 @@ int main() {
         } else if (rc_data->channels[RC_CHANNEL_ARM] <= 1500) {
             imu_fault = false;   // solo se libera con el switch en desarmado
         }
+
+        // Condiciones de armado (las mismas que usan los diagnósticos). Tras
+        // arrancar o tras una falla hay que ver el switch abajo antes de armar.
+        const prearm_in_t pin = {
+            .rc_connected = rc_data->is_connected,
+            .imu_ok = imu_detected && !imu_fault,
+            .cal_ok = mpu_get_calibration()->valid,
+            .dshot_ok = dshot_ok,
+            .arm_switch = rc_data->channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN,
+            .throttle_low = rc_data->channels[RC_CHANNEL_THROTTLE] < PREARM_THROTTLE_MAX,
+            .switch_seen_low = switch_seen_low
+        };
+        if (!pin.rc_connected || !pin.imu_ok || !pin.cal_ok) {
+            switch_seen_low = false;
+        } else if (!pin.arm_switch) {
+            switch_seen_low = true;
+        }
+        prearm = prearm_check(&pin);
 
         // 3. Salida a los motores. DShot se envia UNA vez por ciclo de control:
         // el bucle despierta a 8 kHz y reenviar en cada despertar cortaria la
@@ -231,11 +283,11 @@ int main() {
                 }
             } else {
                 bool arm_switch = (rc_data->channels[RC_CHANNEL_ARM] > 1500);
-                bool throttle_low = (rc_data->channels[RC_CHANNEL_THROTTLE] < 175);
+                bool throttle_low = (rc_data->channels[RC_CHANNEL_THROTTLE] < PREARM_THROTTLE_MAX);
 
                 if (!esc_armed) {
                     attitude_reset_pids();
-                    if (arm_switch && throttle_low) {
+                    if (arm_switch && prearm == PREARM_NONE) {
                         resync_imu = true;
                         if (dshot_arm()) {
                             esc_armed = true;
@@ -290,6 +342,7 @@ int main() {
             //gps_update();
             battery_update();
             telemetry_set_armed(esc_armed);
+            telemetry_set_status(prearm_text(prearm, false));
             telemetry_update();
 
             #if LOOP_STATS_ENABLED

@@ -17,6 +17,10 @@
 #define MPU_REG_PWR_MGMT_1    0x6B
 #define MPU_REG_WHO_AM_I      0x75
 
+#define MPU_REG_ACCEL_CONFIG  0x1C
+#define MPU_REG_SIGNAL_RESET  0x68
+#define MPU_REG_USER_CTRL     0x6A
+
 // Estructura de configuración
 typedef struct {
     spi_inst_t *spi;
@@ -31,20 +35,33 @@ typedef struct {
     float gyro_sensitivity_lsb_per_dps;
 } mpu_config_t;
 
+// Estado de un intento de calibración.
+typedef enum {
+    MPU_CAL_RUNNING = 0,
+    MPU_CAL_OK,
+    MPU_CAL_FAIL_MOTION,    // pico a pico o ruido demasiado alto
+    MPU_CAL_FAIL_ROTATION,  // el promedio cambia, o es demasiado grande para ser sesgo
+    MPU_CAL_FAIL_ACCEL      // aceleracion distinta de 1 g o cambiando (o sensor mudo)
+} mpu_cal_status_t;
+
 // Resultado de la última calibración de sensores en reposo.
 typedef struct {
     bool valid;                 // true si la calibración terminó sin movimiento
     uint16_t samples;           // muestras promediadas
     float gyro_bias_lsb[3];     // sesgo del giroscopio en LSB
-    float accel_bias_lsb[3];    // sesgo del acelerómetro en LSB (Z ya sin 1 g)
-    int32_t gyro_spread_lsb[3]; // recorrido pico a pico visto al calibrar
+    float accel_bias_lsb[3];    // offsets fijos del acelerómetro (config/gyro.h)
+    int32_t gyro_spread_lsb[3]; // recorrido pico a pico visto en el último intento
+    float gyro_std_lsb[3];      // desvío estándar del último intento
+    float gyro_mean_lsb[3];     // promedio del último intento (aceptado o no)
+    float accel_mean_lsb[3];    // promedio del acelerómetro en el último intento
 } mpu_calibration_t;
 
 /**
  * @brief Inicializa el hardware SPI, reserva los canales DMA y configura el MPU6500.
  * @param config Puntero a la estructura de configuración.
  */
-void mpu_init(mpu_config_t *config);
+// Devuelve false si el sensor no responde o no tomó la configuración.
+bool mpu_init(mpu_config_t *config);
 
 /**
  * @brief Escribe un byte en un registro específico (Bloqueante estándar para configuración).
@@ -148,5 +165,10 @@ void mpu_enable_drdy(void);
 void mpu_accumulate_gyro(void);
 void mpu_accumulate_imu(void);
 void mpu_take_averaged_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output);
+
+// Calibración sin bloquear: mpu_cal_start() y después una llamada a
+// mpu_cal_feed() por cada mpu_take_averaged_imu_fixed().
+void mpu_cal_start(uint16_t samples, uint16_t max_spread_lsb);
+mpu_cal_status_t mpu_cal_feed(void);
 
 #endif // MPU_H

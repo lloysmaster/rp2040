@@ -8,6 +8,9 @@
 void telemetry_init(void);
 
 // Indica si el vehículo está armado (afecta la cadena de modo de vuelo)
+// Texto que se muestra estando desarmado (máx. 15 caracteres): motivo que
+// impide armar, o "READY".
+void telemetry_set_status(const char *text);
 void telemetry_set_armed(bool armed);
 
 // Llamar en cada iteración del lazo principal

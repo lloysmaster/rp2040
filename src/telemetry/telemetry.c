@@ -16,10 +16,11 @@ static uint32_t last_battery_us = 0;
 static uint32_t last_gps_us = 0;
 static uint32_t last_mode_us = 0;
 static bool is_armed = false;
+static const char *status_text = "DISARM";
 
 static const char* flight_mode_string(void) {
     if (!is_armed) {
-        return "DISARM";
+        return status_text;
     }
 
     switch (attitude_get_mode()) {
@@ -39,6 +40,10 @@ void telemetry_init(void) {
     last_gps_us = now;
     last_mode_us = now;
     is_armed = false;
+}
+
+void telemetry_set_status(const char *text) {
+    status_text = text;
 }
 
 void telemetry_set_armed(bool armed) {
