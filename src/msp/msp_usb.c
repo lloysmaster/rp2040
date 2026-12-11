@@ -155,11 +155,7 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_BOARD_INFO: {
-            if (!latest_snapshot_valid) {
-                send_response(version, command, NULL, 0u, true);
-                break;
-            }
-
+            /* Static board identity is available before the first Core 0 snapshot. */
             uint8_t info[80] = {0};
             uint16_t offset = 0u;
             uint32_t problems = 0u;
@@ -187,13 +183,13 @@ static void on_msp_request(void *context,
             info[offset++] = (uint8_t)MPU_SAMPLE_HZ;
             info[offset++] = (uint8_t)(MPU_SAMPLE_HZ >> 8);
 
-            if (!latest_snapshot.calibration_valid) problems |= 1u;
-            if (!latest_snapshot.dshot_ok) problems |= 2u;
+            if (latest_snapshot_valid && !latest_snapshot.calibration_valid) problems |= 1u;
+            if (latest_snapshot_valid && !latest_snapshot.dshot_ok) problems |= 2u;
             info[offset++] = (uint8_t)problems;
             info[offset++] = (uint8_t)(problems >> 8);
             info[offset++] = (uint8_t)(problems >> 16);
             info[offset++] = (uint8_t)(problems >> 24);
-            info[offset++] = latest_snapshot.imu_detected ? 1u : 0u; /* SPI devices. */
+            info[offset++] = latest_snapshot_valid && latest_snapshot.imu_detected ? 1u : 0u; /* SPI devices; unknown before first snapshot. */
             info[offset++] = 0u; /* I2C devices. */
 
             send_response(version, command, info, offset, false);
