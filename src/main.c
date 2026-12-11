@@ -110,6 +110,10 @@ int main() {
     uint32_t drdy_seen = drdy_count;   // flancos ya atendidos
     uint8_t  group = 0;                // muestras de 8 kHz juntadas para el ciclo actual
     uint32_t housekeeping_count = 0;
+    uint8_t attitude_sample_count = 0u;
+    int64_t attitude_estimate_accel_sum[3] = {0};
+    int64_t attitude_estimate_gyro_sum[3] = {0};
+    float attitude_estimate_dt_sum = 0.0f;
 
     // Se pone en true cuando una operación bloqueante de motores pudo frenar el bucle. Al final de la seccion de
     // motores se resincroniza el estado del IMU: sin esto, last_sample_us
@@ -190,7 +194,26 @@ int main() {
                     motor_check_reply(&mcheck, m, ok, ok ? rpm : 0, sample_us);
                 }
                 #endif
-                //attitude_estimate(accel_data, gyro_data, dt_s);
+                // Estimador complementario a 500 Hz. Se promedian cuatro
+                // ciclos de control para conservar una entrada representativa.
+                for (uint8_t axis = 0; axis < 3u; ++axis) {
+                    attitude_estimate_accel_sum[axis] += accel_data[axis];
+                    attitude_estimate_gyro_sum[axis] += gyro_data[axis];
+                }
+                attitude_estimate_dt_sum += dt_s;
+                if (++attitude_sample_count >= 4u) {
+                    q16_16 accel_avg[3];
+                    q16_16 gyro_avg[3];
+                    for (uint8_t axis = 0; axis < 3u; ++axis) {
+                        accel_avg[axis] = (q16_16)(attitude_estimate_accel_sum[axis] / 4);
+                        gyro_avg[axis] = (q16_16)(attitude_estimate_gyro_sum[axis] / 4);
+                        attitude_estimate_accel_sum[axis] = 0;
+                        attitude_estimate_gyro_sum[axis] = 0;
+                    }
+                    attitude_estimate(accel_avg, gyro_avg, attitude_estimate_dt_sum);
+                    attitude_estimate_dt_sum = 0.0f;
+                    attitude_sample_count = 0u;
+                }
                 attitude_update(rc_data, gyro_data, &last_attitude_cmd, dt_s);
                 mixer_mix(&last_attitude_cmd, &last_motor_cmd);
                 control_ran = true;
@@ -387,6 +410,11 @@ int main() {
             msp_snapshot.imu_detected = imu_detected && !imu_fault;
             msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
             msp_snapshot.rc_connected = rc_data->is_connected;
+            float roll_rad = 0.0f, pitch_rad = 0.0f, yaw_rad = 0.0f;
+            attitude_get_angles(&roll_rad, &pitch_rad, &yaw_rad);
+            msp_snapshot.attitude_roll_decideg = (int16_t)(roll_rad * 572.95779513f);
+            msp_snapshot.attitude_pitch_decideg = (int16_t)(pitch_rad * 572.95779513f);
+            msp_snapshot.attitude_yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
             for (uint8_t axis = 0; axis < 3u; ++axis) {
                 float kp = 0.0f, ki = 0.0f, kd = 0.0f;
                 (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
