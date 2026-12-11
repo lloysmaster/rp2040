@@ -74,10 +74,10 @@ Los cambios son volátiles y se pierden al reiniciar.
 1. Compilar esta revisión con Pico SDK 2.2.0.
 2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117 y 119.
 3. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER.
-3. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
-4. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
-5. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
-6. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
-7. No volar hasta verificar el comportamiento de banco y failsafe.
+4. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
+5. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
+6. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
+7. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
+8. No volar hasta verificar el comportamiento de banco y failsafe.
 
 No se ha ejecutado una compilación local en este entorno. La integración requiere que el usuario compile y pruebe esta revisión.
