@@ -11,11 +11,22 @@
 #define MSP_CMD_FC_VERSION   3u
 #define MSP_CMD_BOARD_INFO   4u
 #define MSP_CMD_NAME        10u
+#define MSP_CMD_STATUS     101u
+#define MSP_CMD_RC         105u
+#define MSP_CMD_ANALOG     110u
+#define MSP_SNAPSHOT_QUEUE_SIZE 4u
+#define MSP_SENSOR_GYRO 0x0002u
+#define MSP_FLAG_ARMED  0x00000001u
 
 static msp_parser_t parser;
 static volatile bool usb_ready;
 
 static uint8_t tx_frame[MSP_V2_HEADER_SIZE + MSP_MAX_PAYLOAD + 1u];
+static msp_snapshot_t snapshot_queue[MSP_SNAPSHOT_QUEUE_SIZE];
+static volatile uint32_t snapshot_write_index;
+static volatile uint32_t snapshot_read_index;
+static msp_snapshot_t latest_snapshot;
+static bool latest_snapshot_valid;
 
 static void send_response(msp_protocol_version_t version,
                           uint16_t command,
@@ -62,6 +73,35 @@ static void send_response(msp_protocol_version_t version,
     }
 }
 
+void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot)
+{
+    if (snapshot == NULL) return;
+    const uint32_t write_index = __atomic_load_n(&snapshot_write_index, __ATOMIC_RELAXED);
+    const uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_ACQUIRE);
+    if ((uint32_t)(write_index - read_index) >= MSP_SNAPSHOT_QUEUE_SIZE) return;
+    snapshot_queue[write_index % MSP_SNAPSHOT_QUEUE_SIZE] = *snapshot;
+    __atomic_store_n(&snapshot_write_index, write_index + 1u, __ATOMIC_RELEASE);
+}
+
+static void consume_snapshots(void)
+{
+    uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_RELAXED);
+    const uint32_t write_index = __atomic_load_n(&snapshot_write_index, __ATOMIC_ACQUIRE);
+    while (read_index != write_index) {
+        latest_snapshot = snapshot_queue[read_index % MSP_SNAPSHOT_QUEUE_SIZE];
+        latest_snapshot_valid = true;
+        ++read_index;
+    }
+    __atomic_store_n(&snapshot_read_index, read_index, __ATOMIC_RELEASE);
+}
+
+static uint16_t crsf_to_pwm(uint16_t value)
+{
+    if (value < 172u) value = 172u;
+    if (value > 1811u) value = 1811u;
+    return (uint16_t)(1000u + ((uint32_t)(value - 172u) * 1000u) / 1639u);
+}
+
 static void on_msp_request(void *context,
                            msp_protocol_version_t version,
                            uint16_t command,
@@ -90,6 +130,50 @@ static void on_msp_request(void *context,
         case MSP_CMD_NAME:
             send_response(version, command, name, sizeof(name) - 1u, false);
             break;
+        case MSP_CMD_STATUS: {
+            uint8_t status[11] = {0};
+            const uint16_t cycle_time = TARGET_LOOP_US;
+            const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_detected ? MSP_SENSOR_GYRO : 0u;
+            const uint32_t flags = latest_snapshot_valid && latest_snapshot.armed ? MSP_FLAG_ARMED : 0u;
+            status[0] = (uint8_t)cycle_time;
+            status[1] = (uint8_t)(cycle_time >> 8);
+            status[4] = (uint8_t)sensors;
+            status[5] = (uint8_t)(sensors >> 8);
+            status[6] = (uint8_t)flags;
+            status[7] = (uint8_t)(flags >> 8);
+            status[8] = (uint8_t)(flags >> 16);
+            status[9] = (uint8_t)(flags >> 24);
+            status[10] = 0u;
+            send_response(version, command, status, sizeof(status), false);
+            break;
+        }
+        case MSP_CMD_RC: {
+            if (!latest_snapshot_valid) { send_response(version, command, NULL, 0u, true); break; }
+            uint8_t channels[MSP_SNAPSHOT_CHANNELS * 2u];
+            for (uint8_t i = 0; i < MSP_SNAPSHOT_CHANNELS; ++i) {
+                const uint16_t pwm = crsf_to_pwm(latest_snapshot.rc_channels[i]);
+                channels[2u * i] = (uint8_t)pwm;
+                channels[2u * i + 1u] = (uint8_t)(pwm >> 8);
+            }
+            send_response(version, command, channels, sizeof(channels), false);
+            break;
+        }
+        case MSP_CMD_ANALOG: {
+            if (!latest_snapshot_valid) { send_response(version, command, NULL, 0u, true); break; }
+            uint8_t analog[7];
+            const uint16_t consumed = latest_snapshot.capacity_mah > 65535u ? 65535u : (uint16_t)latest_snapshot.capacity_mah;
+            const uint16_t current_ca = latest_snapshot.current_da > 3276u ? 32767u : (uint16_t)(latest_snapshot.current_da * 10u);
+            const uint8_t voltage = latest_snapshot.voltage_dv > 255u ? 255u : (uint8_t)latest_snapshot.voltage_dv;
+            analog[0] = voltage;
+            analog[1] = (uint8_t)consumed;
+            analog[2] = (uint8_t)(consumed >> 8);
+            analog[3] = 0u;
+            analog[4] = 0u;
+            analog[5] = (uint8_t)current_ca;
+            analog[6] = (uint8_t)(current_ca >> 8);
+            send_response(version, command, analog, sizeof(analog), false);
+            break;
+        }
         default:
             send_response(version, command, NULL, 0u, true);
             break;
@@ -108,6 +192,7 @@ static void msp_usb_core1(void)
     usb_ready = true;
     for (;;) {
         tud_task();
+        consume_snapshots();
 
         if (tud_cdc_n_available(0) != 0u) {
             uint8_t rx[64];
