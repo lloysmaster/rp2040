@@ -33,6 +33,26 @@ void gpio_callback(uint gpio, uint32_t events) {
     }
 }
 
+static int16_t msp_clamp_i16(int64_t value)
+{
+    if (value > INT16_MAX) return INT16_MAX;
+    if (value < INT16_MIN) return INT16_MIN;
+    return (int16_t)value;
+}
+
+/* MSP_RAW_IMU legacy units: accelerometer 2048 LSB/g, gyro degrees/s. */
+static void msp_convert_raw_imu(const q16_16 accel[3],
+                                const q16_16 gyro[3],
+                                int16_t output[9])
+{
+    for (uint8_t axis = 0; axis < 3u; ++axis) {
+        output[axis] = msp_clamp_i16((int64_t)accel[axis] / 32);
+        output[axis + 3u] = msp_clamp_i16(
+            ((int64_t)gyro[axis] * 572958ll) / 655360000ll);
+        output[axis + 6u] = 0; /* No magnetometer fitted. */
+    }
+}
+
 int main() {
     // El reloj va primero: SPI, UART y PIO calculan sus divisores a partir de el
 #if SYS_CLOCK_KHZ != 125000
@@ -114,6 +134,7 @@ int main() {
     int64_t attitude_estimate_accel_sum[3] = {0};
     int64_t attitude_estimate_gyro_sum[3] = {0};
     float attitude_estimate_dt_sum = 0.0f;
+    int16_t msp_raw_imu[9] = {0};
     static q16_16 msp_accel_latest[3] = {0};
     static q16_16 msp_gyro_latest[3] = {0};
 
@@ -174,6 +195,7 @@ int main() {
                 q16_16 accel_data[3];
                 q16_16 gyro_data[3];
                 mpu_take_averaged_imu_fixed(accel_data, gyro_data);
+                msp_convert_raw_imu(accel_data, gyro_data, msp_raw_imu);
                 for (uint8_t axis = 0; axis < 3u; ++axis) {
                     msp_accel_latest[axis] = accel_data[axis];
                     msp_gyro_latest[axis] = gyro_data[axis];
@@ -421,6 +443,7 @@ int main() {
             msp_snapshot.attitude_roll_decideg = (int16_t)(roll_rad * 572.95779513f);
             msp_snapshot.attitude_pitch_decideg = (int16_t)(pitch_rad * 572.95779513f);
             msp_snapshot.attitude_yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
+            for (uint8_t i = 0; i < 9u; ++i) msp_snapshot.raw_imu[i] = msp_raw_imu[i];
             // MSP_RAW_IMU: aceleracion en 512 LSB/g, gyro en grados/s,
             // magnetometro en cero (hardware no presente).
             for (uint8_t axis = 0; axis < 3u; ++axis) {
