@@ -213,7 +213,7 @@ static void on_msp_request(void *context,
         case MSP_CMD_STATUS: {
             uint8_t status[25] = {0};
             const uint16_t cycle_time = TARGET_LOOP_US;
-            const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_detected ? (MSP_SENSOR_GYRO | MSP_SENSOR_ACC) : 0u;
+            const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_healthy ? (MSP_SENSOR_GYRO | MSP_SENSOR_ACC) : 0u;
             const uint32_t flags = latest_snapshot_valid && latest_snapshot.armed ? MSP_FLAG_ARMED : 0u;
             status[0] = (uint8_t)cycle_time;
             status[1] = (uint8_t)(cycle_time >> 8);
