@@ -22,7 +22,7 @@
 | RAW_IMU | 102 | Acelerómetro 512 cuentas/g, gyro grados/s, mag cero |
 | RC | 105 | 16 canales CRSF convertidos a 1000–2000 us |
 | ATTITUDE | 108 | Roll/pitch en décimas de grado; yaw en grados |
-| ANALOG | 110 | 9 bytes API 1.46: voltaje, mAh, RSSI cero, corriente y voltaje mV |
+| ANALOG | 110 | 9 bytes API 1.46: voltaje, mAh, RSSI cero, corriente y voltaje en centivoltios |
 | PID | 112 | Tres ejes P/I/D, conversión legacy propia |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
@@ -49,7 +49,7 @@ Los cambios son volátiles y se pierden al reiniciar. La respuesta de SET_PID co
 ## Limitaciones
 
 - La variante `RPFC` es propia. Esto no equivale a ejecutar Betaflight ni garantiza que todas las páginas del Configurator acepten el firmware.
-- No están implementados BOARD_INFO, BUILD_INFO, calibración/configuración de sensores, OSD, Blackbox, GPS, modos Betaflight ni persistencia de parámetros.
+- No están implementados calibración/configuración de sensores, OSD, Blackbox, GPS, modos Betaflight ni persistencia de parámetros.
 - La escritura PID es una conversión de compatibilidad legacy, no los mismos coeficientes ni el mismo comportamiento que Betaflight.
 - El menú interactivo `gyro_debug` no está conectado al firmware principal.
 - Solo hay un CDC, dedicado a MSP; no mezclar logs con este canal.
@@ -58,7 +58,7 @@ Los cambios son volátiles y se pierden al reiniciar. La respuesta de SET_PID co
 ## Pruebas de banco pendientes
 
 1. Compilar esta revisión con Pico SDK 2.2.0.
-2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 10, 101, 102, 105, 108, 110, 112, 116 y 119.
+2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 101, 102, 105, 108, 110, 112, 116 y 119.
 3. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
 4. Probar SET_PID desarmado, comprobar lectura posterior y confirmar que armado se rechaza/descarta.
 5. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
