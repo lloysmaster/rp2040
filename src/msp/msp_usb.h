@@ -17,6 +17,7 @@ typedef struct {
     int16_t attitude_roll_decideg;
     int16_t attitude_pitch_decideg;
     int16_t attitude_yaw_deg;
+    int16_t raw_imu[9];
 } msp_snapshot_t;
 /* Core 0 producer, Core 1 consumer. A full queue drops snapshots, never blocks Core 0. */
 void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
