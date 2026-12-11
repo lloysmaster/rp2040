@@ -19,6 +19,7 @@
 | BOARD_INFO | 4 | Target propio `RPFC`, RP2040, USB VCP, 8 kHz gyro y flags de calibracion/DShot |
 | BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
 | STATUS | 101 | 25 bytes API 1.46: ciclo nominal, sensores, ARM y campos no medidos a cero |
+| STATUS_EX | 150 | Igual formato extendido; un perfil PID y un perfil de rates |
 | RAW_IMU | 102 | Acelerómetro 512 cuentas/g, gyro grados/s, mag cero |
 | RC | 105 | 16 canales CRSF convertidos a 1000–2000 us |
 | ATTITUDE | 108 | Roll/pitch en décimas de grado; yaw en grados |
@@ -44,7 +45,7 @@ Los cambios son volátiles y se pierden al reiniciar. La respuesta de SET_PID co
 - El estimador complementario corre a 500 Hz, promediando cuatro ciclos del lazo de 2 kHz. Esto añade cálculo en Core 0, pero no trabajo USB.
 - `MSP_ATTITUDE` usa los ángulos publicados por Core 0.
 - `MSP_RAW_IMU` usa los valores Q16.16 del último ciclo de control convertidos a 512 cuentas/g y grados/s. El magnetómetro se informa como cero porque no hay hardware magnético.
-- `MSP_STATUS`: ACC bit 0 y GYRO bit 5; el único flag de modo es ARM, anunciado mediante BOXNAMES/BOXIDS. Carga, temperatura y flags de inhibición no medidos se informan en cero.
+- `MSP_STATUS`/`MSP_STATUS_EX`: ACC bit 0 y GYRO bit 5 solo cuando la IMU está operativa; el único flag de modo es ARM, anunciado mediante BOXNAMES/BOXIDS. Carga, temperatura y flags de inhibición no medidos se informan en cero. STATUS_EX anuncia un perfil PID y uno de rates.
 
 ## Limitaciones
 
@@ -58,7 +59,7 @@ Los cambios son volátiles y se pierden al reiniciar. La respuesta de SET_PID co
 ## Pruebas de banco pendientes
 
 1. Compilar esta revisión con Pico SDK 2.2.0.
-2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 101, 102, 105, 108, 110, 112, 116 y 119.
+2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 101, 150, 102, 105, 108, 110, 112, 116 y 119.
 3. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
 4. Probar SET_PID desarmado, comprobar lectura posterior y confirmar que armado se rechaza/descarta.
 5. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
