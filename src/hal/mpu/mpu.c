@@ -161,8 +161,6 @@ bool mpu_init(mpu_config_t *config) {
         mpu_read_config(MPU_REG_CONFIG) == MPU_DLPF_CFG &&
         mpu_read_config(MPU_REG_GYRO_CONFIG) == mpu_gyro_fs_bits(g_gyro_fs_dps) &&
         mpu_read_config(MPU_REG_ACCEL_CONFIG) == 0x00;
-    printf("[MPU] WHO_AM_I=0x%02X (%s), configuracion %s\n", who,
-           known ? "reconocido" : "DESCONOCIDO", config_ok ? "verificada" : "NO COINCIDE");
     return known && config_ok;
 }
 
