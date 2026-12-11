@@ -10,6 +10,7 @@
 #define MSP_CMD_API_VERSION  1u
 #define MSP_CMD_FC_VARIANT   2u
 #define MSP_CMD_FC_VERSION   3u
+#define MSP_CMD_BOARD_INFO   4u
 #define MSP_CMD_NAME        10u
 #define MSP_CMD_STATUS     101u
 #define MSP_CMD_BOXNAMES   116u
@@ -137,6 +138,51 @@ static void on_msp_request(void *context,
         case MSP_CMD_NAME:
             send_response(version, command, name, sizeof(name) - 1u, false);
             break;
+        case MSP_CMD_BOARD_INFO: {
+            if (!latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            uint8_t info[80] = {0};
+            uint16_t offset = 0u;
+            uint32_t problems = 0u;
+
+            memcpy(&info[offset], "RPFC", 4u);
+            offset += 4u;
+            info[offset++] = 0u; /* Hardware revision, U16. */
+            info[offset++] = 0u;
+            info[offset++] = 0u; /* Board type: FC. */
+            info[offset++] = 1u; /* Target capability: USB VCP. */
+
+            info[offset++] = 9u;
+            memcpy(&info[offset], "RP2040-FC", 9u);
+            offset += 9u;
+            info[offset++] = 9u;
+            memcpy(&info[offset], "RP2040 FC", 9u);
+            offset += 9u;
+            info[offset++] = 3u;
+            memcpy(&info[offset], "DIY", 3u);
+            offset += 3u;
+
+            offset += 32u; /* No board signature provisioned. */
+            info[offset++] = 254u; /* MCU type supplied by name. */
+            info[offset++] = 0u;   /* Configuration state. */
+            info[offset++] = (uint8_t)MPU_SAMPLE_HZ;
+            info[offset++] = (uint8_t)(MPU_SAMPLE_HZ >> 8);
+
+            if (!latest_snapshot.calibration_valid) problems |= 1u;
+            if (!latest_snapshot.dshot_ok) problems |= 2u;
+            info[offset++] = (uint8_t)problems;
+            info[offset++] = (uint8_t)(problems >> 8);
+            info[offset++] = (uint8_t)(problems >> 16);
+            info[offset++] = (uint8_t)(problems >> 24);
+            info[offset++] = latest_snapshot.imu_detected ? 1u : 0u; /* SPI devices. */
+            info[offset++] = 0u; /* I2C devices. */
+
+            send_response(version, command, info, offset, false);
+            break;
+        }
         case MSP_CMD_BOXNAMES: {
             if (payload_len > 1u || (payload_len == 1u && payload[0] != 0u)) {
                 send_response(version, command, NULL, 0u, true);
