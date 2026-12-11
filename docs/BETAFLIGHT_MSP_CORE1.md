@@ -18,16 +18,19 @@
 | NAME | 10 | `RP2040-FC` |
 | BOARD_INFO | 4 | Target propio `RPFC`, RP2040, USB VCP, 8 kHz gyro y flags de calibracion/DShot |
 | BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
-| STATUS | 101 | 25 bytes API 1.46: ciclo nominal, sensores, ARM y campos no medidos a cero |
-| STATUS_EX | 150 | Igual formato extendido; un perfil PID y un perfil de rates |
+| STATUS | 101 | 24 bytes API 1.46: ciclo nominal, sensores, ARM y campos no medidos a cero |
+| STATUS_EX | 150 | 24 bytes API 1.46; un perfil PID y un perfil de rates |
 | RAW_IMU | 102 | Acelerómetro 512 cuentas/g, gyro grados/s, mag cero |
 | RC | 105 | 16 canales CRSF convertidos a 1000–2000 us |
 | ATTITUDE | 108 | Roll/pitch en décimas de grado; yaw en grados |
 | ANALOG | 110 | 9 bytes API 1.46: voltaje, mAh, RSSI cero, corriente y voltaje en centivoltios |
-| PID | 112 | Tres ejes P/I/D, conversión legacy propia |
+| PID | 112 | 15 bytes: ROLL/PITCH/YAW y LEVEL/MAG en cero; conversión legacy propia |
+| PIDNAMES | 117 | Nombres de las cinco entradas PID legacy |
+| RX_MAP | 64 | Mapeo AETR directo de ocho canales |
+| SENSOR_CONFIG | 96 | MPU6500 por detección automática; sin BARO/MAG/rangefinder |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
-| SET_PID | 202 | Encola 9 bytes; Core 0 aplica solo si continúa desarmado |
+| SET_PID | 202 | Acepta 15 bytes; exige LEVEL/MAG en cero y encola los 9 bytes R/P/Y; Core 0 aplica solo si continúa desarmado |
 
 ## Escala PID legacy
 
@@ -61,7 +64,7 @@ Los cambios son volátiles y se pierden al reiniciar. La respuesta de SET_PID co
 1. Compilar esta revisión con Pico SDK 2.2.0.
 2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 101, 150, 102, 105, 108, 110, 112, 116 y 119.
 3. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
-4. Probar SET_PID desarmado, comprobar lectura posterior y confirmar que armado se rechaza/descarta.
+4. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
 5. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
 6. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
 7. No volar hasta verificar el comportamiento de banco y failsafe.
