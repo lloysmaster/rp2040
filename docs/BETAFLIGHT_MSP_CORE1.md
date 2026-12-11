@@ -16,7 +16,7 @@
 | FC_VARIANT | 2 | Identidad propia `RPFC` |
 | FC_VERSION | 3 | Versión provisional 0.1.0 |
 | NAME | 10 | `RP2040-FC` |
-| BOARD_INFO | 4 | Target propio `RPFC`, RP2040, USB VCP, 8 kHz gyro y flags de calibracion/DShot |
+| BOARD_INFO | 4 | Identidad estática disponible incluso antes del primer snapshot; flags dinámicos de calibración/DShot e IMU se informan cuando hay snapshot |
 | BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
 | STATUS | 101 | 24 bytes API 1.46: ciclo nominal, sensores, ARM y campos no medidos a cero |
 | STATUS_EX | 150 | 24 bytes API 1.46; un perfil PID y un perfil de rates |
