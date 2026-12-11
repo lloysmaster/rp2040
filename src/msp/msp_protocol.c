@@ -113,7 +113,7 @@ static void parser_consume_byte(msp_parser_t *parser,
         payload = &frame[5];
     } else {
         valid = msp_crc8_dvb_s2(&frame[3], (size_t)(5u + payload_len)) ==
-                frame[8u + payload_len];
+                frame[7u + payload_len];
         command = (uint16_t)frame[3] | ((uint16_t)frame[4] << 8);
         payload = &frame[7];
     }
