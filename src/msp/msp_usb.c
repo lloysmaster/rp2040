@@ -22,6 +22,7 @@
 #define MSP_CMD_RC         105u
 #define MSP_CMD_ANALOG     110u
 #define MSP_CMD_PID         112u
+#define MSP_CMD_PIDNAMES    117u
 #define MSP_CMD_SET_PID     202u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_ACC   0x0001u
@@ -213,7 +214,7 @@ static void on_msp_request(void *context,
         }
         case MSP_CMD_STATUS:
         case MSP_CMD_STATUS_EX: {
-            uint8_t status[25] = {0};
+            uint8_t status[24] = {0};
             const uint16_t cycle_time = TARGET_LOOP_US;
             const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_healthy ? (MSP_SENSOR_GYRO | MSP_SENSOR_ACC) : 0u;
             const uint32_t flags = latest_snapshot_valid && latest_snapshot.armed ? MSP_FLAG_ARMED : 0u;
@@ -244,7 +245,6 @@ static void on_msp_request(void *context,
             status[21] = 0u;  /* reboot required */
             status[22] = 0u;  /* CPU temperature unavailable */
             status[23] = 0u;
-            status[24] = 1u;  /* one rate profile */
             send_response(version, command, status, sizeof(status), false);
             break;
         }
@@ -300,9 +300,16 @@ static void on_msp_request(void *context,
                           sizeof(latest_snapshot.pid_legacy), false);
             break;
         }
+        case MSP_CMD_PIDNAMES: {
+            static const uint8_t pid_names[] = "ROLL;PITCH;YAW;LEVEL;MAG;";
+            send_response(version, command, pid_names, sizeof(pid_names) - 1u, false);
+            break;
+        }
         case MSP_CMD_SET_PID: {
             uint32_t expected = 0u;
-            if (payload == NULL || payload_len != 9u ||
+            if (payload == NULL || payload_len != 15u ||
+                payload[9] != 0u || payload[10] != 0u || payload[11] != 0u ||
+                payload[12] != 0u || payload[13] != 0u || payload[14] != 0u ||
                 !latest_snapshot_valid || latest_snapshot.armed ||
                 !__atomic_compare_exchange_n(&pid_update_pending, &expected, 2u, false,
                                              __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
