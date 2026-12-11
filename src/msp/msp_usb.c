@@ -11,6 +11,8 @@
 #define MSP_CMD_FC_VARIANT   2u
 #define MSP_CMD_FC_VERSION   3u
 #define MSP_CMD_BOARD_INFO   4u
+#define MSP_CMD_RX_MAP       64u
+#define MSP_CMD_SENSOR_CONFIG 96u
 #define MSP_CMD_BUILD_INFO   5u
 #define MSP_CMD_NAME        10u
 #define MSP_CMD_STATUS     101u
@@ -210,6 +212,17 @@ static void on_msp_request(void *context,
             }
             static const uint8_t box_ids[] = { 0u }; /* Betaflight permanent ID: ARM */
             send_response(version, command, box_ids, sizeof(box_ids), false);
+            break;
+        }
+        case MSP_CMD_RX_MAP: {
+            static const uint8_t rx_map[8] = { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u };
+            send_response(version, command, rx_map, sizeof(rx_map), false);
+            break;
+        }
+        case MSP_CMD_SENSOR_CONFIG: {
+            /* MPU6500 accelerometer present; no barometer, magnetometer or rangefinder. */
+            static const uint8_t sensor_config[4] = { 0u, 0u, 0u, 0u };
+            send_response(version, command, sensor_config, sizeof(sensor_config), false);
             break;
         }
         case MSP_CMD_STATUS:
