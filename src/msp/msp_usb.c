@@ -14,6 +14,7 @@
 #define MSP_CMD_BUILD_INFO   5u
 #define MSP_CMD_NAME        10u
 #define MSP_CMD_STATUS     101u
+#define MSP_CMD_STATUS_EX  150u
 #define MSP_CMD_BOXNAMES   116u
 #define MSP_CMD_BOXIDS     119u
 #define MSP_CMD_ATTITUDE   108u
@@ -210,7 +211,8 @@ static void on_msp_request(void *context,
             send_response(version, command, box_ids, sizeof(box_ids), false);
             break;
         }
-        case MSP_CMD_STATUS: {
+        case MSP_CMD_STATUS:
+        case MSP_CMD_STATUS_EX: {
             uint8_t status[25] = {0};
             const uint16_t cycle_time = TARGET_LOOP_US;
             const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_healthy ? (MSP_SENSOR_GYRO | MSP_SENSOR_ACC) : 0u;
@@ -226,8 +228,13 @@ static void on_msp_request(void *context,
             status[10] = 0u;  /* PID profile index */
             status[11] = 0u;  /* average CPU load, unavailable */
             status[12] = 0u;
-            status[13] = 0u;  /* gyro cycle time, not separately measured */
-            status[14] = 0u;
+            if (command == MSP_CMD_STATUS_EX) {
+                status[13] = 1u; /* one PID profile */
+                status[14] = 0u; /* rate profile index */
+            } else {
+                status[13] = 0u; /* gyro cycle time, not separately measured */
+                status[14] = 0u;
+            }
             status[15] = 0u;  /* no additional mode-flag bytes */
             status[16] = 0u;  /* arming-disable flag count not exported */
             status[17] = 0u;
