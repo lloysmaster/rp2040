@@ -25,6 +25,7 @@ typedef struct {
 #define PID_STATUS_BAD_RANGE  2
 #define PID_STATUS_BAD_AXIS   3
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff);
+bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff);
 
 void attitude_init(void);
 void attitude_set_mode(flight_mode_t mode);
