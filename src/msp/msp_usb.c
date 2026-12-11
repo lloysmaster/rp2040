@@ -13,6 +13,7 @@
 #define MSP_CMD_NAME        10u
 #define MSP_CMD_STATUS     101u
 #define MSP_CMD_ATTITUDE   108u
+#define MSP_CMD_RAW_IMU    102u
 #define MSP_CMD_RC         105u
 #define MSP_CMD_ANALOG     110u
 #define MSP_CMD_PID         112u
@@ -162,6 +163,20 @@ static void on_msp_request(void *context,
                 channels[2u * i + 1u] = (uint8_t)(pwm >> 8);
             }
             send_response(version, command, channels, sizeof(channels), false);
+            break;
+        }
+        case MSP_CMD_RAW_IMU: {
+            if (!latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            uint8_t raw_imu[18];
+            for (uint8_t i = 0; i < 9u; ++i) {
+                const uint16_t value = (uint16_t)latest_snapshot.raw_imu[i];
+                raw_imu[2u * i] = (uint8_t)value;
+                raw_imu[2u * i + 1u] = (uint8_t)(value >> 8);
+            }
+            send_response(version, command, raw_imu, sizeof(raw_imu), false);
             break;
         }
         case MSP_CMD_ATTITUDE: {
