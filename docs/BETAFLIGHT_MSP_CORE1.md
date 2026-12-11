@@ -19,6 +19,17 @@
 - `MSP_STATUS` (101), ciclo nominal, bit SENSOR_GYRO (bit 0) y armado
 - `MSP_RC` (105), 16 canales CRSF convertidos a 1000–2000 us
 - `MSP_ANALOG` (110), voltaje, capacidad consumida y corriente
+- `MSP_PID` (112), ganancias P/I/D actuales
+- `MSP_SET_PID` (202), actualización en RAM, sólo desarmado y aplicada por Core 0
+
+### Escala PID de compatibilidad (no es la escala interna Betaflight)
+
+El firmware usa ganancias `float` propias. Para el payload legacy de 3 ejes × P/I/D se aplica una conversión lineal explícita:
+- P: 0–255 ↔ 0–`PID_KP_MAX` (250)
+- I: 0–255 ↔ 0–`PID_KI_MAX` (150)
+- D: 0–255 ↔ 0–1,0 (límite MSP deliberadamente más estrecho para conservar resolución; el límite interno general del firmware es distinto)
+
+El feedforward no forma parte del payload legacy y se conserva al aplicar un cambio MSP. La actualización reinicializa el PID afectado y su estado dinámico, igual que `attitude_set_pid()`. Los cambios no se guardan en flash y se pierden al reiniciar. La confirmación MSP indica que la petición entró en el buzón; Core 0 vuelve a comprobar el estado armado y puede descartarla si cambió desde el último snapshot.
 
 Los comandos restantes devuelven error MSP. No se declara compatibilidad completa con Betaflight Configurator ni se simulan datos de sensores, PID o placa.
 
@@ -32,7 +43,7 @@ Los comandos restantes devuelven error MSP. No se declara compatibilidad complet
 
 ## Limitaciones conocidas
 
-- No están implementados MSP_RAW_IMU, MSP_ATTITUDE, MSP_PID, MSP_SET_PID, MSP_BOARD_INFO ni MSP_BUILD_INFO.
+- No están implementados MSP_RAW_IMU, MSP_ATTITUDE, MSP_BOARD_INFO ni MSP_BUILD_INFO.
 - El menú interactivo de `gyro_debug` está desconectado del firmware principal; la calibración automática segura sigue en Core 0. Recuperar el ajuste manual requiere un canal de diagnóstico no bloqueante.
 - No hay segunda interfaz CDC de logs; se evita mezclar texto con MSP.
 - VID/PID USB son identificadores de desarrollo TinyUSB y deben sustituirse por identificadores legítimos antes de distribuir hardware.
@@ -43,7 +54,7 @@ Los comandos restantes devuelven error MSP. No se declara compatibilidad complet
 1. Retirar hélices.
 2. Compilar con Pico SDK 2.2.0 y confirmar que TinyUSB está disponible en el SDK local.
 3. Flashear y comprobar enumeración USB CDC en Windows/Linux.
-4. Confirmar que consultas MSP 1, 2, 3, 10, 101, 105 y 110 reciben respuestas válidas.
+4. Confirmar que consultas MSP 1, 2, 3, 10, 101, 105, 110 y 112; probar MSP_SET_PID (202) sólo desarmado reciben respuestas válidas.
 5. Enviar tramas con checksum/CRC incorrecto y payload sobredimensionado.
 6. Conectar/desconectar repetidamente y medir P99/max del loop, DRDY perdidos y jitter.
 7. No volar hasta verificar el comportamiento real del USB, el arranque y el failsafe.
