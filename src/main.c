@@ -377,7 +377,6 @@ int main() {
             telemetry_update();
 
             #if LOOP_STATS_ENABLED
-                // Estando armado no se imprime: printf por USB bloquea el bucle
                 const uint32_t now_us = time_us_32();
                 if (now_us - stat_t0 >= LOOP_STATS_PERIOD_US) {
                     if (!esc_armed) {
