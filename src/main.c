@@ -40,13 +40,13 @@ static int16_t msp_clamp_i16(int64_t value)
     return (int16_t)value;
 }
 
-/* MSP_RAW_IMU legacy units: accelerometer 2048 LSB/g, gyro degrees/s. */
+/* MSP_RAW_IMU legacy units: accelerometer 512 LSB/g, gyro degrees/s. */
 static void msp_convert_raw_imu(const q16_16 accel[3],
                                 const q16_16 gyro[3],
                                 int16_t output[9])
 {
     for (uint8_t axis = 0; axis < 3u; ++axis) {
-        output[axis] = msp_clamp_i16((int64_t)accel[axis] / 32);
+        output[axis] = msp_clamp_i16((int64_t)accel[axis] / 128);
         output[axis + 3u] = msp_clamp_i16(
             ((int64_t)gyro[axis] * 572958ll) / 655360000ll);
         output[axis + 6u] = 0; /* No magnetometer fitted. */
