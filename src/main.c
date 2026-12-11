@@ -33,6 +33,14 @@ void gpio_callback(uint gpio, uint32_t events) {
     }
 }
 
+static uint16_t msp_motor_output[4];
+
+static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
+{
+    if (motor >= 4u) return;
+    msp_motor_output[motor] = dshot_set_throttle(motor, throttle) ? throttle : 0u;
+}
+
 static int16_t msp_clamp_i16(int64_t value)
 {
     if (value > INT16_MAX) return INT16_MAX;
@@ -94,7 +102,7 @@ int main() {
     
     const bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
     for (int i = 0; i < 4; ++i) {
-        dshot_set_throttle(i, 0);
+        msp_dshot_set_throttle((uint8_t)i, 0u);
     }
 
 
@@ -314,7 +322,7 @@ int main() {
                 }
                 attitude_reset_pids();
                 for (int i = 0; i < 4; ++i) {
-                    dshot_set_throttle(i, 0);
+                    msp_dshot_set_throttle((uint8_t)i, 0u);
                 }
             } else {
                 bool arm_switch = (rc_data->channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN);
@@ -345,9 +353,10 @@ int main() {
                         const uint32_t t = time_us_32() - beep_t0;
                         if (beep_frames < CAL_BEEP_FRAMES) {
                             ++beep_frames;
+                            for (uint8_t i = 0; i < 4u; ++i) msp_motor_output[i] = 0u;
                             dshot_send_command(beep_step == 1 ? DSHOT_CMD_BEEP3 : DSHOT_CMD_BEEP5);
                         } else {
-                            for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+                            for (int i = 0; i < 4; ++i) msp_dshot_set_throttle((uint8_t)i, 0u);
                             if (t > CAL_BEEP_TONE_US) {
                                 beep_step = beep_step == 1 ? 2 : 0;
                                 beep_frames = 0;
@@ -355,7 +364,7 @@ int main() {
                             }
                         }
                     } else {
-                        for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+                        for (int i = 0; i < 4; ++i) msp_dshot_set_throttle((uint8_t)i, 0u);
                     }
                 } else {
                     if (!arm_switch) {
@@ -365,7 +374,7 @@ int main() {
                         
                         }
                         attitude_reset_pids();
-                        for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+                        for (int i = 0; i < 4; ++i) msp_dshot_set_throttle((uint8_t)i, 0u);
                     } else {
 #if DSHOT_BIDIRECTIONAL
                         // Recién armado: ralentí hasta que los 4 motores giren
@@ -388,7 +397,7 @@ int main() {
                             if (esc_armed && motor_cmd < SAFE_ARMED_IDLE_THROTTLE) {
                                 motor_cmd = SAFE_ARMED_IDLE_THROTTLE;
                             }
-                            dshot_set_throttle(i, motor_cmd);
+                            msp_dshot_set_throttle((uint8_t)i, motor_cmd);
                         }
                     }
                 }
@@ -421,6 +430,9 @@ int main() {
             const battery_data_t *battery = battery_get_data();
             for (uint8_t ch = 0; ch < MSP_SNAPSHOT_CHANNELS; ++ch) {
                 msp_snapshot.rc_channels[ch] = rc_data->channels[ch];
+            }
+            for (uint8_t motor = 0; motor < 4u; ++motor) {
+                msp_snapshot.motor_output[motor] = msp_motor_output[motor];
             }
             if (battery != NULL) {
                 msp_snapshot.voltage_dv = battery->voltage_dv;
