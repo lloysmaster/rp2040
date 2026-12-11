@@ -13,9 +13,11 @@ typedef struct {
     bool imu_detected;
     bool calibration_valid;
     bool rc_connected;
+    uint8_t pid_legacy[9];
 } msp_snapshot_t;
 /* Core 0 producer, Core 1 consumer. A full queue drops snapshots, never blocks Core 0. */
 void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
+bool msp_usb_take_pid_update(uint8_t values[9]);
 void msp_usb_start_core1(void);
 bool msp_usb_is_ready(void);
 #endif
