@@ -16,7 +16,7 @@
 - `MSP_FC_VARIANT` (2), identidad propia `RPFC`
 - `MSP_FC_VERSION` (3), versión provisional 0.1.0
 - `MSP_NAME` (10)
-- `MSP_STATUS` (101), ciclo nominal, estado gyro y armado
+- `MSP_STATUS` (101), ciclo nominal, bit SENSOR_GYRO (bit 0) y armado
 - `MSP_RC` (105), 16 canales CRSF convertidos a 1000–2000 us
 - `MSP_ANALOG` (110), voltaje, capacidad consumida y corriente
 
