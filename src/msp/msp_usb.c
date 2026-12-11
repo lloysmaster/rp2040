@@ -5,6 +5,7 @@
 #include "pico/stdlib.h"
 #include "tusb.h"
 #include "msp/msp_protocol.h"
+#include "config/config.h"
 
 #define MSP_CMD_API_VERSION  1u
 #define MSP_CMD_FC_VARIANT   2u
@@ -15,7 +16,7 @@
 #define MSP_CMD_RC         105u
 #define MSP_CMD_ANALOG     110u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
-#define MSP_SENSOR_GYRO 0x0002u
+#define MSP_SENSOR_GYRO 0x0020u
 #define MSP_FLAG_ARMED  0x00000001u
 
 static msp_parser_t parser;
