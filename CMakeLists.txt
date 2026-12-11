@@ -64,6 +64,7 @@ add_executable(rp2040
                       src/hal/battery/battery.c
                       src/telemetry/telemetry.c
                       src/debug/gyro_debug.c
+                      src/msp/msp_protocol.c
                       src/diag/prearm.h
                       src/diag/diag_common.h
     )
