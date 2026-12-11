@@ -79,7 +79,7 @@ static void parser_consume_byte(msp_parser_t *parser,
             return;
         }
         parser->expected = (uint16_t)(MSP_V1_HEADER_SIZE + payload_len);
-    } else if (parser->frame[1] == MSP_V2_MARKER && parser->used == 7u) {
+    } else if (parser->frame[1] == MSP_V2_MARKER && parser->used == 8u) {
         const uint16_t payload_len = (uint16_t)parser->frame[5] |
                                      ((uint16_t)parser->frame[6] << 8);
         if (payload_len > MSP_MAX_PAYLOAD) {
@@ -113,9 +113,9 @@ static void parser_consume_byte(msp_parser_t *parser,
         payload = &frame[5];
     } else {
         valid = msp_crc8_dvb_s2(&frame[3], (size_t)(5u + payload_len)) ==
-                frame[7u + payload_len];
+                frame[8u + payload_len];
         command = (uint16_t)frame[3] | ((uint16_t)frame[4] << 8);
-        payload = &frame[7];
+        payload = &frame[8];
     }
 
     if (valid) {
