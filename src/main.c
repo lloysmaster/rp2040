@@ -132,7 +132,7 @@ int main() {
                 (void)attitude_set_pid(axis,
                     ((float)p / 255.0f) * PID_KP_MAX,
                     ((float)i / 255.0f) * PID_KI_MAX,
-                    ((float)d / 255.0f) * PID_KD_MAX,
+                    ((float)d / 255.0f) * 1.0f,
                     kff);
             }
         }
@@ -392,7 +392,7 @@ int main() {
                 (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
                 const float p_scaled = (kp / PID_KP_MAX) * 255.0f;
                 const float i_scaled = (ki / PID_KI_MAX) * 255.0f;
-                const float d_scaled = (kd / PID_KD_MAX) * 255.0f;
+                const float d_scaled = (kd / 1.0f) * 255.0f;
                 msp_snapshot.pid_legacy[axis * 3u] =
                     (uint8_t)(p_scaled < 0.0f ? 0.0f : (p_scaled > 255.0f ? 255.0f : p_scaled + 0.5f));
                 msp_snapshot.pid_legacy[axis * 3u + 1u] =
