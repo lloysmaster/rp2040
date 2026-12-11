@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "pico/stdlib.h"
 #include "hardware/gpio.h"
 #include "hardware/clocks.h"
@@ -200,7 +201,7 @@ int main() {
                             beep_frames = 0;
                             beep_t0 = time_us_32();
                         }
-                        resync_imu = true;   // el printf pudo frenar el bucle
+                        resync_imu = true;   // la operación de motores pudo frenar el bucle
                     }
                 }
             }
