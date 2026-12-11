@@ -18,8 +18,8 @@
 #define MSP_CMD_PID         112u
 #define MSP_CMD_SET_PID     202u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
-#define MSP_SENSOR_GYRO 0x0001u
-#define MSP_SENSOR_ACC  0x0002u
+#define MSP_SENSOR_ACC   0x0001u
+#define MSP_SENSOR_GYRO  0x0020u
 #define MSP_FLAG_ARMED  0x00000001u
 
 static msp_parser_t parser;
@@ -137,7 +137,7 @@ static void on_msp_request(void *context,
             send_response(version, command, name, sizeof(name) - 1u, false);
             break;
         case MSP_CMD_STATUS: {
-            uint8_t status[11] = {0};
+            uint8_t status[15] = {0};
             const uint16_t cycle_time = TARGET_LOOP_US;
             const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_detected ? (MSP_SENSOR_GYRO | MSP_SENSOR_ACC) : 0u;
             const uint32_t flags = latest_snapshot_valid && latest_snapshot.armed ? MSP_FLAG_ARMED : 0u;
