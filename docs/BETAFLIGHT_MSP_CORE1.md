@@ -30,7 +30,7 @@
 | MIXER_CONFIG | 42 | Quad-X (mixerMode 3), sin inversión de dirección yaw; solo lectura |
 | MOTOR | 104 | 8 valores U16; cuatro motores DShot convertidos a escala externa 1000–2000, cuatro canales restantes en cero |
 | RX_MAP | 64 | Mapeo AETR directo de ocho canales |
-| SENSOR_CONFIG | 96 | MPU6500 por detección automática; sin BARO/MAG/rangefinder |
+| SENSOR_CONFIG | 96 | 4 bytes API 1.46; los selectores actuales son todos cero y no identifican explícitamente MPU6500 |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
 | SET_PID | 202 | Acepta 15 bytes; exige LEVEL/MAG en cero y encola los 9 bytes R/P/Y; Core 0 aplica solo si continúa desarmado |
