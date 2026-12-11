@@ -78,6 +78,16 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) 
     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
     return PID_STATUS_OK;
 }
+bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff) {
+    if (axis > 2u) return false;
+    const pid_t *pid = axis_pid[axis];
+    if (kp != NULL) *kp = pid->kp;
+    if (ki != NULL) *ki = pid->ki;
+    if (kd != NULL) *kd = pid->kd;
+    if (kff != NULL) *kff = pid->kff;
+    return true;
+}
+
 static float rc_to_rate(uint16_t channel) {
     // 1. Clampear a límites físicos del receptor
     if (channel < CRSF_CHANNEL_MIN) channel = CRSF_CHANNEL_MIN;
