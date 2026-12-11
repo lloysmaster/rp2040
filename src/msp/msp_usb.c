@@ -25,7 +25,7 @@ static void send_response(msp_protocol_version_t version,
 {
     uint16_t frame_len;
 
-    if (!tud_cdc_connected() || payload_len > MSP_MAX_PAYLOAD) return;
+    if (!tud_cdc_n_connected(0) || payload_len > MSP_MAX_PAYLOAD) return;
 
     if (version == MSP_PROTOCOL_V1) {
         tx_frame[0] = '$';
@@ -56,9 +56,9 @@ static void send_response(msp_protocol_version_t version,
         frame_len = (uint16_t)(9u + payload_len);
     }
 
-    if (tud_cdc_write_available() >= frame_len) {
-        tud_cdc_write(tx_frame, frame_len);
-        tud_cdc_write_flush();
+    if (tud_cdc_n_write_available(0) >= frame_len) {
+        tud_cdc_n_write(0, tx_frame, frame_len);
+        tud_cdc_n_write_flush(0);
     }
 }
 
@@ -73,9 +73,8 @@ static void on_msp_request(void *context,
     (void)payload_len;
 
     static const uint8_t api_version[3] = { 0u, 1u, 46u };
-    static const uint8_t fc_variant[4] = { 'R', '2', 'F', 'C' };
+    static const uint8_t fc_variant[4] = { 'R', 'P', 'F', 'C' };
     static const uint8_t fc_version[3] = { 0u, 1u, 0u };
-    static const uint8_t board_info[6] = { 'R', 'P', '2', '0', 0u, 0u };
     static const uint8_t name[] = "RP2040-FC";
 
     switch (command) {
@@ -87,9 +86,6 @@ static void on_msp_request(void *context,
             break;
         case MSP_CMD_FC_VERSION:
             send_response(version, command, fc_version, sizeof(fc_version), false);
-            break;
-        case MSP_CMD_BOARD_INFO:
-            send_response(version, command, board_info, sizeof(board_info), false);
             break;
         case MSP_CMD_NAME:
             send_response(version, command, name, sizeof(name) - 1u, false);
@@ -113,9 +109,9 @@ static void msp_usb_core1(void)
     for (;;) {
         tud_task();
 
-        if (tud_cdc_available() != 0u) {
+        if (tud_cdc_n_available(0) != 0u) {
             uint8_t rx[64];
-            const uint32_t count = tud_cdc_read(rx, sizeof(rx));
+            const uint32_t count = tud_cdc_n_read(0, rx, sizeof(rx));
             if (count != 0u) {
                 msp_parser_feed(&parser, rx, count, on_msp_request, NULL);
             }
