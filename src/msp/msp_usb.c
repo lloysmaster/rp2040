@@ -25,6 +25,7 @@
 #define MSP_CMD_ANALOG     110u
 #define MSP_CMD_PID         112u
 #define MSP_CMD_PIDNAMES    117u
+#define MSP_CMD_RC_TUNING   111u
 #define MSP_CMD_SET_PID     202u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_ACC   0x0001u
@@ -332,6 +333,27 @@ static void on_msp_request(void *context,
             memcpy(pid_update_mailbox, payload, sizeof(pid_update_mailbox));
             __atomic_store_n(&pid_update_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
+            break;
+        }
+        case MSP_CMD_RC_TUNING: {
+            /* Betaflight 4.5.x legacy profile; read-only. */
+            uint8_t tuning[23] = {0};
+            const uint8_t rc_rate = (uint8_t)(RC_RATE * 100.0f + 0.5f);
+            const uint8_t rc_expo = (uint8_t)(RC_EXPO * 100.0f + 0.5f);
+            const uint8_t super_rate = (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f);
+            tuning[0] = rc_rate;
+            tuning[1] = rc_expo;
+            tuning[2] = super_rate;
+            tuning[3] = super_rate;
+            tuning[4] = super_rate;
+            tuning[10] = rc_expo;
+            tuning[11] = rc_rate;
+            tuning[12] = rc_rate;
+            tuning[13] = rc_expo;
+            tuning[14] = 0u;
+            tuning[15] = 100u;
+            tuning[22] = 0u;
+            send_response(version, command, tuning, sizeof(tuning), false);
             break;
         }
         case MSP_CMD_ANALOG: {
