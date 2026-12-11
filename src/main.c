@@ -119,6 +119,24 @@ int main() {
 
 
     while (true) {
+        // 0. Cambios PID recibidos por MSP: solo Core 0 toca los controladores.
+        // La petición se consume incluso armado, pero se descarta por seguridad.
+        uint8_t msp_pid_update[9];
+        if (msp_usb_take_pid_update(msp_pid_update) && !esc_armed) {
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                float kff = 0.0f;
+                (void)attitude_get_pid(axis, NULL, NULL, NULL, &kff);
+                const uint8_t p = msp_pid_update[axis * 3u];
+                const uint8_t i = msp_pid_update[axis * 3u + 1u];
+                const uint8_t d = msp_pid_update[axis * 3u + 2u];
+                (void)attitude_set_pid(axis,
+                    ((float)p / 255.0f) * PID_KP_MAX,
+                    ((float)i / 255.0f) * PID_KI_MAX,
+                    ((float)d / 255.0f) * PID_KD_MAX,
+                    kff);
+            }
+        }
+
         // 1. Procesar datos del receptor Crossfire (No bloqueante)
         const crsf_data_t* rc_data = crsf_get_data();
         if (crsf_update()) {
@@ -369,6 +387,19 @@ int main() {
             msp_snapshot.imu_detected = imu_detected && !imu_fault;
             msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
             msp_snapshot.rc_connected = rc_data->is_connected;
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                float kp = 0.0f, ki = 0.0f, kd = 0.0f;
+                (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
+                const float p_scaled = (kp / PID_KP_MAX) * 255.0f;
+                const float i_scaled = (ki / PID_KI_MAX) * 255.0f;
+                const float d_scaled = (kd / PID_KD_MAX) * 255.0f;
+                msp_snapshot.pid_legacy[axis * 3u] =
+                    (uint8_t)(p_scaled < 0.0f ? 0.0f : (p_scaled > 255.0f ? 255.0f : p_scaled + 0.5f));
+                msp_snapshot.pid_legacy[axis * 3u + 1u] =
+                    (uint8_t)(i_scaled < 0.0f ? 0.0f : (i_scaled > 255.0f ? 255.0f : i_scaled + 0.5f));
+                msp_snapshot.pid_legacy[axis * 3u + 2u] =
+                    (uint8_t)(d_scaled < 0.0f ? 0.0f : (d_scaled > 255.0f ? 255.0f : d_scaled + 0.5f));
+            }
             msp_usb_publish_snapshot(&msp_snapshot);
 
             telemetry_set_armed(esc_armed);
