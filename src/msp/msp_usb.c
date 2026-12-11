@@ -172,9 +172,11 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_SET_PID: {
+            uint32_t expected = 0u;
             if (payload == NULL || payload_len != 9u ||
                 !latest_snapshot_valid || latest_snapshot.armed ||
-                __atomic_load_n(&pid_update_pending, __ATOMIC_ACQUIRE) != 0u) {
+                !__atomic_compare_exchange_n(&pid_update_pending, &expected, 2u, false,
+                                             __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
                 send_response(version, command, NULL, 0u, true);
                 break;
             }
