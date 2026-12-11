@@ -24,6 +24,8 @@
 | RC | 105 | 16 canales CRSF convertidos a 1000–2000 us |
 | ATTITUDE | 108 | Roll/pitch en décimas de grado; yaw en grados |
 | ANALOG | 110 | 9 bytes API 1.46: voltaje, mAh, RSSI cero, corriente y voltaje en centivoltios |
+| VOLTAGE_METERS | 128 | Medidor de batería ID 10; tensión en décimas de voltio |
+| CURRENT_METERS | 129 | Medidor de batería ID 10; consumo en mAh y corriente en mA; corriente cero mientras el sensor siga deshabilitado |
 | PID | 112 | 15 bytes: ROLL/PITCH/YAW y LEVEL/MAG en cero; conversión legacy propia |
 | PIDNAMES | 117 | Nombres de las cinco entradas PID legacy |
 | RC_TUNING | 111 | Rates legacy Betaflight 4.5.x, 23 bytes; solo lectura, derivados de `config.h` |
@@ -74,7 +76,7 @@ Los cambios son volátiles y se pierden al reiniciar.
 ## Pruebas de banco pendientes
 
 1. Compilar esta revisión con Pico SDK 2.2.0.
-2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117 y 119.
+2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 128 y 129.
 3. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas) y `0x3006` (nombres fijos).
 4. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
 5. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
