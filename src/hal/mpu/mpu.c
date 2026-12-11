@@ -4,7 +4,6 @@
 #include "math/fixed_point.h"
 #include "config/config.h"
 #include <math.h>
-#include <stdio.h>
 
 static mpu_config_t *g_cfg;
 
