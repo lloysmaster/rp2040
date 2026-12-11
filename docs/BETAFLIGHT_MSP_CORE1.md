@@ -2,66 +2,63 @@
 
 ## Arquitectura
 
-- Core 0 conserva IMU/DRDY, SPI/DMA del MPU6500, calibración, filtros, estimador de actitud, PID, mixer, DShot, failsafe y batería.
-- Core 1 es propietario de TinyUSB: inicialización, `tud_task()`, RX y TX CDC.
-- Core 0 publica snapshots en una cola SPSC acotada. Si se llena, descarta el snapshot nuevo; no espera a USB.
-- Core 1 no consulta punteros ni estructuras internas de IMU, RC, batería o PID.
-- USB CDC está dedicado a MSP. No se emiten logs de texto en ese canal.
-- El firmware no llama `stdio_init_all()` ni habilita stdio USB.
+- Core 0 conserva IMU/DRDY, SPI/DMA, filtros, PID, mixer, DShot, failsafe, calibración y generación de snapshots.
+- Core 1 es propietario de TinyUSB y ejecuta `tusb_init()`, `tud_task()`, parser MSP y TX/RX CDC.
+- Core 0 publica snapshots mediante una cola SPSC acotada; si está llena descarta la muestra nueva y nunca espera al USB.
+- Core 1 no lee estructuras internas mutables del control, MPU, RC ni batería.
+- No se usa `stdio_init_all()` ni `printf` USB en el camino de vuelo.
 
 ## Comandos implementados
 
-| MSP | Comando | Estado |
-|---:|---|---|
-| 1 | API_VERSION | Responde |
-| 2 | FC_VARIANT | `RPFC` |
-| 3 | FC_VERSION | Versión provisional 0.1.0 |
-| 10 | NAME | `RP2040-FC` |
-| 101 | STATUS | 15 bytes; ciclo nominal, sensores, armado y campos extendidos en cero |
-| 102 | RAW_IMU | 18 bytes; acelerómetro, gyro y magnetómetro no presente |
-| 105 | RC | 16 canales convertidos de CRSF a 1000–2000 µs |
-| 108 | ATTITUDE | Roll/pitch en décimas de grado; heading en grados [0,359] |
-| 110 | ANALOG | Voltaje, capacidad consumida y corriente |
-| 112 | PID | Nueve bytes P/I/D legacy |
-| 202 | SET_PID | Buzón hacia Core 0; sólo se aplica desarmado |
+| Comando | Código | Estado |
+|---|---:|---|
+| API_VERSION | 1 | Responde API 1.46 |
+| FC_VARIANT | 2 | Identidad propia `RPFC` |
+| FC_VERSION | 3 | Versión provisional 0.1.0 |
+| NAME | 10 | `RP2040-FC` |
+| STATUS | 101 | 15 bytes: ciclo nominal, sensores, flags y campos restantes a cero |
+| RAW_IMU | 102 | Acelerómetro 512 cuentas/g, gyro grados/s, mag cero |
+| RC | 105 | 16 canales CRSF convertidos a 1000–2000 us |
+| ATTITUDE | 108 | Roll/pitch en décimas de grado; yaw en grados |
+| ANALOG | 110 | Voltaje, capacidad consumida y corriente |
+| PID | 112 | Tres ejes P/I/D, conversión legacy propia |
+| SET_PID | 202 | Encola 9 bytes; Core 0 aplica solo si continúa desarmado |
 
-## Unidades y conversiones
+## Escala PID legacy
 
-- `MSP_STATUS`: ACC es el bit 0 y GYRO el bit 5 de la máscara de sensores Betaflight. La longitud base extendida enviada es 15 bytes. Los contadores/valores no medidos se dejan en cero; el tiempo de ciclo anunciado es el período nominal del PID, no una medición de jitter.
-- `MSP_RAW_IMU`: acelerómetro Q16.16 convertido a 2048 cuentas/g (MPU a ±2 g); giroscopio Q16.16 rad/s convertido a grados/s; magnetómetro = 0 porque no hay hardware magnético.
-- `MSP_ATTITUDE`: el estimador complementario de Core 0 se actualiza a 500 Hz con promedios de cuatro ciclos PID. Roll/pitch se envían en decigrados y yaw como heading normalizado [0,359] grados.
-- `MSP_RC`: valores CRSF 172–1811 se convierten linealmente a 1000–2000 µs.
-- `MSP_ANALOG`: voltaje en décimas de voltio, capacidad en mAh y corriente convertida desde décimas de amperio a centiamperios para el payload legacy.
+Las ganancias internas son `float` y no tienen la misma escala que Betaflight. Se usa una conversión propia, no una equivalencia matemática con los PID nativos de Betaflight:
 
-## PID: compatibilidad limitada y seguridad
-
-El controlador usa ganancias `float` propias, no la escala interna Betaflight. El payload legacy de 3 ejes × P/I/D se mapea así:
 - P: 0–255 ↔ 0–`PID_KP_MAX` (250).
 - I: 0–255 ↔ 0–`PID_KI_MAX` (150).
-- D: 0–255 ↔ 0–1,0 para conservar resolución. No equivale a la escala D nativa de Betaflight.
-- Feedforward se conserva; no está en el payload legacy.
+- D: 0–255 ↔ 0–1,0.
+- Feedforward no está en el payload legacy y se conserva.
 
-Core 1 reserva el buzón con estado atómico 0→2, copia los nueve bytes y publica estado 1. Core 0 sólo copia cuando ve estado 1 y después lo libera a 0. La modificación del buzón en la rama evita que Core 1 sobrescriba el payload durante su lectura.
+Los cambios son volátiles y se pierden al reiniciar. La respuesta de SET_PID confirma que la petición entró en el buzón, no que Core 0 haya terminado de aplicarla. Core 0 vuelve a comprobar armado y descarta una petición si el estado ya cambió.
 
-Core 0 vuelve a comprobar que el quad esté desarmado antes de aplicar `attitude_set_pid()`. La respuesta MSP positiva confirma que la solicitud entró en el buzón, no que ya se aplicó. Si cambia el estado armado antes de consumirla, Core 0 la descarta. Los cambios son sólo RAM y se pierden al reiniciar.
+## Actitud e IMU
 
-## Límites conocidos
+- El estimador complementario corre a 500 Hz, promediando cuatro ciclos del lazo de 2 kHz. Esto añade cálculo en Core 0, pero no trabajo USB.
+- `MSP_ATTITUDE` usa los ángulos publicados por Core 0.
+- `MSP_RAW_IMU` usa los valores Q16.16 del último ciclo de control convertidos a 512 cuentas/g y grados/s. El magnetómetro se informa como cero porque no hay hardware magnético.
+- El mapa de sensores de STATUS sigue el mapa Betaflight: ACC bit 0 y GYRO bit 5.
 
-- No se implementan todavía MSP_BOARD_INFO, MSP_BUILD_INFO, perfiles, configuración de filtros, rates, modos, Blackbox, OSD ni otros comandos de Betaflight.
-- No se anuncia una identidad Betaflight oficial: `RPFC` es una variante propia. La compatibilidad de páginas de Configurator es parcial y depende de los comandos que consulte.
-- La estimación yaw no tiene referencia magnética y deriva con el tiempo.
-- El campo de corriente depende de que el sensor de corriente esté habilitado y calibrado. En la configuración actual `BATTERY_CURRENT_SENSOR_ENABLED=0`, por lo que el valor puede ser cero/no disponible.
-- VID/PID USB son identificadores de desarrollo; reemplazarlos por identificadores legítimos antes de distribuir el hardware.
-- No hay una segunda interfaz CDC para diagnóstico. El menú interactivo `gyro_debug` permanece desconectado.
+## Limitaciones
 
-## Validación de banco pendiente
+- La variante `RPFC` es propia. Esto no equivale a ejecutar Betaflight ni garantiza que todas las páginas del Configurator acepten el firmware.
+- No están implementados BOARD_INFO, BUILD_INFO, calibración/configuración de sensores, OSD, Blackbox, GPS, modos Betaflight ni persistencia de parámetros.
+- La escritura PID es una conversión de compatibilidad legacy, no los mismos coeficientes ni el mismo comportamiento que Betaflight.
+- El menú interactivo `gyro_debug` no está conectado al firmware principal.
+- Solo hay un CDC, dedicado a MSP; no mezclar logs con este canal.
+- Los VID/PID actuales son de desarrollo y deben sustituirse por identificadores legítimos antes de distribuir hardware.
 
-1. Compilar la rama con Pico SDK 2.2.0.
-2. Sin hélices, confirmar enumeración USB y abrir el CDC desde Betaflight Configurator.
-3. Consultar 1, 2, 3, 10, 101, 102, 105, 108, 110 y 112; verificar longitud, checksum y valores.
-4. Probar SET_PID sólo desarmado, confirmar lectura posterior con MSP_PID y comprobar que se rechaza armado.
-5. Enviar tramas con checksum/CRC incorrecto y payload sobredimensionado.
-6. Desconectar/reconectar USB mientras se registra P99/max del loop, DRDY perdidos y jitter.
-7. No volar hasta validar failsafe, latencias y cambios de PID en banco.
+## Pruebas de banco pendientes
 
-La compilación que confirmó el usuario corresponde a una versión anterior a la implementación de ATTITUDE/RAW_IMU y correcciones recientes de STATUS. Esta revisión necesita una nueva compilación y prueba de banco; no se ejecutó una build local en este entorno.
+1. Compilar esta revisión con Pico SDK 2.2.0.
+2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 10, 101, 102, 105, 108, 110 y 112.
+3. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
+4. Probar SET_PID desarmado, comprobar lectura posterior y confirmar que armado se rechaza/descarta.
+5. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
+6. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
+7. No volar hasta verificar el comportamiento de banco y failsafe.
+
+No se ha ejecutado una compilación local en este entorno. La integración requiere que el usuario compile y pruebe esta revisión.
