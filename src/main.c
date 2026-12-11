@@ -435,14 +435,16 @@ int main() {
                 msp_snapshot.remaining_pct = battery->remaining_pct;
             }
             msp_snapshot.armed = esc_armed;
-            msp_snapshot.imu_detected = imu_detected && !imu_fault;
+            msp_snapshot.imu_detected = imu_detected;
             msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
             msp_snapshot.rc_connected = rc_data->is_connected;
             float roll_rad = 0.0f, pitch_rad = 0.0f, yaw_rad = 0.0f;
             attitude_get_angles(&roll_rad, &pitch_rad, &yaw_rad);
             msp_snapshot.attitude_roll_decideg = (int16_t)(roll_rad * 572.95779513f);
             msp_snapshot.attitude_pitch_decideg = (int16_t)(pitch_rad * 572.95779513f);
-            msp_snapshot.attitude_yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
+            int16_t yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
+            if (yaw_deg < 0) yaw_deg = (int16_t)(yaw_deg + 360);
+            msp_snapshot.attitude_yaw_deg = yaw_deg;
             for (uint8_t i = 0; i < 9u; ++i) msp_snapshot.raw_imu[i] = msp_raw_imu[i];
             // MSP_RAW_IMU: aceleracion en 512 LSB/g, gyro en grados/s,
             // magnetometro en cero (hardware no presente).
