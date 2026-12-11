@@ -32,6 +32,8 @@
 #define MSP_CMD_RC_TUNING   111u
 #define MSP_CMD_MIXER_CONFIG  42u
 #define MSP_CMD_MOTOR        104u
+#define MSP_CMD_VOLTAGE_METERS 128u
+#define MSP_CMD_CURRENT_METERS 129u
 #define MSP_CMD_SET_PID     202u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_ACC   0x0001u
@@ -473,6 +475,48 @@ static void on_msp_request(void *context,
             tuning[15] = 100u;
             tuning[22] = 0u;
             send_response(version, command, tuning, sizeof(tuning), false);
+            break;
+        }
+        case MSP_CMD_VOLTAGE_METERS: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* Betaflight meter ID 10 = battery voltage meter 1.
+             * Snapshot voltage is already in 0.1 V units, matching this MSP reply.
+             */
+            uint8_t meter[2];
+            const uint16_t voltage = latest_snapshot_valid
+                ? latest_snapshot.voltage_dv : 0u;
+            meter[0] = 10u;
+            meter[1] = (uint8_t)(voltage > 255u ? 255u : voltage);
+            send_response(version, command, meter, sizeof(meter), false);
+            break;
+        }
+        case MSP_CMD_CURRENT_METERS: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* Betaflight meter ID 10 = battery current meter 1.
+             * Current is exported in mA; the snapshot stores 0.1 A units.
+             * The configured current sensor is disabled, so this correctly reads zero.
+             */
+            uint8_t meter[5];
+            const uint32_t consumed = latest_snapshot_valid
+                ? latest_snapshot.capacity_mah : 0u;
+            const uint32_t current_ma = latest_snapshot_valid
+                ? (uint32_t)latest_snapshot.current_da * 100u : 0u;
+            const uint16_t consumed_u16 = (uint16_t)(consumed > 65535u ? 65535u : consumed);
+            const uint16_t current_u16 = (uint16_t)(current_ma > 65535u ? 65535u : current_ma);
+            meter[0] = 10u;
+            meter[1] = (uint8_t)consumed_u16;
+            meter[2] = (uint8_t)(consumed_u16 >> 8);
+            meter[3] = (uint8_t)current_u16;
+            meter[4] = (uint8_t)(current_u16 >> 8);
+            send_response(version, command, meter, sizeof(meter), false);
             break;
         }
         case MSP_CMD_ANALOG: {
