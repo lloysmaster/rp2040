@@ -12,12 +12,14 @@
 #define MSP_CMD_FC_VERSION   3u
 #define MSP_CMD_NAME        10u
 #define MSP_CMD_STATUS     101u
+#define MSP_CMD_ATTITUDE   108u
 #define MSP_CMD_RC         105u
 #define MSP_CMD_ANALOG     110u
 #define MSP_CMD_PID         112u
 #define MSP_CMD_SET_PID     202u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_GYRO 0x0001u
+#define MSP_SENSOR_ACC  0x0002u
 #define MSP_FLAG_ARMED  0x00000001u
 
 static msp_parser_t parser;
@@ -137,7 +139,7 @@ static void on_msp_request(void *context,
         case MSP_CMD_STATUS: {
             uint8_t status[11] = {0};
             const uint16_t cycle_time = TARGET_LOOP_US;
-            const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_detected ? MSP_SENSOR_GYRO : 0u;
+            const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_detected ? (MSP_SENSOR_GYRO | MSP_SENSOR_ACC) : 0u;
             const uint32_t flags = latest_snapshot_valid && latest_snapshot.armed ? MSP_FLAG_ARMED : 0u;
             status[0] = (uint8_t)cycle_time;
             status[1] = (uint8_t)(cycle_time >> 8);
@@ -160,6 +162,24 @@ static void on_msp_request(void *context,
                 channels[2u * i + 1u] = (uint8_t)(pwm >> 8);
             }
             send_response(version, command, channels, sizeof(channels), false);
+            break;
+        }
+        case MSP_CMD_ATTITUDE: {
+            if (!latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            uint8_t attitude[6];
+            const int16_t roll = latest_snapshot.attitude_roll_decideg;
+            const int16_t pitch = latest_snapshot.attitude_pitch_decideg;
+            const int16_t yaw = latest_snapshot.attitude_yaw_deg;
+            attitude[0] = (uint8_t)roll;
+            attitude[1] = (uint8_t)((uint16_t)roll >> 8);
+            attitude[2] = (uint8_t)pitch;
+            attitude[3] = (uint8_t)((uint16_t)pitch >> 8);
+            attitude[4] = (uint8_t)yaw;
+            attitude[5] = (uint8_t)((uint16_t)yaw >> 8);
+            send_response(version, command, attitude, sizeof(attitude), false);
             break;
         }
         case MSP_CMD_PID: {
