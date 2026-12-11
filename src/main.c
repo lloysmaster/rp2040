@@ -114,6 +114,8 @@ int main() {
     int64_t attitude_estimate_accel_sum[3] = {0};
     int64_t attitude_estimate_gyro_sum[3] = {0};
     float attitude_estimate_dt_sum = 0.0f;
+    static q16_16 msp_accel_latest[3] = {0};
+    static q16_16 msp_gyro_latest[3] = {0};
 
     // Se pone en true cuando una operación bloqueante de motores pudo frenar el bucle. Al final de la seccion de
     // motores se resincroniza el estado del IMU: sin esto, last_sample_us
@@ -172,6 +174,10 @@ int main() {
                 q16_16 accel_data[3];
                 q16_16 gyro_data[3];
                 mpu_take_averaged_imu_fixed(accel_data, gyro_data);
+                for (uint8_t axis = 0; axis < 3u; ++axis) {
+                    msp_accel_latest[axis] = accel_data[axis];
+                    msp_gyro_latest[axis] = gyro_data[axis];
+                }
 
                 // Paso de integracion real entre ciclos de control: dar por hecho el
                 // nominal falsea la deriva, los angulos integrados y las ganancias I.
@@ -415,6 +421,21 @@ int main() {
             msp_snapshot.attitude_roll_decideg = (int16_t)(roll_rad * 572.95779513f);
             msp_snapshot.attitude_pitch_decideg = (int16_t)(pitch_rad * 572.95779513f);
             msp_snapshot.attitude_yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
+            // MSP_RAW_IMU: aceleracion en 512 LSB/g, gyro en grados/s,
+            // magnetometro en cero (hardware no presente).
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                const float accel_raw = ((float)msp_accel_latest[axis] / 65536.0f) * 512.0f;
+                const float gyro_dps = ((float)msp_gyro_latest[axis] / 65536.0f) * 57.295779513f;
+                float a = accel_raw;
+                float g = gyro_dps;
+                if (a > 32767.0f) a = 32767.0f;
+                if (a < -32768.0f) a = -32768.0f;
+                if (g > 32767.0f) g = 32767.0f;
+                if (g < -32768.0f) g = -32768.0f;
+                msp_snapshot.raw_imu[axis] = (int16_t)(a >= 0.0f ? a + 0.5f : a - 0.5f);
+                msp_snapshot.raw_imu[axis + 3u] = (int16_t)(g >= 0.0f ? g + 0.5f : g - 0.5f);
+                msp_snapshot.raw_imu[axis + 6u] = 0;
+            }
             for (uint8_t axis = 0; axis < 3u; ++axis) {
                 float kp = 0.0f, ki = 0.0f, kd = 0.0f;
                 (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
