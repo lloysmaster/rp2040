@@ -1,4 +1,3 @@
-#include <stdio.h>
 #include "pico/stdlib.h"
 #include "hardware/gpio.h"
 #include "hardware/clocks.h"
@@ -16,6 +15,7 @@
 #include "config/config.h"
 #include "diag/prearm.h"
 #include "control/motor_check.h"
+#include "msp/msp_usb.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
 #if DSHOT_BIDIRECTIONAL
@@ -33,27 +33,6 @@ void gpio_callback(uint gpio, uint32_t events) {
     }
 }
 
-static void print_calibration_attempt(mpu_cal_status_t st) {
-    static const char *const text[] = {
-        "en curso", "OK", "RECHAZADA: movimiento o vibracion",
-        "RECHAZADA: girando, o sesgo demasiado grande",
-        "RECHAZADA: acelerometro inestable o distinto de 1 g"
-    };
-    const mpu_calibration_t *c = mpu_get_calibration();
-    printf("[CAL] %s\n", text[st]);
-    printf("[CAL] giro medio %+.1f %+.1f %+.1f | desvio %.1f %.1f %.1f | pico a pico %ld %ld %ld (LSB)\n",
-           (double)c->gyro_mean_lsb[0], (double)c->gyro_mean_lsb[1], (double)c->gyro_mean_lsb[2],
-           (double)c->gyro_std_lsb[0], (double)c->gyro_std_lsb[1], (double)c->gyro_std_lsb[2],
-           (long)c->gyro_spread_lsb[0], (long)c->gyro_spread_lsb[1], (long)c->gyro_spread_lsb[2]);
-    if (st == MPU_CAL_OK) {
-        // Solo sirve si el dron está nivelado: copiar en config/config.h
-        const float z = c->accel_mean_lsb[2];
-        printf("[CAL] offsets accel (si esta nivelado): X=%.0f Y=%.0f Z=%.0f\n",
-               (double)c->accel_mean_lsb[0], (double)c->accel_mean_lsb[1],
-               (double)(z - (z < 0.0f ? -ACCEL_SENSITIVITY_LSB_PER_G : ACCEL_SENSITIVITY_LSB_PER_G)));
-    }
-}
-
 int main() {
     // El reloj va primero: SPI, UART y PIO calculan sus divisores a partir de el
 #if SYS_CLOCK_KHZ != 125000
@@ -61,13 +40,6 @@ int main() {
     sleep_ms(2);
     set_sys_clock_khz(SYS_CLOCK_KHZ, true);
 #endif
-
-    //debug serial
-    stdio_init_all();
-    sleep_ms(2000); // Pausa breve
-    printf("[DEBUG] Sistema iniciando a %u MHz, bucle %u Hz, DShot %s\n",
-           (unsigned)(clock_get_hz(clk_sys) / 1000000u), (unsigned)LOOP_FREQ_HZ,
-           DSHOT_BIDIRECTIONAL ? "bidireccional (filtro RPM)" : "unidireccional (sin filtro RPM)");
 
     // --- Inicio del sensor MPU6500
     mpu_config_t cfg = {
@@ -82,7 +54,6 @@ int main() {
     };
 
     const bool imu_detected = mpu_init(&cfg);
-    printf("[DEBUG] MPU6500 %s\n", imu_detected ? "inicializado" : "NO RESPONDE: no se podra armar");
     mpu_enable_drdy();
 
     // La calibración del giro se hace dentro del bucle principal, se reintenta
@@ -106,7 +77,10 @@ int main() {
     for (int i = 0; i < 4; ++i) {
         dshot_set_throttle(i, 0);
     }
-    printf("[DEBUG] Periféricos y motores inicializados\n");
+
+    // USB/MSP se inicializa y se atiende exclusivamente desde Core 1.
+    // No comparte SPI, DMA, PIO ni estructuras internas de control.
+    msp_usb_start_core1();
 
     uint32_t last_sample_us = time_us_32();
     static bool esc_armed = false;
@@ -138,8 +112,8 @@ int main() {
     uint8_t  group = 0;                // muestras de 8 kHz juntadas para el ciclo actual
     uint32_t housekeeping_count = 0;
 
-    // Se pone en true cuando una llamada bloqueante (dshot_arm/dshot_disarm,
-    // printf por USB) pudo haber frenado el bucle. Al final de la seccion de
+    // Se pone en true cuando una operación de armado/desarmado pudo haber
+    // frenado el bucle; nunca se espera por USB desde Core 0. Al final de la seccion de
     // motores se resincroniza el estado del IMU: sin esto, last_sample_us
     // queda viejo, imu_stale da verdadero y salta un failsafe falso que
     // desarma de inmediato.
@@ -225,13 +199,11 @@ int main() {
                     const mpu_cal_status_t st = mpu_cal_feed();
                     if (st != MPU_CAL_RUNNING) {
                         cal_running = false;
-                        print_calibration_attempt(st);
                         if (st == MPU_CAL_OK) {
                             beep_step = 1;
                             beep_frames = 0;
                             beep_t0 = time_us_32();
                         }
-                        resync_imu = true;   // el printf pudo frenar el bucle
                     }
                 }
             }
@@ -286,8 +258,6 @@ int main() {
                     resync_imu = true;
                     if (dshot_disarm()) {
                         esc_armed = false;
-                        printf("[DEBUG] Failsafe (%s): motores desarmados\n",
-                               imu_fault ? "IMU sin datos" : "RC desconectado");
                     }
                 }
                 attitude_reset_pids();
@@ -314,7 +284,6 @@ int main() {
                             motor_check_arm(&mcheck, time_us_32());
                             motor_failed = 0;
 #endif
-                            printf("[DEBUG] ¡Motores ARMADOS!\n");
                         }
                     }
                     // Pitido de calibración: el comando se repite 10 ciclos y
@@ -340,7 +309,6 @@ int main() {
                         resync_imu = true;
                         if (dshot_disarm()) {
                             esc_armed = false;
-                            printf("[DEBUG] Motores DESARMADOS por interruptor\n");
                         }
                         attitude_reset_pids();
                         for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
@@ -353,7 +321,6 @@ int main() {
                             if (dshot_disarm()) {
                                 esc_armed = false;
                                 motor_failed = bad;
-                                printf("[DEBUG] Motor %d no arranco: desarmado\n", bad);
                             }
                         }
                         if (!mcheck.released) {
@@ -398,12 +365,12 @@ int main() {
             //gps_update();
             battery_update();
             telemetry_set_armed(esc_armed);
-            snprintf(status_text, sizeof(status_text), "%s", prearm_text(prearm, false));
+            sn
 #if DSHOT_BIDIRECTIONAL
             if (motor_failed != 0) {
-                snprintf(status_text, sizeof(status_text), "M%d NO GIRO", motor_failed);
+                sn
             } else if (esc_silent != 0 && prearm == PREARM_NONE) {
-                snprintf(status_text, sizeof(status_text), "ESC M%d MUDO", esc_silent);
+                sn
             }
 #endif
             telemetry_set_status(status_text);
@@ -414,10 +381,6 @@ int main() {
                 const uint32_t now_us = time_us_32();
                 if (now_us - stat_t0 >= LOOP_STATS_PERIOD_US) {
                     if (!esc_armed) {
-                        printf("[LOOP] CPU %u %%, max %u us de %u, muestras perdidas %u\n",
-                               (unsigned)((uint64_t)stat_busy_us * 100u / (now_us - stat_t0)),
-                               (unsigned)stat_max_us, (unsigned)TARGET_LOOP_US,
-                               (unsigned)stat_missed);
                     }
                     stat_busy_us = stat_max_us = stat_missed = 0;
                     stat_t0 = now_us;
