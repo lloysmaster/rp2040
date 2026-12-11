@@ -429,7 +429,7 @@ int main() {
                 msp_snapshot.remaining_pct = battery->remaining_pct;
             }
             msp_snapshot.armed = esc_armed;
-            msp_snapshot.imu_detected = imu_detected;
+            msp_snapshot.imu_detected = imu_detected && !imu_fault;
             msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
             msp_snapshot.rc_connected = rc_data->is_connected;
             msp_snapshot.dshot_ok = dshot_ok;
