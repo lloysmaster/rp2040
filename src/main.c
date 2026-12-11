@@ -351,6 +351,26 @@ int main() {
 
             //gps_update();
             battery_update();
+
+            // Publicar una copia coherente y acotada para Core 1. El productor
+            // nunca espera al USB y no expone punteros a estado interno.
+            msp_snapshot_t msp_snapshot = {0};
+            const battery_data_t *battery = battery_get_data();
+            for (uint8_t ch = 0; ch < MSP_SNAPSHOT_CHANNELS; ++ch) {
+                msp_snapshot.rc_channels[ch] = rc_data->channels[ch];
+            }
+            if (battery != NULL) {
+                msp_snapshot.voltage_dv = battery->voltage_dv;
+                msp_snapshot.current_da = battery->current_da;
+                msp_snapshot.capacity_mah = battery->capacity_mah;
+                msp_snapshot.remaining_pct = battery->remaining_pct;
+            }
+            msp_snapshot.armed = esc_armed;
+            msp_snapshot.imu_detected = imu_detected && !imu_fault;
+            msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
+            msp_snapshot.rc_connected = rc_data->is_connected;
+            msp_usb_publish_snapshot(&msp_snapshot);
+
             telemetry_set_armed(esc_armed);
             snprintf(status_text, sizeof(status_text), "%s", prearm_text(prearm, false));
 #if DSHOT_BIDIRECTIONAL
