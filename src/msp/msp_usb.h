@@ -5,6 +5,7 @@
 #define MSP_SNAPSHOT_CHANNELS 16u
 typedef struct {
     uint16_t rc_channels[MSP_SNAPSHOT_CHANNELS];
+    uint16_t motor_output[4]; /* Core 0 DShot values, copied into the MSP snapshot. */
     uint16_t voltage_dv;
     uint16_t current_da;
     uint32_t capacity_mah;
