@@ -26,6 +26,8 @@
 #define MSP_CMD_PID         112u
 #define MSP_CMD_PIDNAMES    117u
 #define MSP_CMD_RC_TUNING   111u
+#define MSP_CMD_MIXER_CONFIG  42u
+#define MSP_CMD_MOTOR        104u
 #define MSP_CMD_SET_PID     202u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_ACC   0x0001u
@@ -224,6 +226,33 @@ static void on_msp_request(void *context,
             /* MPU6500 accelerometer present; no barometer, magnetometer or rangefinder. */
             static const uint8_t sensor_config[4] = { 0u, 0u, 0u, 0u };
             send_response(version, command, sensor_config, sizeof(sensor_config), false);
+            break;
+        }
+        case MSP_CMD_MIXER_CONFIG: {
+            /* Betaflight mixerMode 3 = QUADX; yaw motor direction is not reversed. */
+            static const uint8_t mixer_config[2] = { 3u, 0u };
+            send_response(version, command, mixer_config, sizeof(mixer_config), false);
+            break;
+        }
+        case MSP_CMD_MOTOR: {
+            if (!latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            uint8_t motors[16] = {0}; /* MSP_MOTOR is always eight little-endian U16 values. */
+            for (uint8_t i = 0; i < 4u; ++i) {
+                uint16_t dshot = latest_snapshot.motor_output[i];
+                uint16_t external = 0u;
+                if (dshot != 0u) {
+                    if (dshot < 48u) dshot = 48u; /* DShot command range has no thrust. */
+                    if (dshot > 2047u) dshot = 2047u;
+                    external = (uint16_t)(1000u +
+                        (((uint32_t)(dshot - 48u) * 1000u) / 1999u));
+                }
+                motors[2u * i] = (uint8_t)external;
+                motors[2u * i + 1u] = (uint8_t)(external >> 8);
+            }
+            send_response(version, command, motors, sizeof(motors), false);
             break;
         }
         case MSP_CMD_STATUS:
