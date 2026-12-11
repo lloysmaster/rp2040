@@ -10,13 +10,12 @@
 #define MSP_CMD_API_VERSION  1u
 #define MSP_CMD_FC_VARIANT   2u
 #define MSP_CMD_FC_VERSION   3u
-#define MSP_CMD_BOARD_INFO   4u
 #define MSP_CMD_NAME        10u
 #define MSP_CMD_STATUS     101u
 #define MSP_CMD_RC         105u
 #define MSP_CMD_ANALOG     110u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
-#define MSP_SENSOR_GYRO 0x0020u
+#define MSP_SENSOR_GYRO 0x0001u
 #define MSP_FLAG_ARMED  0x00000001u
 
 static msp_parser_t parser;
