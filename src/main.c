@@ -53,6 +53,7 @@ int main() {
     };
 
     const bool imu_detected = mpu_init(&cfg);
+
     mpu_enable_drdy();
 
     // La calibración del giro se hace dentro del bucle principal, se reintenta
@@ -69,13 +70,14 @@ int main() {
     attitude_init();
     attitude_set_mode(FLIGHT_MODE_ACRO);
     mixer_init();
+    
     const bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
     for (int i = 0; i < 4; ++i) {
         dshot_set_throttle(i, 0);
     }
 
+
     // USB/MSP se inicializa y se atiende exclusivamente desde Core 1.
-    // No comparte SPI, DMA, PIO ni estructuras internas de control.
     msp_usb_start_core1();
 
     uint32_t last_sample_us = time_us_32();
@@ -108,13 +110,16 @@ int main() {
     uint8_t  group = 0;                // muestras de 8 kHz juntadas para el ciclo actual
     uint32_t housekeeping_count = 0;
 
-    // Se pone en true cuando una operación de armado/desarmado pudo haber
-    // frenado el bucle; nunca se espera por USB desde Core 0. Al final de la seccion de
+    // Se pone en true cuando una operación bloqueante de motores pudo frenar el bucle. Al final de la seccion de
     // motores se resincroniza el estado del IMU: sin esto, last_sample_us
     // queda viejo, imu_stale da verdadero y salta un failsafe falso que
     // desarma de inmediato.
     bool resync_imu = false;
 
+#if LOOP_STATS_ENABLED
+    uint32_t stat_busy_us = 0, stat_max_us = 0, stat_missed = 0;
+    uint32_t stat_t0 = time_us_32();
+#endif
 
     while (true) {
         // 1. Procesar datos del receptor Crossfire (No bloqueante)
@@ -137,6 +142,9 @@ int main() {
         const uint32_t t_work0 = time_us_32();
         if (pending != 0) {
             drdy_seen += pending;
+            #if LOOP_STATS_ENABLED
+                if (pending > 1) stat_missed += pending - 1;
+            #endif
 
             if (++group < LOOP_DECIMATION) {
                 // Muestra intermedia: solo se lee y acumula el giroscopio
@@ -159,6 +167,7 @@ int main() {
                     dt_s = NOMINAL_LOOP_DT_S; // primera muestra o pausa anormal
                 }
 
+                
 
                 // Telemetria de RPM de los ESC para el filtro RPM: solo existe
                 // con DShot bidireccional.
@@ -185,11 +194,13 @@ int main() {
                     const mpu_cal_status_t st = mpu_cal_feed();
                     if (st != MPU_CAL_RUNNING) {
                         cal_running = false;
+                        print_calibration_attempt(st);
                         if (st == MPU_CAL_OK) {
                             beep_step = 1;
                             beep_frames = 0;
                             beep_t0 = time_us_32();
                         }
+                        resync_imu = true;   // el printf pudo frenar el bucle
                     }
                 }
             }
@@ -244,6 +255,7 @@ int main() {
                     resync_imu = true;
                     if (dshot_disarm()) {
                         esc_armed = false;
+                    
                     }
                 }
                 attitude_reset_pids();
@@ -270,6 +282,7 @@ int main() {
                             motor_check_arm(&mcheck, time_us_32());
                             motor_failed = 0;
 #endif
+                        
                         }
                     }
                     // Pitido de calibración: el comando se repite 10 ciclos y
@@ -295,6 +308,7 @@ int main() {
                         resync_imu = true;
                         if (dshot_disarm()) {
                             esc_armed = false;
+                        
                         }
                         attitude_reset_pids();
                         for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
@@ -307,6 +321,7 @@ int main() {
                             if (dshot_disarm()) {
                                 esc_armed = false;
                                 motor_failed = bad;
+                            
                             }
                         }
                         if (!mcheck.released) {
@@ -344,23 +359,43 @@ int main() {
             housekeeping_count = 0;
 
             // --- Debug de giroscopio y calibración (menú por puerto serie) ---
+            
 
             //gps_update();
             battery_update();
             telemetry_set_armed(esc_armed);
-            sn
+            snprintf(status_text, sizeof(status_text), "%s", prearm_text(prearm, false));
 #if DSHOT_BIDIRECTIONAL
             if (motor_failed != 0) {
-                sn
+                snprintf(status_text, sizeof(status_text), "M%d NO GIRO", motor_failed);
             } else if (esc_silent != 0 && prearm == PREARM_NONE) {
-                sn
+                snprintf(status_text, sizeof(status_text), "ESC M%d MUDO", esc_silent);
             }
 #endif
             telemetry_set_status(status_text);
             telemetry_update();
 
+            #if LOOP_STATS_ENABLED
+                // Estando armado no se imprime: printf por USB bloquea el bucle
+                const uint32_t now_us = time_us_32();
+                if (now_us - stat_t0 >= LOOP_STATS_PERIOD_US) {
+                    if (!esc_armed) {
+                    
+                    }
+                    stat_busy_us = stat_max_us = stat_missed = 0;
+                    stat_t0 = now_us;
+                }
+            #endif
         }
 
+        #if LOOP_STATS_ENABLED
+            if (pending != 0) {
+                // Lectura SPI + filtros + PID + mixer + DShot de esta pasada
+                const uint32_t work_us = time_us_32() - t_work0;
+                stat_busy_us += work_us;
+                if (work_us > stat_max_us) stat_max_us = work_us;
+            }
+        #endif
 
         // El ritmo lo marca el sensor: esperar el próximo DRDY, con timeout
         // para poder detectar una falla de la IMU.
