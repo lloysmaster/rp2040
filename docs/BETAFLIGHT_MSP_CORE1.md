@@ -26,6 +26,7 @@
 | ANALOG | 110 | 9 bytes API 1.46: voltaje, mAh, RSSI cero, corriente y voltaje en centivoltios |
 | PID | 112 | 15 bytes: ROLL/PITCH/YAW y LEVEL/MAG en cero; conversión legacy propia |
 | PIDNAMES | 117 | Nombres de las cinco entradas PID legacy |
+| RC_TUNING | 111 | Rates legacy Betaflight 4.5.x, 23 bytes; solo lectura, derivados de `config.h` |
 | RX_MAP | 64 | Mapeo AETR directo de ocho canales |
 | SENSOR_CONFIG | 96 | MPU6500 por detección automática; sin BARO/MAG/rangefinder |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
@@ -41,7 +42,11 @@ Las ganancias internas son `float` y no tienen la misma escala que Betaflight. S
 - D: 0–255 ↔ 0–1,0.
 - Feedforward no está en el payload legacy y se conserva.
 
-Los cambios son volátiles y se pierden al reiniciar. La respuesta de SET_PID confirma que la petición entró en el buzón, no que Core 0 haya terminado de aplicarla. Core 0 vuelve a comprobar armado y descarta una petición si el estado ya cambió.
+Los cambios son volátiles y se pierden al reiniciar.
+
+## Rates RC (solo lectura)
+
+`MSP_RC_TUNING` devuelve el perfil legacy de Betaflight 4.5.x (23 bytes, API 1.43+). Se deriva de `RC_RATE`, `RC_EXPO` y `RC_SUPER_RATE`; roll, pitch y yaw comparten los valores actuales. `rates_type` se anuncia como BETAFLIGHT legacy. Los campos de curva de gas y TPA no están implementados y se informan como neutros; el throttle limit se anuncia desactivado. `MSP_SET_RC_TUNING` (204) no está implementado y debe ser rechazado. La equivalencia presupone la base de 200 deg/s usada por el algoritmo actual (`RC_BASE_RATE_DPS`). La respuesta de SET_PID confirma que la petición entró en el buzón, no que Core 0 haya terminado de aplicarla. Core 0 vuelve a comprobar armado y descarta una petición si el estado ya cambió.
 
 ## Actitud e IMU
 
@@ -62,7 +67,7 @@ Los cambios son volátiles y se pierden al reiniciar. La respuesta de SET_PID co
 ## Pruebas de banco pendientes
 
 1. Compilar esta revisión con Pico SDK 2.2.0.
-2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 64, 96, 101, 150, 102, 105, 108, 110, 112, 116, 117 y 119.
+2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117 y 119.
 3. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
 4. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
 5. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
