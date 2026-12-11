@@ -62,7 +62,7 @@ Los cambios son volátiles y se pierden al reiniciar. La respuesta de SET_PID co
 ## Pruebas de banco pendientes
 
 1. Compilar esta revisión con Pico SDK 2.2.0.
-2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 101, 150, 102, 105, 108, 110, 112, 116 y 119.
+2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 64, 96, 101, 150, 102, 105, 108, 110, 112, 116, 117 y 119.
 3. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
 4. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
 5. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
