@@ -7,7 +7,7 @@
 
 #define MSP_MAX_PAYLOAD 192u
 #define MSP_V1_HEADER_SIZE 6u
-#define MSP_V2_HEADER_SIZE 8u
+#define MSP_V2_HEADER_SIZE 9u
 
 typedef enum {
     MSP_PROTOCOL_V1 = 1,
