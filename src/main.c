@@ -432,6 +432,7 @@ int main() {
             msp_snapshot.imu_detected = imu_detected;
             msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
             msp_snapshot.rc_connected = rc_data->is_connected;
+            msp_snapshot.dshot_ok = dshot_ok;
             float roll_rad = 0.0f, pitch_rad = 0.0f, yaw_rad = 0.0f;
             attitude_get_angles(&roll_rad, &pitch_rad, &yaw_rad);
             msp_snapshot.attitude_roll_decideg = (int16_t)(roll_rad * 572.95779513f);
