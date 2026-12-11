@@ -13,6 +13,8 @@
 #define MSP_CMD_BOARD_INFO   4u
 #define MSP_CMD_RX_MAP       64u
 #define MSP_CMD_SENSOR_CONFIG 96u
+#define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
+#define MSP_SENSOR_NOT_AVAILABLE 0xFFu
 #define MSP_CMD_BUILD_INFO   5u
 #define MSP_CMD_NAME        10u
 #define MSP_CMD_STATUS     101u
@@ -219,9 +221,42 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_SENSOR_CONFIG: {
-            /* All-zero API 1.46 hardware selectors; this does not identify MPU6500 explicitly. */
+            /* API 1.46: ACC, BARO, MAG and RANGEFINDER hardware selectors. */
             static const uint8_t sensor_config[4] = { 0u, 0u, 0u, 0u };
             send_response(version, command, sensor_config, sizeof(sensor_config), false);
+            break;
+        }
+        case MSP2_CMD_SENSOR_CONFIG_ACTIVE: {
+            if (version != MSP_PROTOCOL_V2) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* Betaflight 4.5.2 API 1.46 uses five active-sensor IDs:
+             * gyro, accelerometer, barometer, magnetometer, rangefinder.
+             * Hardware enum values match gyroHardware_e and accelerationSensor_e.
+             */
+            uint8_t active[5] = {
+                MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE,
+                MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE,
+                MSP_SENSOR_NOT_AVAILABLE
+            };
+            if (latest_snapshot_valid && latest_snapshot.imu_detected) {
+                switch (latest_snapshot.imu_who_am_i) {
+                    case 0x70u: /* MPU6500 */
+                        active[0] = 7u; /* GYRO_MPU6500 */
+                        active[1] = 8u; /* ACC_MPU6500 */
+                        break;
+                    case 0x71u: /* MPU9250 */
+                    case 0x73u: /* MPU9255, grouped as MPU9250 by Betaflight */
+                        active[0] = 8u; /* GYRO_MPU9250 */
+                        active[1] = 9u; /* ACC_MPU9250 */
+                        break;
+                    default:
+                        break;
+                }
+            }
+            send_response(version, command, active, sizeof(active), false);
             break;
         }
         case MSP_CMD_MIXER_CONFIG: {
