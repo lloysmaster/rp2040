@@ -15,7 +15,7 @@ typedef struct {
     bool calibration_valid;
     bool rc_connected;
     bool dshot_ok;
-    uint8_t pid_legacy[9];
+    uint8_t pid_legacy[15];
     int16_t attitude_roll_decideg;
     int16_t attitude_pitch_decideg;
     int16_t attitude_yaw_deg;
