@@ -442,6 +442,7 @@ int main() {
             }
             msp_snapshot.armed = esc_armed;
             msp_snapshot.imu_detected = imu_detected;
+            msp_snapshot.imu_who_am_i = mpu_get_who_am_i();
             msp_snapshot.imu_healthy = imu_detected && !imu_fault;
             msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
             msp_snapshot.rc_connected = rc_data->is_connected;
