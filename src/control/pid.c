@@ -1,14 +1,8 @@
 #include "pid.h"
 #include <stddef.h>
 #include <math.h>
-#include "config/loopConfig.h"
+#include "config/config.h"
 
-// Corte del filtro sobre la derivada del setpoint. Los paquetes CRSF llegan
-// a otra cadencia que el bucle, así que la derivada sale "escalonada" y hay
-// que suavizarla.
-#define PID_FF_FILTER_CUTOFF_HZ 40.0f
-// Filtro del término D: dos PT1 en cascada (PT2).
-#define PID_D_FILTER_CUTOFF_HZ  100.0f
 // Corrección para que el corte del conjunto quede en el valor pedido:
 // 1 / sqrt(sqrt(2) - 1)
 #define PID_PT2_CORRECTION      1.553774f

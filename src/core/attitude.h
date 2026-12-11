@@ -6,15 +6,9 @@
 #include "math/fixed_point.h"
 #include "hal/rx/crossfire.h"
 #include "core/flighMode.h"
+#include "config/config.h"
 
 
-#define CRSF_CHANNEL_MIN 172
-#define CRSF_CHANNEL_MID 992
-#define CRSF_CHANNEL_MAX 1811
-
-/// Tasa base (RC_RATE = 1.0). El máximo real es BASE / (1 - RC_SUPER_RATE).
-// Con RC_SUPER_RATE 0.70 -> 200 / 0.3 ≈ 667 °/s.
-#define RC_BASE_RATE_DPS    200.0f
 #define DEG_TO_RAD_F        0.01745329252f
 #define RC_BASE_RATE_RAD_S  (RC_BASE_RATE_DPS * DEG_TO_RAD_F)   // ~3.49 rad/s
 

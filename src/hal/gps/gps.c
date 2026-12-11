@@ -3,13 +3,8 @@
 #include "hardware/uart.h"
 #include "hardware/dma.h"
 #include <string.h>
+#include "config/config.h"
 
-#define GPS_UART uart1
-#define GPS_BAUD 9600 // O 38400 / 115200 dependiendo de tu módulo (ej. M8N suele ir a 9600 o 115200)
-#define GPS_TX_PIN 4
-#define GPS_RX_PIN 5
-
-#define GPS_FIX_TIMEOUT_US 3000000u
 #define NMEA_MAX_LEN 100
 #define NMEA_MAX_FIELDS 20
 
@@ -24,8 +19,8 @@ static bool nmea_overflow = false;
 
 void gps_init(void) {
     uart_init(GPS_UART, GPS_BAUD);
-    gpio_set_function(GPS_TX_PIN, GPIO_FUNC_UART);
-    gpio_set_function(GPS_RX_PIN, GPIO_FUNC_UART);
+    gpio_set_function(GPS_PIN_TX, GPIO_FUNC_UART);
+    gpio_set_function(GPS_PIN_RX, GPIO_FUNC_UART);
     uart_set_format(GPS_UART, 8, 1, UART_PARITY_NONE);
     uart_set_hw_flow(GPS_UART, false, false);
     uart_set_fifo_enabled(GPS_UART, true);
@@ -37,7 +32,7 @@ void gps_init(void) {
     channel_config_set_read_increment(&c, false);
     channel_config_set_write_increment(&c, true);
     channel_config_set_ring(&c, true, 8); // Buffer circular de 256 bytes
-    channel_config_set_dreq(&c, DREQ_UART1_RX);
+    channel_config_set_dreq(&c, uart_get_dreq(GPS_UART, false));
 
     dma_channel_configure(
         gps_dma_chan,

@@ -13,16 +13,11 @@
 #include "hal/battery/battery.h"
 #include "telemetry/telemetry.h"
 #include "debug/gyro_debug.h"
-#include "config/pinout.h"
-#include "config/gyro.h"
-#include "config/rcMap.h"
-#include "config/loopConfig.h"
-#include "config/debugConfig.h"
+#include "config/config.h"
 #include "diag/prearm.h"
 #include "control/motor_check.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
-#define IMU_TIMEOUT_US 10000u
 #if DSHOT_BIDIRECTIONAL
 #define RPM_TO_HZ (1.0f / 60.0f)
 #endif
@@ -33,7 +28,7 @@ volatile uint32_t drdy_count = 0;
 
 //(MPU DRDY)
 void gpio_callback(uint gpio, uint32_t events) {
-    if (gpio == 14) { // Pin DRDY
+    if (gpio == MPU_PIN_DRDY) { // Pin DRDY
         drdy_count++;
     }
 }
@@ -51,7 +46,7 @@ static void print_calibration_attempt(mpu_cal_status_t st) {
            (double)c->gyro_std_lsb[0], (double)c->gyro_std_lsb[1], (double)c->gyro_std_lsb[2],
            (long)c->gyro_spread_lsb[0], (long)c->gyro_spread_lsb[1], (long)c->gyro_spread_lsb[2]);
     if (st == MPU_CAL_OK) {
-        // Solo sirve si el dron está nivelado: copiar en config/gyro.h
+        // Solo sirve si el dron está nivelado: copiar en config/config.h
         const float z = c->accel_mean_lsb[2];
         printf("[CAL] offsets accel (si esta nivelado): X=%.0f Y=%.0f Z=%.0f\n",
                (double)c->accel_mean_lsb[0], (double)c->accel_mean_lsb[1],
@@ -62,7 +57,7 @@ static void print_calibration_attempt(mpu_cal_status_t st) {
 int main() {
     // El reloj va primero: SPI, UART y PIO calculan sus divisores a partir de el
 #if SYS_CLOCK_KHZ != 125000
-    vreg_set_voltage(VREG_VOLTAGE_1_15);
+    vreg_set_voltage(SYS_VREG_VOLTAGE);
     sleep_ms(2);
     set_sys_clock_khz(SYS_CLOCK_KHZ, true);
 #endif
@@ -76,12 +71,12 @@ int main() {
 
     // --- Inicio del sensor MPU6500
     mpu_config_t cfg = {
-        .spi = spi1,
-        .pin_cs = 13,
-        .pin_sck = 10,
-        .pin_mosi = 11,
-        .pin_miso = 12,
-        .pin_drdy = 14,
+        .spi = MPU_SPI_INST,
+        .pin_cs = MPU_PIN_CS,
+        .pin_sck = MPU_PIN_SCK,
+        .pin_mosi = MPU_PIN_MOSI,
+        .pin_miso = MPU_PIN_MISO,
+        .pin_drdy = MPU_PIN_DRDY,
         .gyro_full_scale_dps = GYRO_FULL_SCALE_DPS,
         .gyro_sensitivity_lsb_per_dps = GYRO_SENSITIVITY_LSB_PER_DPS
     };
@@ -94,7 +89,7 @@ int main() {
     // sola y sin ella no se puede armar.
 
     // Habilitar interrupción física en el flanco de subida del pin DRDY
-    gpio_set_irq_enabled_with_callback(14, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
+    gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
 
     // --- Inicialización de periféricos ---
     crsf_init();
@@ -197,7 +192,7 @@ int main() {
                 const uint32_t sample_us = time_us_32();
                 float dt_s = (float)(sample_us - last_sample_us) * 1e-6f;
                 last_sample_us = sample_us;
-                if (dt_s <= 0.0f || dt_s > 0.05f) {
+                if (dt_s <= 0.0f || dt_s > LOOP_MAX_DT_S) {
                     dt_s = NOMINAL_LOOP_DT_S; // primera muestra o pausa anormal
                 }
 
@@ -245,7 +240,7 @@ int main() {
         const bool imu_stale = (time_us_32() - last_sample_us) > IMU_TIMEOUT_US;
         if (imu_stale) {
             imu_fault = true;
-        } else if (rc_data->channels[RC_CHANNEL_ARM] <= 1500) {
+        } else if (rc_data->channels[RC_CHANNEL_ARM] <= PREARM_ARM_SWITCH_MIN) {
             imu_fault = false;   // solo se libera con el switch en desarmado
         }
 
@@ -280,7 +275,7 @@ int main() {
                     esc_throttle[i] = 0;
                 } else {
                     uint32_t val = (uint32_t)(last_motor_cmd.motor[i]);
-                    if (val > 2047u) val = 2047u;
+                    if (val > DSHOT_MAX_THROTTLE) val = DSHOT_MAX_THROTTLE;
                     if (val < SAFE_ARMED_IDLE_THROTTLE) val = SAFE_ARMED_IDLE_THROTTLE;
                     esc_throttle[i] = (uint16_t)val;
                 }
@@ -300,7 +295,7 @@ int main() {
                     dshot_set_throttle(i, 0);
                 }
             } else {
-                bool arm_switch = (rc_data->channels[RC_CHANNEL_ARM] > 1500);
+                bool arm_switch = (rc_data->channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN);
                 bool throttle_low = (rc_data->channels[RC_CHANNEL_THROTTLE] < PREARM_THROTTLE_MAX);
 
                 if (!esc_armed) {
@@ -326,12 +321,12 @@ int main() {
                     // después se sigue con throttle cero.
                     if (beep_step != 0 && !esc_armed) {
                         const uint32_t t = time_us_32() - beep_t0;
-                        if (beep_frames < 10) {
+                        if (beep_frames < CAL_BEEP_FRAMES) {
                             ++beep_frames;
                             dshot_send_command(beep_step == 1 ? DSHOT_CMD_BEEP3 : DSHOT_CMD_BEEP5);
                         } else {
                             for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
-                            if (t > 400000u) {
+                            if (t > CAL_BEEP_TONE_US) {
                                 beep_step = beep_step == 1 ? 2 : 0;
                                 beep_frames = 0;
                                 beep_t0 = time_us_32();
@@ -417,7 +412,7 @@ int main() {
             #if LOOP_STATS_ENABLED
                 // Estando armado no se imprime: printf por USB bloquea el bucle
                 const uint32_t now_us = time_us_32();
-                if (now_us - stat_t0 >= 2000000u) {
+                if (now_us - stat_t0 >= LOOP_STATS_PERIOD_US) {
                     if (!esc_armed) {
                         printf("[LOOP] CPU %u %%, max %u us de %u, muestras perdidas %u\n",
                                (unsigned)((uint64_t)stat_busy_us * 100u / (now_us - stat_t0)),
@@ -441,7 +436,7 @@ int main() {
 
         // El ritmo lo marca el sensor: esperar el próximo DRDY, con timeout
         // para poder detectar una falla de la IMU.
-        absolute_time_t limite = make_timeout_time_us(2000);
+        absolute_time_t limite = make_timeout_time_us(DRDY_WAIT_US);
         while (drdy_count == drdy_seen && !best_effort_wfe_or_timeout(limite)) { }
     }
 

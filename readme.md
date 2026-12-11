@@ -39,7 +39,7 @@ Qué hace:
 | MPU6500 DRDY | GP14 | Interrupción en flanco de subida: marca "muestra lista" |
 | Receptor CRSF (UART0) | GP0 TX, GP1 RX | 420 000 baudios, 8N1 |
 | Motores (DShot) | GP18, GP19, GP20, GP21 | Motor 1 a 4, en ese orden |
-| Voltaje de batería | GP26 (ADC0) | Divisor resistivo, ver `config/battery.h` |
+| Voltaje de batería | GP26 (ADC0) | Divisor resistivo, ver `config/config.h` |
 | Sensor de corriente | GP27 (ADC1) | Opcional, desactivado por defecto |
 | Consola de depuración | USB | Salida de `printf` por USB (UART deshabilitada) |
 
@@ -57,12 +57,12 @@ Qué hace:
    M3 (atrás-izq)      M1 (atrás-der)
 ```
 
-M1 y M4 forman una diagonal; M2 y M3, la otra. El sentido de giro de las hélices se define con `MIXER_YAW_CW_DIAGONAL_M1_M4` en `src/control/mixer.h` (1 = la diagonal M1+M4 gira en sentido horario visto desde arriba).
+M1 y M4 forman una diagonal; M2 y M3, la otra. El sentido de giro de las hélices se define con `MIXER_YAW_CW_DIAGONAL_M1_M4` en `config/config.h` (1 = la diagonal M1+M4 gira en sentido horario visto desde arriba).
 
 **Notas de montaje**
 
-- Los pines del MPU están escritos directamente en `main.c` (estructura `mpu_config_t`), y los del UART de CRSF en `src/hal/rx/crossfire.c`. De `config/pinout.h` el firmware usa `MOTOR_BASE_PIN`.
-- `src/hal/mpu/mpu.c` reordena y cambia el signo de los ejes del IMU (rotación de 90° en yaw) para que coincidan con el marco del dron. Si montás el sensor distinto, es ahí (y en `RC_SIGN_*` de `config/rcMap.h`) donde hay que corregirlo.
+- Todos los pines se definen en `config/config.h`.
+- `src/hal/mpu/mpu.c` reordena y cambia el signo de los ejes del IMU (rotación de 90° en yaw) para que coincidan con el marco del dron. Si montás el sensor distinto, es ahí (y en `RC_SIGN_*` de `config/config.h`) donde hay que corregirlo.
 - Las salidas DShot son señales de 3,3 V directas del RP2040 hacia los ESC.
 
 ---
@@ -89,14 +89,14 @@ Canales RC ──► curva de rates ──► velocidad deseada (rad/s) ─┐
 Giroscopio ──► filtro pasa-bajos (80 Hz) ──► velocidad real ─┘
 ```
 
-- **Rates estilo Betaflight** (`config/rcMap.h`): `RC_RATE` 1.0, `RC_EXPO` 0.20, `RC_SUPER_RATE` 0.70. Con la tasa base de 200 °/s el máximo alcanzable es ≈ 667 °/s. Hay una verificación en compilación (`_Static_assert`) que impide configurar un rate máximo demasiado cerca del fondo de escala del giroscopio.
+- **Rates estilo Betaflight** (`config/config.h`): `RC_RATE` 1.0, `RC_EXPO` 0.20, `RC_SUPER_RATE` 0.70. Con la tasa base de 200 °/s el máximo alcanzable es ≈ 667 °/s. Hay una verificación en compilación (`_Static_assert`) que impide configurar un rate máximo demasiado cerca del fondo de escala del giroscopio.
 - **PID por eje** (`src/control/pid.c`), uno para roll, pitch y yaw, con:
   - **P** sobre el error.
   - **I** con anti-windup (limita el término integral y recorta el acumulador).
   - **D sobre la medición**, no sobre el error, para evitar el *derivative kick*.
   - **Feedforward** (`kff`) sobre la derivada del setpoint, filtrada a 40 Hz y con tope por eje.
 - **Valores iniciales** (definidos en `attitude_init()`): roll y pitch con Kp 38, Ki 0.11, Kd 0.008; yaw con Kp 38, Ki 0.10, Kd 0; feedforward 0.25 en los tres ejes. Límite de salida de ±500 (±300 en yaw).
-- **Mapeo de throttle:** el canal CRSF 172–1811 se traduce linealmente a valores DShot desde `DSHOT_MIN_THROTTLE` (60) hasta 2047.
+- **Mapeo de throttle:** el canal CRSF 172–1811 se traduce linealmente a valores DShot desde `DSHOT_MIN_THROTTLE` (158) hasta 2047.
 
 ### Mixer (`src/control/mixer.c`)
 
@@ -120,7 +120,7 @@ Mezcla throttle, roll, pitch y yaw para los 4 motores, con prioridades:
 - **Failsafe:** si pasan 200 ms sin paquetes válidos, el enlace se declara perdido y los canales se ponen en 0.
 - La transmisión de telemetría también va por DMA: las funciones `crsf_send_*` solo encolan la trama y no bloquean el ciclo.
 
-**Mapa de canales** (`config/rcMap.h`): CH0 Roll, CH1 Pitch, CH2 Throttle, CH3 Yaw, CH4 Armado.
+**Mapa de canales** (`config/config.h`): CH0 Roll, CH1 Pitch, CH2 Throttle, CH3 Yaw, CH4 Armado.
 
 ### Motores DShot (`src/hal/esc`)
 
@@ -146,7 +146,7 @@ La batería se mide a 50 Hz con un filtro exponencial. El **número de celdas se
 - **Armar:** requiere enlace CRSF activo, el interruptor de armado (CH4) por encima de 1500 y el **throttle abajo** (CH2 menor a 175).
 - **Desarmar:** al bajar el interruptor de armado, o **de inmediato si se pierde el enlace** (failsafe de 200 ms). Al desarmar se ponen los motores en 0 y se reinician los PID.
 - **Con los motores desarmados** la salida a los ESC es siempre throttle 0.
-- **Armado:** los motores nunca bajan de `DSHOT_MIN_THROTTLE` (60) mientras el dron esté armado.
+- **Armado:** los motores nunca bajan de `DSHOT_MIN_THROTTLE` (158) mientras el dron esté armado.
 - `dshot_arm()` y `dshot_disarm()` envían ceros durante ~100 ms; es un bloqueo breve y deliberado.
 - Los **cambios de PID por radio se rechazan con los motores armados**.
 
@@ -154,22 +154,21 @@ La batería se mide a 50 Hz con un filtro exponencial. El **número de celdas se
 
 ## Configuración
 
-Todo lo ajustable está en `config/`:
+Todo lo ajustable está en un único archivo, [`config/config.h`](config/config.h), dividido en secciones:
 
-| Archivo | Qué controla |
+| Sección | Qué controla |
 |---|---|
-| `loopConfig.h` | Frecuencia del ciclo (`LOOP_FREQ_HZ`, 1000 por defecto). No conviene pasar de 1 kHz: la salida del sensor también está fijada en 1 kHz. |
-| `gyro.h` | Fondo de escala y sensibilidad del giroscopio, filtros internos del MPU (DLPF), parámetros de calibración. |
-| `rcMap.h` | Mapeo de canales, sentido de cada eje y rates (rate, expo, super rate). |
-| `battery.h` | Pines ADC, divisor de tensión, sensor de corriente y rango de tensión por celda. |
-| `pinout.h` | Pin base de los motores (`MOTOR_BASE_PIN`). |
-| `debugConfig.h` | Activa o desactiva el menú de depuración del giroscopio (`GYRO_DEBUG_ENABLED`). |
-
-Otros valores que se cambian en el código fuente:
-
-- Ganancias iniciales de PID, límites y feedforward → `attitude_init()` y constantes al inicio de `src/core/attitude.c`.
-- Filtro de velocidades angulares (`ATTITUDE_RATE_FILTER_CUTOFF_HZ`, 80 Hz) → `src/core/attitude.c`.
-- Sentido de giro de las hélices → `MIXER_YAW_CW_DIAGONAL_M1_M4` en `src/control/mixer.h`.
+| 1. Reloj y bucle | `SYS_CLOCK_KHZ`, `LOOP_FREQ_HZ`, tiempos límite del IMU. |
+| 2. Pines y periféricos | SPI del IMU, UART de CRSF y GPS, pin base de motores. |
+| 3. Motores y DShot | Modo bidireccional, rango de gas, polos del motor. |
+| 4. Radio, armado y rates | Canales, signos, umbrales de armado, rate/expo/super rate. |
+| 5. IMU | Fondo de escala, sensibilidad, DLPF, calibración. |
+| 6. Filtros del giro | PT1, biquad, notch estático y filtro RPM. |
+| 7. PID | Ganancias iniciales, feedforward, límites por eje y por radio. |
+| 8. Mixer | Sentido de giro de las hélices. |
+| 9. Batería | Celdas, divisor, sensor de corriente. |
+| 10. Telemetría y GPS | Periodos de envío. |
+| 11. Depuración | Estadísticas, menú del giroscopio, diagnósticos. |
 
 **Importante:** `GYRO_SENSITIVITY_LSB_PER_DPS` debe corresponder al `GYRO_FULL_SCALE_DPS` elegido; si no, se ignora y se usa el valor nominal. Cada sensor se desvía unos puntos porcentuales del nominal (ver [depuración](#depuración-y-calibración-del-giroscopio)).
 
@@ -229,9 +228,9 @@ Los PID se pueden cambiar sin recompilar, **solo con los motores desarmados**.
 | 2 | Rechazado: valor fuera de rango |
 | 3 | Rechazado: eje inválido |
 
-**Rangos aceptados:** `kp` 0–50, `ki` 0–5, `kd` 0–5, `kff` 0–5 (no se aceptan valores negativos ni no finitos). Al aplicar un cambio se reinicia el integrador de ese eje.
+**Rangos aceptados:** `kp` 0–250, `ki` 0–150, `kd` 0–90, `kff` 0–5 (no se aceptan valores negativos ni no finitos). Al aplicar un cambio se reinicia el integrador de ese eje.
 
-Los cambios **no se guardan en memoria**: al reiniciar la placa vuelven los valores de `attitude_init()`.
+Los cambios **no se guardan en memoria**: al reiniciar la placa vuelven los valores de `config/config.h`.
 
 ---
 
@@ -264,7 +263,7 @@ El emisor reintenta el envío de PID hasta 10 veces, cada 100 ms, hasta recibir 
 
 ## Depuración y calibración del giroscopio
 
-El menú de giroscopio está **desactivado por defecto** porque consume cerca del 16 % del tiempo del ciclo y sus impresiones pueden bloquear el USB. Para activarlo, definí `GYRO_DEBUG_ENABLED` en 1 (en `config/debugConfig.h` o con `-DGYRO_DEBUG_ENABLED=1` al compilar) y abrí la consola USB.
+El menú de giroscopio está **desactivado por defecto** porque consume cerca del 16 % del tiempo del ciclo y sus impresiones pueden bloquear el USB. Para activarlo, definí `GYRO_DEBUG_ENABLED` en 1 (en `config/config.h` o con `-DGYRO_DEBUG_ENABLED=1` al compilar) y abrí la consola USB.
 
 | Tecla | Acción |
 |---|---|
@@ -284,7 +283,7 @@ El menú de giroscopio está **desactivado por defecto** porque consume cerca de
 2. Elegí el ángulo de referencia con `1`, `2` o `3`.
 3. Pulsá `r`, girá el dron ese ángulo exacto sobre **un solo eje** y volvé a pulsar `r`.
 4. El menú imprime el ángulo integrado y la sensibilidad sugerida. Con `a` la aplicás en caliente y con `z` recalibrás para probarla.
-5. Copiá el valor final en `GYRO_SENSITIVITY_LSB_PER_DPS` (`config/gyro.h`).
+5. Copiá el valor final en `GYRO_SENSITIVITY_LSB_PER_DPS` (`config/config.h`).
 
 ---
 
@@ -294,7 +293,7 @@ El menú de giroscopio está **desactivado por defecto** porque consume cerca de
 .
 ├── CMakeLists.txt            Proyecto CMake (Pico SDK 2.2.0)
 ├── pico_sdk_import.cmake     Importador del SDK
-├── config/                   Parámetros ajustables (ver "Configuración")
+├── config/                   config.h: todos los parámetros ajustables
 ├── src/
 │   ├── main.c                Ciclo principal y lógica de armado
 │   ├── core/                 Rates, filtro de velocidades y ejecución del PID por eje

@@ -21,7 +21,7 @@ void mixer_mix(const attitude_cmd_t *attitude, mixer_output_t *output) {
     }
 
     const int32_t min_thr = (int32_t)DSHOT_MIN_THROTTLE;
-    const int32_t max_thr = 2047;
+    const int32_t max_thr = (int32_t)DSHOT_MAX_THROTTLE;
     const int32_t avail   = max_thr - min_thr;
 
     int32_t throttle = attitude->throttle;

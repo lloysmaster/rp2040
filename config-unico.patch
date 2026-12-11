@@ -1,0 +1,1763 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index eeec07e..b60a97b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -94,5 +94,4 @@ target_include_directories(rp2040 PRIVATE
+ )
+ 
+ pico_add_extra_outputs(rp2040)
+-add_compile_definitions(DSHOT_BIDIRECTIONAL=1)
+ 
+diff --git a/config/battery.h b/config/battery.h
+deleted file mode 100644
+index c73a881..0000000
+--- a/config/battery.h
++++ /dev/null
+@@ -1,44 +0,0 @@
+-#ifndef CONFIG_BATTERY_H
+-#define CONFIG_BATTERY_H
+-
+-#define BATTERY_VOLTAGE_ADC_PIN   26
+-#define BATTERY_VOLTAGE_ADC_INPUT 0
+-
+-#define BATTERY_CURRENT_ADC_PIN   27
+-#define BATTERY_CURRENT_ADC_INPUT 1
+-#define BATTERY_CURRENT_SENSOR_ENABLED 0
+-
+-#define BATTERY_ADC_VREF_V 3.3f
+-#define BATTERY_ADC_MAX    4095.0f
+-
+-// ---- Lo único que hay que tocar ------------------------------------------
+-#define BATTERY_CELL_COUNT 3          // 3 -> 3S, 4 -> 4S
+-#define BATTERY_R1_OHMS    47000u     // entre V+ batería y el pin ADC
+-#define BATTERY_R2_OHMS    10000u     // entre el pin ADC y GND
+-// --------------------------------------------------------------------------
+-
+-// Rango por celda (en mV enteros para poder validar en compilación)
+-#define BATTERY_CELL_MIN_MV 3400u
+-#define BATTERY_CELL_MAX_MV 4200u
+-#define BATTERY_CELL_MIN_V  ((float)BATTERY_CELL_MIN_MV / 1000.0f)
+-#define BATTERY_CELL_MAX_V  ((float)BATTERY_CELL_MAX_MV / 1000.0f)
+-
+-// Todo lo siguiente lo resuelve el compilador
+-#define BATTERY_PACK_MAX_V      ((float)BATTERY_CELL_COUNT * BATTERY_CELL_MAX_V)
+-#define BATTERY_VOLTAGE_DIVIDER ((float)(BATTERY_R1_OHMS + BATTERY_R2_OHMS) / (float)BATTERY_R2_OHMS)
+-
+-// Voltios de batería por cada cuenta del ADC: Vbat = raw * BATTERY_VOLTS_PER_COUNT
+-#define BATTERY_VOLTS_PER_COUNT \
+-    (BATTERY_ADC_VREF_V / BATTERY_ADC_MAX * BATTERY_VOLTAGE_DIVIDER)
+-
+-// Sensor de corriente
+-#define BATTERY_CURRENT_OFFSET_V   0.0f
+-#define BATTERY_CURRENT_SCALE_A_V  40.0f
+-
+-// Validación: con la batería llena el pin no debe superar 3.3 V
+-_Static_assert(
+-    ((unsigned long long)BATTERY_CELL_COUNT * BATTERY_CELL_MAX_MV * BATTERY_R2_OHMS)
+-        / (BATTERY_R1_OHMS + BATTERY_R2_OHMS) <= 3300ull,
+-    "Divisor de bateria: el ADC superaria 3.3 V con la bateria llena");
+-
+-#endif // CONFIG_BATTERY_H
+\ No newline at end of file
+diff --git a/config/config.h b/config/config.h
+new file mode 100644
+index 0000000..56108d9
+--- /dev/null
++++ b/config/config.h
+@@ -0,0 +1,401 @@
++#ifndef CONFIG_CONFIG_H
++#define CONFIG_CONFIG_H
++
++// ===========================================================================
++// CONFIGURACION UNICA DEL CONTROLADOR DE VUELO
++//
++// Todo lo ajustable esta en este archivo. Los registros y constantes de
++// protocolo (MPU6500, CRSF, DShot) siguen en sus drivers: no son ajustes.
++//
++//   1. Reloj y bucle de control      7. PID y feedforward
++//   2. Pines y perifericos           8. Mixer
++//   3. Motores y DShot               9. Bateria
++//   4. Radio, armado y rates        10. Telemetria y GPS
++//   5. IMU (MPU6500)                11. Depuracion y diagnostico
++//   6. Filtros del giroscopio
++//
++// Los valores con #ifndef se pueden sobrescribir con -D al compilar.
++// ===========================================================================
++
++
++// ===========================================================================
++// 1. RELOJ Y BUCLE DE CONTROL
++// ===========================================================================
++#define SYS_CLOCK_KHZ    200000
++// Tension del nucleo que se aplica cuando SYS_CLOCK_KHZ no es 125000
++#define SYS_VREG_VOLTAGE VREG_VOLTAGE_1_15
++
++#define MPU_SAMPLE_HZ    8000   // salida del sensor (depende de MPU_DLPF_CFG, seccion 5)
++#define LOOP_FREQ_HZ     2000   // ciclo de control: PID, filtros, mixer y DShot
++
++// Derivados: no tocar
++#define LOOP_DECIMATION   (MPU_SAMPLE_HZ / LOOP_FREQ_HZ)
++#define TARGET_LOOP_US    (1000000 / LOOP_FREQ_HZ)
++#define NOMINAL_LOOP_DT_S (1.0f / (float)LOOP_FREQ_HZ)
++// Bateria, telemetria y debug se atienden a 1 kHz
++#define HOUSEKEEPING_DIV  (LOOP_FREQ_HZ / 1000 > 0 ? LOOP_FREQ_HZ / 1000 : 1)
++
++_Static_assert(MPU_SAMPLE_HZ % LOOP_FREQ_HZ == 0,
++               "LOOP_FREQ_HZ debe dividir a MPU_SAMPLE_HZ");
++
++#define LOOP_MAX_DT_S    0.05f    // un dt mayor se reemplaza por el nominal
++#define DRDY_WAIT_US     2000     // espera maxima por muestra antes de dar otra vuelta
++#define IMU_TIMEOUT_US   10000u   // sin datos del IMU durante este tiempo = failsafe
++
++
++// ===========================================================================
++// 2. PINES Y PERIFERICOS
++// ===========================================================================
++// IMU (SPI)
++#define MPU_SPI_INST     spi1
++#define MPU_PIN_SCK      10
++#define MPU_PIN_MOSI     11
++#define MPU_PIN_MISO     12
++#define MPU_PIN_CS       13
++#define MPU_PIN_DRDY     14
++#define MPU_SPI_WRITE_HZ 1000000u  // el MPU6500 solo garantiza 1 MHz para escribir
++#define MPU_SPI_READ_HZ  8000000u  // admite hasta 20 MHz para leer datos
++
++// Receptor CRSF (UART)
++#define CRSF_UART        uart0
++#define CRSF_BAUD        420000
++#define CRSF_PIN_TX      0
++#define CRSF_PIN_RX      1
++
++// GPS (UART)
++#define GPS_UART         uart1
++#define GPS_BAUD         9600      // o 38400 / 115200 segun el modulo
++#define GPS_PIN_TX       4
++#define GPS_PIN_RX       5
++
++// Motores: cuatro GPIO consecutivos a partir de este (GP18..GP21)
++#define MOTOR_BASE_PIN   18
++
++// Los pines de bateria estan en la seccion 9
++
++
++// ===========================================================================
++// 3. MOTORES Y DSHOT
++// ===========================================================================
++// 1 = bidireccional (telemetria eRPM y filtro RPM), 0 = unidireccional.
++// AVISO: hoy el modo 0 no compila (faltan el programa PIO dshot_unidir y
++// DSHOT_PIO_CLOCK_HZ).
++#ifndef DSHOT_BIDIRECTIONAL
++#define DSHOT_BIDIRECTIONAL 1
++#endif
++
++#if (DSHOT_BIDIRECTIONAL != 0) && (DSHOT_BIDIRECTIONAL != 1)
++#error "DSHOT_BIDIRECTIONAL debe ser 0 o 1"
++#endif
++
++// Rango de gas que usan el mixer, el mapeo del stick y la salida a los ESC.
++// DSHOT_MIN_THROTTLE es tambien el ralenti armado. 48 es throttle cero: 158 es
++// ~5,5 %. Con menos, un motor puede no arrancar o frenarse en vuelo.
++#define DSHOT_MIN_THROTTLE 158u
++#define DSHOT_MAX_THROTTLE 2047u
++
++// MT2204 = 12N14P -> 14 polos. Si esta mal, el filtro RPM cae en la frecuencia
++// equivocada.
++#ifndef DSHOT_MOTOR_POLE_COUNT
++#define DSHOT_MOTOR_POLE_COUNT 14u
++#endif
++
++// Reloj del PIO en bidireccional. Los ciclos por bit estan en dshot.pio.
++#define DSHOT_BIDIR_PIO_CLOCK_HZ 12000000u
++
++// Aviso de calibracion lista: dos tonos (BEEP3 y BEEP5)
++#define CAL_BEEP_FRAMES    10        // ciclos que se repite cada comando
++#define CAL_BEEP_TONE_US   400000u   // duracion de cada tono
++
++// Comprobacion de ESC y motores al armar (solo con DShot bidireccional)
++#define MOTOR_CHECK_ALIVE_US     100000u   // sin respuesta en este tiempo = ESC caido
++#define MOTOR_CHECK_SPIN_US      300000u   // girando sin cortes para dar por bueno
++#define MOTOR_CHECK_TIMEOUT_US  1500000u   // si no arranca en este tiempo, desarma
++#define MOTOR_CHECK_MIN_RPM         600u
++
++
++// ===========================================================================
++// 4. RADIO, ARMADO Y RATES
++// ===========================================================================
++// Mapeo de canales
++#define RC_CHANNEL_ROLL     0
++#define RC_CHANNEL_PITCH    1
++#define RC_CHANNEL_THROTTLE 2
++#define RC_CHANNEL_YAW      3
++#define RC_CHANNEL_ARM      4
++
++// Sentido de cada eje
++#define RC_SIGN_ROLL  (-1)
++#define RC_SIGN_PITCH (+1)
++#define RC_SIGN_YAW   (+1)
++
++// Rango de los canales CRSF (sticks y mapeo del gas)
++#define CRSF_CHANNEL_MIN 172
++#define CRSF_CHANNEL_MID 992
++#define CRSF_CHANNEL_MAX 1811
++
++// Sin paquetes durante este tiempo = enlace perdido
++#define CRSF_FAILSAFE_TIMEOUT_US 200000u
++
++// Armado: el switch cuenta como activado por encima de este valor CRSF
++#ifndef PREARM_ARM_SWITCH_MIN
++#define PREARM_ARM_SWITCH_MIN 1500
++#endif
++// Gas "abajo": por debajo de este valor. OJO: 988 us -> 172 pero 1000 us -> ~191.
++// Si tu radio entrega 1000 us con el stick abajo, con 175 nunca arma.
++#ifndef PREARM_THROTTLE_MAX
++#define PREARM_THROTTLE_MAX 175
++#endif
++// 1 = no arma si se rechazo la calibracion del giro.
++// AVISO: solo afecta al diagnostico 4. main.c exige siempre una calibracion valida.
++#ifndef PREARM_REQUIRE_CAL
++#define PREARM_REQUIRE_CAL 1
++#endif
++
++// Rates estilo Betaflight
++#define RC_BASE_RATE_DPS 200.0f  // tasa base (RC_RATE = 1.0)
++#define RC_RATE          1.00f   // multiplicador base
++#define RC_EXPO          0.20f   // suavidad cerca del centro (0 = lineal)
++#define RC_SUPER_RATE    0.70f   // agilidad en los extremos
++// Maximo real = RC_BASE_RATE_DPS * RC_RATE / (1 - RC_SUPER_RATE) = ~667 deg/s
++
++
++// ===========================================================================
++// 5. IMU (MPU6500)
++// ===========================================================================
++// Fondo de escala del giroscopio en deg/s: 250, 500, 1000 o 2000
++#define GYRO_FULL_SCALE_DPS 2000
++
++// LSB/(deg/s). Nominales: 250->131.0, 500->65.5, 1000->32.8, 2000->16.4.
++// Debe corresponder al fondo de escala; si no, se usa el nominal.
++#define GYRO_SENSITIVITY_LSB_PER_DPS 16.4f
++// Desvio maximo aceptado respecto del nominal (fraccion)
++#define GYRO_SENSITIVITY_MAX_DEVIATION 0.25f
++
++// Filtro interno del giro: 7 = 3600 Hz de banda y salida a 8 kHz;
++// 1 = 184 Hz y salida a 1 kHz (solo para bucles de 1 kHz).
++#define MPU_DLPF_CFG       0x07
++#define MPU_ACCEL_DLPF_CFG 0x01   // 218 Hz
++#define MPU_SMPLRT_DIV     0x00   // sin efecto con MPU_DLPF_CFG 0 o 7
++
++_Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
++                   ? (MPU_SAMPLE_HZ == 8000)
++                   : (MPU_SAMPLE_HZ == 1000 / (1 + MPU_SMPLRT_DIV)),
++               "MPU_SAMPLE_HZ no coincide con MPU_DLPF_CFG / MPU_SMPLRT_DIV");
++
++#define ACCEL_SENSITIVITY_LSB_PER_G 16384.0f  // escala +-2 g
++
++// Calibracion bloqueante (menu de debug y diagnosticos): ~2 s
++#define GYRO_CALIBRATION_SAMPLES        1000
++#define GYRO_CALIBRATION_SAMPLE_MS      2
++// Calibracion dentro del bucle principal: 2 s de datos, se reintenta sola
++#define GYRO_CALIBRATION_LOOP_SAMPLES (LOOP_FREQ_HZ * 2)
++#define GYRO_CALIBRATION_SETTLE_US    1500000u  // espera antes del primer intento
++// Criterios de rechazo: ajustarlos con las cifras que imprime cada intento
++// Movimiento maximo (pico a pico, LSB). Si se rechaza estando quieto, subir a ~400.
++#define GYRO_CALIBRATION_MAX_SPREAD_LSB 300
++#define GYRO_CALIBRATION_MAX_STD_LSB    60.0f
++#define GYRO_CALIBRATION_MAX_BIAS_DPS   10.0f   // mas que esto es giro, no sesgo
++#define GYRO_CALIBRATION_MAX_DRIFT_DPS  1.0f    // entre bloques de 0,2 s
++#define ACCEL_CALIBRATION_MAX_DRIFT_G   0.03f
++#define ACCEL_CALIBRATION_MIN_G         0.85f   // modulo aceptado en reposo
++#define ACCEL_CALIBRATION_MAX_G         1.15f
++
++// Offsets del acelerometro (LSB, ejes del sensor). Se miden UNA vez con el dron
++// nivelado, usando la linea "[CAL] offsets accel" del arranque.
++#define ACCEL_OFFSET_X_LSB 0.0f
++#define ACCEL_OFFSET_Y_LSB 0.0f
++#define ACCEL_OFFSET_Z_LSB 0.0f
++
++// Filtro complementario de angulos
++#define ATTITUDE_COMPLEMENTARY_TAU_S 0.245f
++
++
++// ===========================================================================
++// 6. FILTROS DEL GIROSCOPIO
++// Cadena: [filtro RPM] -> [notch estatico] -> PT1 -> biquad pasa-bajos
++// ===========================================================================
++// Con filtro RPM los pasa-bajos pueden ir mas altos (menos retardo)
++#if DSHOT_BIDIRECTIONAL
++    #ifndef GYRO_PT1_CUTOFF_HZ
++    #define GYRO_PT1_CUTOFF_HZ  100.0f
++    #endif
++    #ifndef GYRO_LPF2_CUTOFF_HZ
++    #define GYRO_LPF2_CUTOFF_HZ 220.0f
++    #endif
++#else
++    #ifndef GYRO_PT1_CUTOFF_HZ
++    #define GYRO_PT1_CUTOFF_HZ  90.0f
++    #endif
++    #ifndef GYRO_LPF2_CUTOFF_HZ
++    #define GYRO_LPF2_CUTOFF_HZ 180.0f
++    #endif
++#endif
++
++// Notch estatico opcional (Hz enteros; 0 = desactivado)
++#ifndef GYRO_STATIC_NOTCH_HZ
++#define GYRO_STATIC_NOTCH_HZ 0
++#endif
++#ifndef GYRO_STATIC_NOTCH_Q
++#define GYRO_STATIC_NOTCH_Q 4.0f
++#endif
++
++// Filtro RPM (solo con DShot bidireccional)
++#define RPM_FILTER_HARMONICS  3
++#define RPM_FILTER_Q          4.0f    // Q inicial; luego se ajusta por armonico:
++#define RPM_FILTER_Q_H1       3.0f    //   fundamental (desbalance)
++#define RPM_FILTER_Q_H2       4.0f    //   2x (paso de pala)
++#define RPM_FILTER_Q_H3       5.0f    //   3x
++#define RPM_FILTER_MIN_HZ     80.0f
++#define RPM_FILTER_MAX_FRAC   0.45f   // fraccion de LOOP_FREQ_HZ: por encima se apaga
++#define RPM_FILTER_HYST_HZ    2.0f    // no recalcular si se movio menos
++#ifndef RPM_FILTER_UPDATES_PER_CALL
++#define RPM_FILTER_UPDATES_PER_CALL 2 // notches recalculados por ciclo
++#endif
++#define RPM_HOLD_SAMPLES (LOOP_FREQ_HZ / 200)  // 5 ms sin telemetria antes de soltar
++
++_Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
++               GYRO_LPF2_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
++               GYRO_STATIC_NOTCH_HZ < LOOP_FREQ_HZ / 2,
++               "Un filtro del giro supera Nyquist (LOOP_FREQ_HZ / 2)");
++
++
++// ===========================================================================
++// 7. PID Y FEEDFORWARD
++// ===========================================================================
++// Ganancias iniciales (los cambios por radio no se guardan al reiniciar)
++#define ROLL_KP   145.0f
++#define ROLL_KI   100.0f
++#define ROLL_KD   0.08f
++
++#define PITCH_KP  145.0f
++#define PITCH_KI  100.0f
++#define PITCH_KD  0.08f
++
++#define YAW_KP    180.0f
++#define YAW_KI    80.0f
++#define YAW_KD    0.0f
++
++// Feedforward inicial
++#define ATT_FF_ROLL   0.25f
++#define ATT_FF_PITCH  0.25f
++#define ATT_FF_YAW    0.25f
++
++// Limites por eje: salida total, termino I y termino FF
++#define ROLL_MAX_OUTPUT   500.0f
++#define ROLL_MAX_I        200.0f
++#define ROLL_MAX_FF       200.0f
++
++#define PITCH_MAX_OUTPUT  500.0f
++#define PITCH_MAX_I       200.0f
++#define PITCH_MAX_FF      200.0f
++
++#define YAW_MAX_OUTPUT    300.0f
++#define YAW_MAX_I         100.0f
++#define YAW_MAX_FF        120.0f
++
++// Maximos aceptados al cambiar PID por radio
++#define PID_KP_MAX  250.0f
++#define PID_KI_MAX  150.0f
++#define PID_KD_MAX  90.0f
++#define PID_KFF_MAX 5.0f
++
++// Por debajo de este valor CRSF de gas no se acumula el termino I
++#define THROTTLE_I_RESET 250u
++
++// Filtros internos del PID
++#define PID_D_FILTER_CUTOFF_HZ  100.0f  // termino D (PT2)
++#define PID_FF_FILTER_CUTOFF_HZ 40.0f   // derivada del setpoint
++
++
++// ===========================================================================
++// 8. MIXER
++// ===========================================================================
++// 1 si la diagonal M1 (atras-der) + M4 (adelante-izq) gira en horario vista
++// desde arriba, 0 si la horaria es M2 + M3.
++#define MIXER_YAW_CW_DIAGONAL_M1_M4 1
++
++
++// ===========================================================================
++// 9. BATERIA
++// ===========================================================================
++#define BATTERY_CELL_COUNT 3          // 3 -> 3S, 4 -> 4S
++#define BATTERY_R1_OHMS    47000u     // entre V+ bateria y el pin ADC
++#define BATTERY_R2_OHMS    10000u     // entre el pin ADC y GND
++
++#define BATTERY_CELL_MIN_MV 3400u
++#define BATTERY_CELL_MAX_MV 4200u
++
++#define BATTERY_VOLTAGE_ADC_PIN        26
++#define BATTERY_CURRENT_ADC_PIN        27
++#define BATTERY_CURRENT_SENSOR_ENABLED 0
++#define BATTERY_CURRENT_OFFSET_V       0.0f
++#define BATTERY_CURRENT_SCALE_A_V      40.0f
++
++#define BATTERY_SAMPLE_PERIOD_US 20000u  // 50 Hz
++#define BATTERY_FILTER_ALPHA     0.1f
++
++#define BATTERY_ADC_VREF_V 3.3f
++#define BATTERY_ADC_MAX    4095.0f
++
++// Derivados: no tocar (en el RP2040 la entrada ADC 0 es GPIO26)
++#define BATTERY_VOLTAGE_ADC_INPUT (BATTERY_VOLTAGE_ADC_PIN - 26)
++#define BATTERY_CURRENT_ADC_INPUT (BATTERY_CURRENT_ADC_PIN - 26)
++#define BATTERY_CELL_MIN_V  ((float)BATTERY_CELL_MIN_MV / 1000.0f)
++#define BATTERY_CELL_MAX_V  ((float)BATTERY_CELL_MAX_MV / 1000.0f)
++#define BATTERY_PACK_MAX_V      ((float)BATTERY_CELL_COUNT * BATTERY_CELL_MAX_V)
++#define BATTERY_VOLTAGE_DIVIDER ((float)(BATTERY_R1_OHMS + BATTERY_R2_OHMS) / (float)BATTERY_R2_OHMS)
++// Vbat = raw * BATTERY_VOLTS_PER_COUNT
++#define BATTERY_VOLTS_PER_COUNT \
++    (BATTERY_ADC_VREF_V / BATTERY_ADC_MAX * BATTERY_VOLTAGE_DIVIDER)
++
++_Static_assert(
++    ((unsigned long long)BATTERY_CELL_COUNT * BATTERY_CELL_MAX_MV * BATTERY_R2_OHMS)
++        / (BATTERY_R1_OHMS + BATTERY_R2_OHMS) <= 3300ull,
++    "Divisor de bateria: el ADC superaria 3.3 V con la bateria llena");
++
++
++// ===========================================================================
++// 10. TELEMETRIA Y GPS
++// ===========================================================================
++// Periodos de envio por tipo de trama (microsegundos)
++#define TELEMETRY_ATTITUDE_PERIOD_US    100000u   // 10 Hz
++#define TELEMETRY_BATTERY_PERIOD_US     200000u   // 5 Hz
++#define TELEMETRY_GPS_PERIOD_US         500000u   // 2 Hz
++#define TELEMETRY_FLIGHT_MODE_PERIOD_US 1000000u  // 1 Hz
++
++#define GPS_FIX_TIMEOUT_US 3000000u
++
++
++// ===========================================================================
++// 11. DEPURACION Y DIAGNOSTICO
++// ===========================================================================
++// Estadisticas del bucle por USB (solo se imprimen desarmado)
++#define LOOP_STATS_ENABLED   1
++#define LOOP_STATS_PERIOD_US 2000000u
++
++// Menu del giroscopio: cuesta ~16 % del bucle y sus printf pueden bloquear el USB
++#ifndef GYRO_DEBUG_ENABLED
++#define GYRO_DEBUG_ENABLED 0
++#endif
++#define GYRO_DEBUG_PRINT_PERIOD_US  250000u
++#define GYRO_DEBUG_SATURATION_LSB   32000
++#define GYRO_DEBUG_SENSITIVITY_STEP 0.1f
++#define GYRO_DEBUG_MOVEMENT_DPS     3.0f   // por encima se reinicia la medicion de deriva
++#define GYRO_DEBUG_MAX_CROSS_AXIS   0.10f
++
++// Contadores y capturas de la telemetria DShot (descomentar para activar)
++// #define DSHOT_DEBUG
++
++// Mains de diagnostico (src/diag/)
++#ifndef DIAG_SIMULATE_BLOCKING
++#define DIAG_SIMULATE_BLOCKING 1
++#endif
++#ifndef DIAG_DSHOT_SPIN_TEST
++#define DIAG_DSHOT_SPIN_TEST 0       // 1 = gira motores: SIN HELICES
++#endif
++#ifndef DIAG_DSHOT_SPIN_THROTTLE
++#define DIAG_DSHOT_SPIN_THROTTLE 150u
++#endif
++
++#endif // CONFIG_CONFIG_H
+diff --git a/config/debugConfig.h b/config/debugConfig.h
+deleted file mode 100644
+index fb4b8a7..0000000
+--- a/config/debugConfig.h
++++ /dev/null
+@@ -1,13 +0,0 @@
+-#ifndef CONFIG_DEBUGCONFIG_H
+-#define CONFIG_DEBUGCONFIG_H
+-
+-// --- DEPURACION EN EL BUCLE DE CONTROL ---
+-// El menu de giroscopio integra deriva y convierte a float en cada muestra:
+-// cuesta unas 2300 instrucciones por ciclo (~16 % del coste del bucle) y sus
+-// impresiones periodicas pueden bloquear el USB varios cientos de us. Poner a 0
+-// para dejarlo fuera del camino critico cuando se busque la maxima cadencia.
+-#ifndef GYRO_DEBUG_ENABLED
+-#define GYRO_DEBUG_ENABLED 0
+-#endif
+-
+-#endif // CONFIG_DEBUGCONFIG_H
+diff --git a/config/dshot.h b/config/dshot.h
+deleted file mode 100644
+index c468bc2..0000000
+--- a/config/dshot.h
++++ /dev/null
+@@ -1,4 +0,0 @@
+-// --- PROTOCOLO MOTORES (DShot) ---
+-#define DSHOT_MIN        48
+-#define DSHOT_MAX        2000
+-#define IDLE_THRESHOLD   50
+\ No newline at end of file
+diff --git a/config/gyro.h b/config/gyro.h
+deleted file mode 100644
+index c81ac79..0000000
+--- a/config/gyro.h
++++ /dev/null
+@@ -1,73 +0,0 @@
+-#ifndef CONFIG_GYRO_H
+-#define CONFIG_GYRO_H
+-
+-// --- REGISTROS MPU6500 ---
+-#define REG_GYRO_CONFIG  0x1B
+-#define REG_PWR_MGMT_1   0x6B
+-#define REG_GYRO_XOUT_H  0x43
+-#define READ_BIT         0x80
+-
+-// Fondo de escala del giroscopio en °/s: 250, 500, 1000 o 2000. Define el
+-// registro GYRO_CONFIG y la sensibilidad nominal correspondiente.
+-#define GYRO_FULL_SCALE_DPS 2000
+-
+-// Sensibilidad real del giroscopio en LSB/(°/s). Nominales del MPU6500:
+-//   +-250 °/s -> 131.0
+-//   +-500 °/s -> 65.5
+-//   +-1000 °/s -> 32.8
+-//   +-2000 °/s -> 16.4
+-// Cada sensor difiere algunos puntos porcentuales del nominal: medirlo con el
+-// debug de giro (tecla 'r') y copiar aquí el valor. Debe pertenecer al fondo de
+-// escala elegido arriba; si no, se ignora y se usa el nominal.
+-#define GYRO_SENSITIVITY_LSB_PER_DPS 16.4f
+-
+-// Desvío máximo aceptado respecto de la sensibilidad nominal (fracción). Un
+-// error mayor no es de escala: es un giro mal hecho o el fondo de escala
+-// equivocado.
+-#define GYRO_SENSITIVITY_MAX_DEVIATION 0.25f
+-
+-// Filtro digital interno (DLPF) del giroscopio:
+-//   7 = 3600 Hz de banda y salida a 8 kHz (casi puenteado): lo que se usa con
+-//       el filtrado en software (filtro RPM, lowpass) y bucle de 4 kHz.
+-//   1 = 184 Hz de banda y salida a 1 kHz (solo sirve para bucles de 1 kHz).
+-// El bucle promedia pares de muestras de 8 kHz (ver LOOP_DECIMATION).
+-#define MPU_DLPF_CFG 0x07
+-
+-// Filtro digital interno del acelerómetro (ACCEL_CONFIG2): 1 = 218 Hz.
+-// El acelerómetro se actualiza a 1 kHz como máximo, aunque se lea a 8 kHz.
+-#define MPU_ACCEL_DLPF_CFG 0x01
+-
+-// Divisor de la tasa de salida. NO tiene efecto con MPU_DLPF_CFG 7 (el sensor
+-// entrega 8 kHz fijos); solo actúa con DLPF entre 1 y 6.
+-#define MPU_SMPLRT_DIV 0x00
+-
+-// Sensibilidad del acelerómetro en LSB/g (escala +-2 g del MPU6500).
+-#define ACCEL_SENSITIVITY_LSB_PER_G 16384.0f
+-
+-// Calibración de sesgo: a 500 Hz de muestreo, 1000 muestras son ~2 s.
+-#define GYRO_CALIBRATION_SAMPLES 1000
+-
+-// Intento de calibración dentro del bucle principal: 2 s de datos.
+-#define GYRO_CALIBRATION_LOOP_SAMPLES (LOOP_FREQ_HZ * 2)
+-// Espera tras entrar al bucle (que los motores terminen de pitar y vibrar).
+-#define GYRO_CALIBRATION_SETTLE_US 1500000u
+-// Criterios de rechazo. Son valores de partida: ajustarlos con las cifras que
+-// imprime cada intento por USB.
+-#define GYRO_CALIBRATION_MAX_STD_LSB   60.0f
+-#define GYRO_CALIBRATION_MAX_BIAS_DPS  10.0f  // más que esto es giro, no sesgo
+-#define GYRO_CALIBRATION_MAX_DRIFT_DPS 1.0f   // entre bloques de 0,2 s
+-#define ACCEL_CALIBRATION_MAX_DRIFT_G  0.03f
+-
+-// Offsets del acelerómetro (LSB, ejes del sensor). Se miden UNA vez con el dron
+-// nivelado, usando la línea "[CAL] offsets accel" del arranque. No se recalculan
+-// en cada encendido: sobre un piso inclinado se perdería la referencia.
+-#define ACCEL_OFFSET_X_LSB 0.0f
+-#define ACCEL_OFFSET_Y_LSB 0.0f
+-#define ACCEL_OFFSET_Z_LSB 0.0f
+-
+-// Movimiento máximo tolerado durante la calibración (pico a pico, en LSB).
+-// Con 3600 Hz de banda el ruido pico a pico ronda 100-160 LSB en reposo: si la
+-// calibración se rechaza sin que el dron se mueva, subir este valor a ~400.
+-#define GYRO_CALIBRATION_MAX_SPREAD_LSB 300
+-
+-#endif // CONFIG_GYRO_H
+\ No newline at end of file
+diff --git a/config/loopConfig.h b/config/loopConfig.h
+deleted file mode 100644
+index e3dde91..0000000
+--- a/config/loopConfig.h
++++ /dev/null
+@@ -1,19 +0,0 @@
+-#ifndef LOOPCONFIG_H
+-#define LOOPCONFIG_H
+-
+-#define SYS_CLOCK_KHZ    200000
+-
+-#define MPU_SAMPLE_HZ    8000
+-#define LOOP_FREQ_HZ     2000
+-#define LOOP_DECIMATION  (MPU_SAMPLE_HZ / LOOP_FREQ_HZ)
+-#define TARGET_LOOP_US   (1000000 / LOOP_FREQ_HZ)
+-
+-_Static_assert(MPU_SAMPLE_HZ % LOOP_FREQ_HZ == 0,
+-               "LOOP_FREQ_HZ debe dividir a MPU_SAMPLE_HZ");
+-
+-#define NOMINAL_LOOP_DT_S (1.0f / (float)LOOP_FREQ_HZ)
+-#define HOUSEKEEPING_DIV (LOOP_FREQ_HZ / 1000 > 0 ? LOOP_FREQ_HZ / 1000 : 1)
+-
+-#define LOOP_STATS_ENABLED 1
+-
+-#endif
+diff --git a/config/pidAndFilter.h b/config/pidAndFilter.h
+deleted file mode 100644
+index b536023..0000000
+--- a/config/pidAndFilter.h
++++ /dev/null
+@@ -1,18 +0,0 @@
+-// --- PARÁMETROS DE FILTRADO Y PID ---
+-#define FILTER_CUTOFF_HZ  80.0f
+-#define FILTER_DT        (1.0f / LOOP_FREQ_HZ)
+-#define FILTER_RC        (1.0f / (2.0f * 3.14159f * FILTER_CUTOFF_HZ))
+-#define FILTER_ALPHA     (FILTER_DT / (FILTER_RC + FILTER_DT))
+-#define PID_LIMIT_I      100.0f
+-// Puedes poner aquí tus Kp, Ki, Kd iniciales
+-#define ROLL_KP          0.0f
+-#define ROLL_KI          0.0f
+-#define ROLL_KD          0.0f
+-
+-#define PITCH_KP          0.0f
+-#define PITCH_KI          0.0f
+-#define PITCH_KD          0.0f
+-
+-#define YAW_KP          0.0f
+-#define YAW_KI          0.0f
+-#define YAW_KD          0.0f
+diff --git a/config/pinout.h b/config/pinout.h
+deleted file mode 100644
+index eb157ec..0000000
+--- a/config/pinout.h
++++ /dev/null
+@@ -1,14 +0,0 @@
+-#ifndef CONFIG_H
+-#define CONFIG_H
+-
+-#define PPM_PIN          2
+-#define MPU_SPI_INST     spi1
+-#define PIN_MISO         12
+-#define PIN_CS           13
+-#define PIN_SCK          10
+-#define PIN_MOSI         11
+-
+-/* Motores en GPIO18, GPIO19, GPIO20 y GPIO21. */
+-#define MOTOR_BASE_PIN   18
+-
+-#endif
+diff --git a/config/rcMap.h b/config/rcMap.h
+deleted file mode 100644
+index c80cd56..0000000
+--- a/config/rcMap.h
++++ /dev/null
+@@ -1,24 +0,0 @@
+-#ifndef CONFIG_RCMAP_H
+-#define CONFIG_RCMAP_H
+-
+-// --- MAPEO DE LOS CANALES DEL CONTROL ---
+-#define RC_CHANNEL_ROLL     0
+-#define RC_CHANNEL_PITCH    1
+-#define RC_CHANNEL_THROTTLE 2
+-#define RC_CHANNEL_YAW      3
+-#define RC_CHANNEL_ARM      4
+-
+-// Sentido de cada eje
+-#define RC_SIGN_ROLL  (-1)
+-#define RC_SIGN_PITCH (+1)
+-#define RC_SIGN_YAW   (+1)
+-
+-// --- CONFIGURACIÓN DE RATES ESTILO BETAFLIGHT ---
+-// RC Rate: Multiplicador base (ej. 1.0 = 100%)
+-#define RC_RATE         1.00f
+-// Expo: Sensibilidad cerca del centro (0.0 = lineal, hasta 1.0)
+-#define RC_EXPO         0.20f
+-// Super Rate: Define cuánta agilidad extra tienes en los extremos de las palancas
+-#define RC_SUPER_RATE   0.70f
+-
+-#endif // CONFIG_RCMAP_H
+\ No newline at end of file
+diff --git a/readme.md b/readme.md
+index aaf533b..07ff1ed 100644
+--- a/readme.md
++++ b/readme.md
+@@ -39,7 +39,7 @@ Qué hace:
+ | MPU6500 DRDY | GP14 | Interrupción en flanco de subida: marca "muestra lista" |
+ | Receptor CRSF (UART0) | GP0 TX, GP1 RX | 420 000 baudios, 8N1 |
+ | Motores (DShot) | GP18, GP19, GP20, GP21 | Motor 1 a 4, en ese orden |
+-| Voltaje de batería | GP26 (ADC0) | Divisor resistivo, ver `config/battery.h` |
++| Voltaje de batería | GP26 (ADC0) | Divisor resistivo, ver `config/config.h` |
+ | Sensor de corriente | GP27 (ADC1) | Opcional, desactivado por defecto |
+ | Consola de depuración | USB | Salida de `printf` por USB (UART deshabilitada) |
+ 
+@@ -57,12 +57,12 @@ Qué hace:
+    M3 (atrás-izq)      M1 (atrás-der)
+ ```
+ 
+-M1 y M4 forman una diagonal; M2 y M3, la otra. El sentido de giro de las hélices se define con `MIXER_YAW_CW_DIAGONAL_M1_M4` en `src/control/mixer.h` (1 = la diagonal M1+M4 gira en sentido horario visto desde arriba).
++M1 y M4 forman una diagonal; M2 y M3, la otra. El sentido de giro de las hélices se define con `MIXER_YAW_CW_DIAGONAL_M1_M4` en `config/config.h` (1 = la diagonal M1+M4 gira en sentido horario visto desde arriba).
+ 
+ **Notas de montaje**
+ 
+-- Los pines del MPU están escritos directamente en `main.c` (estructura `mpu_config_t`), y los del UART de CRSF en `src/hal/rx/crossfire.c`. De `config/pinout.h` el firmware usa `MOTOR_BASE_PIN`.
+-- `src/hal/mpu/mpu.c` reordena y cambia el signo de los ejes del IMU (rotación de 90° en yaw) para que coincidan con el marco del dron. Si montás el sensor distinto, es ahí (y en `RC_SIGN_*` de `config/rcMap.h`) donde hay que corregirlo.
++- Todos los pines se definen en `config/config.h`.
++- `src/hal/mpu/mpu.c` reordena y cambia el signo de los ejes del IMU (rotación de 90° en yaw) para que coincidan con el marco del dron. Si montás el sensor distinto, es ahí (y en `RC_SIGN_*` de `config/config.h`) donde hay que corregirlo.
+ - Las salidas DShot son señales de 3,3 V directas del RP2040 hacia los ESC.
+ 
+ ---
+@@ -89,14 +89,14 @@ Canales RC ──► curva de rates ──► velocidad deseada (rad/s) ─┐
+ Giroscopio ──► filtro pasa-bajos (80 Hz) ──► velocidad real ─┘
+ ```
+ 
+-- **Rates estilo Betaflight** (`config/rcMap.h`): `RC_RATE` 1.0, `RC_EXPO` 0.20, `RC_SUPER_RATE` 0.70. Con la tasa base de 200 °/s el máximo alcanzable es ≈ 667 °/s. Hay una verificación en compilación (`_Static_assert`) que impide configurar un rate máximo demasiado cerca del fondo de escala del giroscopio.
++- **Rates estilo Betaflight** (`config/config.h`): `RC_RATE` 1.0, `RC_EXPO` 0.20, `RC_SUPER_RATE` 0.70. Con la tasa base de 200 °/s el máximo alcanzable es ≈ 667 °/s. Hay una verificación en compilación (`_Static_assert`) que impide configurar un rate máximo demasiado cerca del fondo de escala del giroscopio.
+ - **PID por eje** (`src/control/pid.c`), uno para roll, pitch y yaw, con:
+   - **P** sobre el error.
+   - **I** con anti-windup (limita el término integral y recorta el acumulador).
+   - **D sobre la medición**, no sobre el error, para evitar el *derivative kick*.
+   - **Feedforward** (`kff`) sobre la derivada del setpoint, filtrada a 40 Hz y con tope por eje.
+ - **Valores iniciales** (definidos en `attitude_init()`): roll y pitch con Kp 38, Ki 0.11, Kd 0.008; yaw con Kp 38, Ki 0.10, Kd 0; feedforward 0.25 en los tres ejes. Límite de salida de ±500 (±300 en yaw).
+-- **Mapeo de throttle:** el canal CRSF 172–1811 se traduce linealmente a valores DShot desde `DSHOT_MIN_THROTTLE` (60) hasta 2047.
++- **Mapeo de throttle:** el canal CRSF 172–1811 se traduce linealmente a valores DShot desde `DSHOT_MIN_THROTTLE` (158) hasta 2047.
+ 
+ ### Mixer (`src/control/mixer.c`)
+ 
+@@ -120,7 +120,7 @@ Mezcla throttle, roll, pitch y yaw para los 4 motores, con prioridades:
+ - **Failsafe:** si pasan 200 ms sin paquetes válidos, el enlace se declara perdido y los canales se ponen en 0.
+ - La transmisión de telemetría también va por DMA: las funciones `crsf_send_*` solo encolan la trama y no bloquean el ciclo.
+ 
+-**Mapa de canales** (`config/rcMap.h`): CH0 Roll, CH1 Pitch, CH2 Throttle, CH3 Yaw, CH4 Armado.
++**Mapa de canales** (`config/config.h`): CH0 Roll, CH1 Pitch, CH2 Throttle, CH3 Yaw, CH4 Armado.
+ 
+ ### Motores DShot (`src/hal/esc`)
+ 
+@@ -146,7 +146,7 @@ La batería se mide a 50 Hz con un filtro exponencial. El **número de celdas se
+ - **Armar:** requiere enlace CRSF activo, el interruptor de armado (CH4) por encima de 1500 y el **throttle abajo** (CH2 menor a 175).
+ - **Desarmar:** al bajar el interruptor de armado, o **de inmediato si se pierde el enlace** (failsafe de 200 ms). Al desarmar se ponen los motores en 0 y se reinician los PID.
+ - **Con los motores desarmados** la salida a los ESC es siempre throttle 0.
+-- **Armado:** los motores nunca bajan de `DSHOT_MIN_THROTTLE` (60) mientras el dron esté armado.
++- **Armado:** los motores nunca bajan de `DSHOT_MIN_THROTTLE` (158) mientras el dron esté armado.
+ - `dshot_arm()` y `dshot_disarm()` envían ceros durante ~100 ms; es un bloqueo breve y deliberado.
+ - Los **cambios de PID por radio se rechazan con los motores armados**.
+ 
+@@ -154,22 +154,21 @@ La batería se mide a 50 Hz con un filtro exponencial. El **número de celdas se
+ 
+ ## Configuración
+ 
+-Todo lo ajustable está en `config/`:
++Todo lo ajustable está en un único archivo, [`config/config.h`](config/config.h), dividido en secciones:
+ 
+-| Archivo | Qué controla |
++| Sección | Qué controla |
+ |---|---|
+-| `loopConfig.h` | Frecuencia del ciclo (`LOOP_FREQ_HZ`, 1000 por defecto). No conviene pasar de 1 kHz: la salida del sensor también está fijada en 1 kHz. |
+-| `gyro.h` | Fondo de escala y sensibilidad del giroscopio, filtros internos del MPU (DLPF), parámetros de calibración. |
+-| `rcMap.h` | Mapeo de canales, sentido de cada eje y rates (rate, expo, super rate). |
+-| `battery.h` | Pines ADC, divisor de tensión, sensor de corriente y rango de tensión por celda. |
+-| `pinout.h` | Pin base de los motores (`MOTOR_BASE_PIN`). |
+-| `debugConfig.h` | Activa o desactiva el menú de depuración del giroscopio (`GYRO_DEBUG_ENABLED`). |
+-
+-Otros valores que se cambian en el código fuente:
+-
+-- Ganancias iniciales de PID, límites y feedforward → `attitude_init()` y constantes al inicio de `src/core/attitude.c`.
+-- Filtro de velocidades angulares (`ATTITUDE_RATE_FILTER_CUTOFF_HZ`, 80 Hz) → `src/core/attitude.c`.
+-- Sentido de giro de las hélices → `MIXER_YAW_CW_DIAGONAL_M1_M4` en `src/control/mixer.h`.
++| 1. Reloj y bucle | `SYS_CLOCK_KHZ`, `LOOP_FREQ_HZ`, tiempos límite del IMU. |
++| 2. Pines y periféricos | SPI del IMU, UART de CRSF y GPS, pin base de motores. |
++| 3. Motores y DShot | Modo bidireccional, rango de gas, polos del motor. |
++| 4. Radio, armado y rates | Canales, signos, umbrales de armado, rate/expo/super rate. |
++| 5. IMU | Fondo de escala, sensibilidad, DLPF, calibración. |
++| 6. Filtros del giro | PT1, biquad, notch estático y filtro RPM. |
++| 7. PID | Ganancias iniciales, feedforward, límites por eje y por radio. |
++| 8. Mixer | Sentido de giro de las hélices. |
++| 9. Batería | Celdas, divisor, sensor de corriente. |
++| 10. Telemetría y GPS | Periodos de envío. |
++| 11. Depuración | Estadísticas, menú del giroscopio, diagnósticos. |
+ 
+ **Importante:** `GYRO_SENSITIVITY_LSB_PER_DPS` debe corresponder al `GYRO_FULL_SCALE_DPS` elegido; si no, se ignora y se usa el valor nominal. Cada sensor se desvía unos puntos porcentuales del nominal (ver [depuración](#depuración-y-calibración-del-giroscopio)).
+ 
+@@ -229,9 +228,9 @@ Los PID se pueden cambiar sin recompilar, **solo con los motores desarmados**.
+ | 2 | Rechazado: valor fuera de rango |
+ | 3 | Rechazado: eje inválido |
+ 
+-**Rangos aceptados:** `kp` 0–50, `ki` 0–5, `kd` 0–5, `kff` 0–5 (no se aceptan valores negativos ni no finitos). Al aplicar un cambio se reinicia el integrador de ese eje.
++**Rangos aceptados:** `kp` 0–250, `ki` 0–150, `kd` 0–90, `kff` 0–5 (no se aceptan valores negativos ni no finitos). Al aplicar un cambio se reinicia el integrador de ese eje.
+ 
+-Los cambios **no se guardan en memoria**: al reiniciar la placa vuelven los valores de `attitude_init()`.
++Los cambios **no se guardan en memoria**: al reiniciar la placa vuelven los valores de `config/config.h`.
+ 
+ ---
+ 
+@@ -264,7 +263,7 @@ El emisor reintenta el envío de PID hasta 10 veces, cada 100 ms, hasta recibir
+ 
+ ## Depuración y calibración del giroscopio
+ 
+-El menú de giroscopio está **desactivado por defecto** porque consume cerca del 16 % del tiempo del ciclo y sus impresiones pueden bloquear el USB. Para activarlo, definí `GYRO_DEBUG_ENABLED` en 1 (en `config/debugConfig.h` o con `-DGYRO_DEBUG_ENABLED=1` al compilar) y abrí la consola USB.
++El menú de giroscopio está **desactivado por defecto** porque consume cerca del 16 % del tiempo del ciclo y sus impresiones pueden bloquear el USB. Para activarlo, definí `GYRO_DEBUG_ENABLED` en 1 (en `config/config.h` o con `-DGYRO_DEBUG_ENABLED=1` al compilar) y abrí la consola USB.
+ 
+ | Tecla | Acción |
+ |---|---|
+@@ -284,7 +283,7 @@ El menú de giroscopio está **desactivado por defecto** porque consume cerca de
+ 2. Elegí el ángulo de referencia con `1`, `2` o `3`.
+ 3. Pulsá `r`, girá el dron ese ángulo exacto sobre **un solo eje** y volvé a pulsar `r`.
+ 4. El menú imprime el ángulo integrado y la sensibilidad sugerida. Con `a` la aplicás en caliente y con `z` recalibrás para probarla.
+-5. Copiá el valor final en `GYRO_SENSITIVITY_LSB_PER_DPS` (`config/gyro.h`).
++5. Copiá el valor final en `GYRO_SENSITIVITY_LSB_PER_DPS` (`config/config.h`).
+ 
+ ---
+ 
+@@ -294,7 +293,7 @@ El menú de giroscopio está **desactivado por defecto** porque consume cerca de
+ .
+ ├── CMakeLists.txt            Proyecto CMake (Pico SDK 2.2.0)
+ ├── pico_sdk_import.cmake     Importador del SDK
+-├── config/                   Parámetros ajustables (ver "Configuración")
++├── config/                   config.h: todos los parámetros ajustables
+ ├── src/
+ │   ├── main.c                Ciclo principal y lógica de armado
+ │   ├── core/                 Rates, filtro de velocidades y ejecución del PID por eje
+diff --git a/src/control/mixer.c b/src/control/mixer.c
+index ae4e29c..cbcb786 100644
+--- a/src/control/mixer.c
++++ b/src/control/mixer.c
+@@ -21,7 +21,7 @@ void mixer_mix(const attitude_cmd_t *attitude, mixer_output_t *output) {
+     }
+ 
+     const int32_t min_thr = (int32_t)DSHOT_MIN_THROTTLE;
+-    const int32_t max_thr = 2047;
++    const int32_t max_thr = (int32_t)DSHOT_MAX_THROTTLE;
+     const int32_t avail   = max_thr - min_thr;
+ 
+     int32_t throttle = attitude->throttle;
+diff --git a/src/control/mixer.h b/src/control/mixer.h
+index 3bcd3e5..e78a197 100644
+--- a/src/control/mixer.h
++++ b/src/control/mixer.h
+@@ -3,11 +3,7 @@
+ 
+ #include <stdint.h>
+ #include "core/attitude.h"
+-
+-// Sentido de giro de las hélices: 1 si la diagonal M1 (atrás-derecha) + M4
+-// (adelante-izquierda) gira en horario vista desde arriba, 0 si la horaria es
+-// la diagonal M2 + M3. Define el signo del yaw en el mixer.
+-#define MIXER_YAW_CW_DIAGONAL_M1_M4 1
++#include "config/config.h"
+ 
+ typedef struct {
+     int32_t motor[4];
+diff --git a/src/control/motor_check.h b/src/control/motor_check.h
+index d6a5128..970f139 100644
+--- a/src/control/motor_check.h
++++ b/src/control/motor_check.h
+@@ -9,11 +9,7 @@
+ 
+ #include <stdbool.h>
+ #include <stdint.h>
+-
+-#define MOTOR_CHECK_ALIVE_US     100000u   // sin respuesta en este tiempo = ESC caído
+-#define MOTOR_CHECK_SPIN_US      300000u   // girando sin cortes para dar por bueno
+-#define MOTOR_CHECK_TIMEOUT_US  1500000u
+-#define MOTOR_CHECK_MIN_RPM         600u
++#include "config/config.h"
+ 
+ typedef struct {
+     uint32_t last_reply_us[4];
+diff --git a/src/control/pid.c b/src/control/pid.c
+index 8249927..1ef2e52 100644
+--- a/src/control/pid.c
++++ b/src/control/pid.c
+@@ -1,14 +1,8 @@
+ #include "pid.h"
+ #include <stddef.h>
+ #include <math.h>
+-#include "config/loopConfig.h"
+-
+-// Corte del filtro sobre la derivada del setpoint. Los paquetes CRSF llegan
+-// a otra cadencia que el bucle, así que la derivada sale "escalonada" y hay
+-// que suavizarla.
+-#define PID_FF_FILTER_CUTOFF_HZ 40.0f
+-// Filtro del término D: dos PT1 en cascada (PT2).
+-#define PID_D_FILTER_CUTOFF_HZ  100.0f
++#include "config/config.h"
++
+ // Corrección para que el corte del conjunto quede en el valor pedido:
+ // 1 / sqrt(sqrt(2) - 1)
+ #define PID_PT2_CORRECTION      1.553774f
+diff --git a/src/control/rpm_filter.h b/src/control/rpm_filter.h
+index 19cb26e..0d5599e 100644
+--- a/src/control/rpm_filter.h
++++ b/src/control/rpm_filter.h
+@@ -19,20 +19,10 @@
+ #include <stdint.h>
+ #include <math.h>
+ #include "control/gyro_filter.h"
++#include "config/config.h"
+ 
+ #define RPM_FILTER_MOTORS     4
+-#define RPM_FILTER_HARMONICS  3
+ #define RPM_FILTER_AXES       3
+-#define RPM_FILTER_MAX_FRAC   0.45f   // fraccion de fs: por encima el notch se desactiva
+-#define RPM_FILTER_HYST_HZ    2.0f    // no se recalcula si la frecuencia se movio menos (sin/cos en float por software son caros)
+-
+-// Notches recalculados por llamada. Con 12 notches y 1 por ciclo, cada notch se
+-// actualiza cada 12 ciclos (6 ms a 2 kHz): en un golpe de gas el motor se mueve
+-// mas rapido que eso y el notch queda desfasado del pico. Con 2 la latencia
+-// baja a 3 ms. La histeresis evita que esto cueste algo en crucero.
+-#ifndef RPM_FILTER_UPDATES_PER_CALL
+-#define RPM_FILTER_UPDATES_PER_CALL 2
+-#endif
+ 
+ // Notch con b2 = b0 y a1 = b1: solo 3 coeficientes distintos.
+ typedef struct {
+diff --git a/src/core/attitude.c b/src/core/attitude.c
+index 7b88781..1f51844 100644
+--- a/src/core/attitude.c
++++ b/src/core/attitude.c
+@@ -5,9 +5,7 @@
+ #include "control/mixer.h"
+ #include "control/gyro_filter.h"
+ #include "hal/esc/dshot.h"
+-#include "config/rcMap.h"
+-#include "config/gyro.h"
+-#include "config/loopConfig.h"
++#include "config/config.h"
+ 
+ // El filtro RPM necesita la telemetría eRPM: solo existe con DShot bidireccional.
+ #if DSHOT_BIDIRECTIONAL
+@@ -33,14 +31,10 @@ static float motor_hz_last[RPM_FILTER_MOTORS];
+ static uint16_t motor_hz_age[RPM_FILTER_MOTORS];
+ #endif
+ 
+-#define ATT_FF_ROLL   0.25f
+-#define ATT_FF_PITCH  0.25f
+-#define ATT_FF_YAW    0.25f
+-
+ static pid_t * const axis_pid[3] = { &roll_pid, &pitch_pid, &yaw_pid };
+ static float ff_gain[3] = { ATT_FF_ROLL, ATT_FF_PITCH, ATT_FF_YAW };
+-// Tope de la contribución FF (~40 % del max_output de cada eje)
+-static const float ff_max[3]  = { 200.0f, 200.0f, 120.0f };
++// Tope de la contribución FF de cada eje
++static const float ff_max[3]  = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
+ 
+ // Ángulos estimados en radianes (referencia para la telemetría)
+ static float angle_roll = 0.0f;
+@@ -48,58 +42,8 @@ static float angle_pitch = 0.0f;
+ static float angle_yaw = 0.0f;
+ 
+ 
+-#define PID_KP_MAX 250.0f
+-#define PID_KI_MAX 150.0f
+-#define PID_KD_MAX 90.0f
+-#define PID_KFF_MAX 5.0f
+-
+-
+-// Constante de tiempo del filtro complementario. Equivale al alpha 0.98 que se
+-// usaba con el periodo fijo de 5 ms: tau = dt * alpha / (1 - alpha).
+-#define ATTITUDE_COMPLEMENTARY_TAU_S 0.245f
+ #define PI_F 3.14159265359f
+ 
+-// Valor CRSF de throttle bajo el cual no se acumula el término I
+-#define THROTTLE_I_RESET 250u
+-
+-// ---------------------------------------------------------------------------
+-// Cadena de filtros del giro según el modo de DShot (se puede sobrescribir
+-// cualquiera de estos valores con -D al compilar).
+-//
+-// Con DShot bidireccional el filtro RPM elimina el ruido de los motores y los
+-// pasa-bajos pueden ir altos (poco retardo). Sin telemetría no hay filtro RPM:
+-// todo el ruido de los motores llega al D, así que los cortes bajan y se
+-// ofrece un notch estático opcional. Son valores de partida para probar.
+-// ---------------------------------------------------------------------------
+-#if DSHOT_BIDIRECTIONAL
+-    #ifndef GYRO_PT1_CUTOFF_HZ
+-    #define GYRO_PT1_CUTOFF_HZ 100.0f      // antes 120
+-    #endif
+-    #ifndef GYRO_LPF2_CUTOFF_HZ
+-    #define GYRO_LPF2_CUTOFF_HZ 220.0f     // antes 250
+-    #endif
+-    #define RPM_FILTER_Q 4.0f
+-    #define RPM_FILTER_MIN_HZ 80.0f        // antes 100 (ralentí ~50-100 Hz)
+-    #define RPM_HOLD_SAMPLES (LOOP_FREQ_HZ / 200)   // 5 ms; antes 10 ms
+-#else
+-    #ifndef GYRO_PT1_CUTOFF_HZ
+-    #define GYRO_PT1_CUTOFF_HZ 90.0f
+-    #endif
+-    #ifndef GYRO_LPF2_CUTOFF_HZ
+-    #define GYRO_LPF2_CUTOFF_HZ 180.0f
+-    #endif
+-#endif
+-
+-// Notch estático opcional (en Hz enteros; 0 = desactivado). Útil sin telemetría
+-// para atacar un pico fijo (resonancia del frame, frecuencia de hélice a un
+-// régimen típico). Se mide con el debug del giroscopio.
+-#ifndef GYRO_STATIC_NOTCH_HZ
+-#define GYRO_STATIC_NOTCH_HZ 0
+-#endif
+-#ifndef GYRO_STATIC_NOTCH_Q
+-#define GYRO_STATIC_NOTCH_Q 4.0f
+-#endif
+-
+ #if GYRO_STATIC_NOTCH_HZ > 0
+ static biquad_t gyro_notch[3];
+ #endif
+@@ -126,9 +70,9 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff)
+     ff_gain[axis] = kff;
+     // Mismos límites que en attitude_init(); pid_init además resetea el integrador
+     switch (axis) {
+-        case 0: pid_init(&roll_pid,  kp, ki, kd, 500.0f, 200.0f); break;
+-        case 1: pid_init(&pitch_pid, kp, ki, kd, 500.0f, 200.0f); break;
+-        case 2: pid_init(&yaw_pid,   kp, ki, kd, 300.0f, 100.0f); break;
++        case 0: pid_init(&roll_pid,  kp, ki, kd, ROLL_MAX_OUTPUT, ROLL_MAX_I); break;
++        case 1: pid_init(&pitch_pid, kp, ki, kd, PITCH_MAX_OUTPUT, PITCH_MAX_I); break;
++        case 2: pid_init(&yaw_pid,   kp, ki, kd, YAW_MAX_OUTPUT, YAW_MAX_I); break;
+     }
+         // pid_init puso kff en 0: se vuelve a aplicar el feedforward de ese eje
+     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
+@@ -229,9 +173,9 @@ static float rc_rate_cached(uint8_t i, uint16_t channel) {
+ }
+ 
+ void attitude_init(void) {
+-    pid_init(&roll_pid, 145.0f, 100.0f, 0.08f, 500.0f, 200.0f);
+-    pid_init(&pitch_pid, 145.0f, 100.0f, 0.08f, 500.0f, 200.0f);
+-    pid_init(&yaw_pid, 180.0f, 80.0f, 0.0f, 300.0f, 100.0f);
++    pid_init(&roll_pid, ROLL_KP, ROLL_KI, ROLL_KD, ROLL_MAX_OUTPUT, ROLL_MAX_I);
++    pid_init(&pitch_pid, PITCH_KP, PITCH_KI, PITCH_KD, PITCH_MAX_OUTPUT, PITCH_MAX_I);
++    pid_init(&yaw_pid, YAW_KP, YAW_KI, YAW_KD, YAW_MAX_OUTPUT, YAW_MAX_I);
+     for (int i = 0; i < 3; ++i) {
+         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
+     }
+@@ -247,9 +191,9 @@ void attitude_init(void) {
+     }
+ #if DSHOT_BIDIRECTIONAL
+     rpm_filter_init(&rpm_filter, (float)LOOP_FREQ_HZ, RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
+-    rpm_filter_set_harmonic_q(&rpm_filter, 0, 3.0f);  // rotación / desbalance
+-    rpm_filter_set_harmonic_q(&rpm_filter, 1, 4.0f);  // paso de pala
+-    rpm_filter_set_harmonic_q(&rpm_filter, 2, 5.0f);
++    rpm_filter_set_harmonic_q(&rpm_filter, 0, RPM_FILTER_Q_H1);  // rotación / desbalance
++    rpm_filter_set_harmonic_q(&rpm_filter, 1, RPM_FILTER_Q_H2);  // paso de pala
++    rpm_filter_set_harmonic_q(&rpm_filter, 2, RPM_FILTER_Q_H3);
+     for (int m = 0; m < RPM_FILTER_MOTORS; ++m) {
+         motor_hz_last[m] = 0.0f;
+         motor_hz_age[m] = RPM_HOLD_SAMPLES;
+@@ -354,14 +298,14 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
+     output->pitch_output = (int32_t)pid_update_fixed(&pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s);
+     output->yaw_output = (int32_t)pid_update_fixed(&yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s);
+ 
+-    const uint16_t throttle_min = 172u;
+-    const uint16_t throttle_max = 1811u;
++    const uint16_t throttle_min = CRSF_CHANNEL_MIN;
++    const uint16_t throttle_max = CRSF_CHANNEL_MAX;
+     if (rc_throttle <= throttle_min) {
+     output->throttle = (int32_t)DSHOT_MIN_THROTTLE;
+ } else {
+-    // Mapeo directo al rango DShot (DSHOT_MIN_THROTTLE a 2047)
++    // Mapeo directo al rango DShot (DSHOT_MIN_THROTTLE a DSHOT_MAX_THROTTLE)
+     output->throttle = (int32_t)(DSHOT_MIN_THROTTLE + 
+-        ((uint32_t)(rc_throttle - throttle_min) * (2047u - DSHOT_MIN_THROTTLE)) / 
++        ((uint32_t)(rc_throttle - throttle_min) * (DSHOT_MAX_THROTTLE - DSHOT_MIN_THROTTLE)) / 
+         (throttle_max - throttle_min));
+ }
+     output->enabled = rc_data->is_connected;
+diff --git a/src/core/attitude.h b/src/core/attitude.h
+index 0b81b77..2e59b7c 100644
+--- a/src/core/attitude.h
++++ b/src/core/attitude.h
+@@ -6,15 +6,9 @@
+ #include "math/fixed_point.h"
+ #include "hal/rx/crossfire.h"
+ #include "core/flighMode.h"
++#include "config/config.h"
+ 
+ 
+-#define CRSF_CHANNEL_MIN 172
+-#define CRSF_CHANNEL_MID 992
+-#define CRSF_CHANNEL_MAX 1811
+-
+-/// Tasa base (RC_RATE = 1.0). El máximo real es BASE / (1 - RC_SUPER_RATE).
+-// Con RC_SUPER_RATE 0.70 -> 200 / 0.3 ≈ 667 °/s.
+-#define RC_BASE_RATE_DPS    200.0f
+ #define DEG_TO_RAD_F        0.01745329252f
+ #define RC_BASE_RATE_RAD_S  (RC_BASE_RATE_DPS * DEG_TO_RAD_F)   // ~3.49 rad/s
+ 
+diff --git a/src/debug/gyro_debug.c b/src/debug/gyro_debug.c
+index b45f9cc..b0d33cd 100644
+--- a/src/debug/gyro_debug.c
++++ b/src/debug/gyro_debug.c
+@@ -4,20 +4,10 @@
+ 
+ #include "pico/stdlib.h"
+ 
+-#include "config/gyro.h"
++#include "config/config.h"
+ #include "hal/mpu/mpu.h"
+ 
+ #define RAD_TO_DEG_F 57.2957795f
+-#define GYRO_DEBUG_PRINT_PERIOD_US 250000u
+-#define GYRO_DEBUG_SATURATION_LSB 32000
+-#define GYRO_DEBUG_SENSITIVITY_STEP 0.1f
+-// Por encima de este giro se considera que el dron se movio y la medicion de
+-// deriva vuelve a empezar, para que siempre sea la deriva del ultimo reposo.
+-#define GYRO_DEBUG_MOVEMENT_DPS 3.0f
+-// Un eje secundario mayor a esta fraccion del eje dominante significa que el
+-// giro no fue sobre un solo eje y la medicion no sirve para ajustar la escala.
+-#define GYRO_DEBUG_MAX_CROSS_AXIS 0.10f
+-
+ static const char *axis_name[3] = {"X (roll)", "Y (pitch)", "Z (yaw)"};
+ 
+ static bool measuring;
+@@ -58,7 +48,7 @@ static void print_help(void) {
+     printf("\n[GIRO] --- Ajuste de gyro_sensitivity_lsb_per_dps ---\n");
+     printf("[GIRO]  h : esta ayuda\n");
+     printf("[GIRO]  z : calibrar sesgo con el dron quieto y desarmado (~%d ms)\n",
+-           (int)(GYRO_CALIBRATION_SAMPLES * 2));
++           (int)(GYRO_CALIBRATION_SAMPLES * GYRO_CALIBRATION_SAMPLE_MS));
+     printf("[GIRO]  1/2/3 : referencia de giro 90 / 180 / 360 grados\n");
+     printf("[GIRO]  r : iniciar o detener la medicion de un giro de referencia\n");
+     printf("[GIRO]  a : aplicar la sensibilidad sugerida por la ultima medicion\n");
+@@ -196,7 +186,7 @@ static void apply_suggestion(void) {
+     }
+     printf("[GIRO] Sensibilidad aplicada: %.2f LSB/(deg/s) (+-%u dps)\n",
+            (double)mpu_get_gyro_sensitivity(), (unsigned)mpu_get_gyro_full_scale());
+-    printf("[GIRO] Copiar este valor en GYRO_SENSITIVITY_LSB_PER_DPS (config/gyro.h)\n");
++    printf("[GIRO] Copiar este valor en GYRO_SENSITIVITY_LSB_PER_DPS (config/config.h)\n");
+     reset_drift();
+ }
+ 
+diff --git a/src/debug/gyro_debug.h b/src/debug/gyro_debug.h
+index 04c8938..14be564 100644
+--- a/src/debug/gyro_debug.h
++++ b/src/debug/gyro_debug.h
+@@ -17,7 +17,7 @@
+ //      a pulsar 'r'.
+ //   4. El debug imprime el ángulo integrado y la sensibilidad sugerida; con 'a'
+ //      se aplica en caliente y con 'z' se recalibra para probarla.
+-//   5. Copiar el valor final en GYRO_SENSITIVITY_LSB_PER_DPS (config/gyro.h).
++//   5. Copiar el valor final en GYRO_SENSITIVITY_LSB_PER_DPS (config/config.h).
+ 
+ void gyro_debug_init(void);
+ 
+diff --git a/src/diag/diag_common.h b/src/diag/diag_common.h
+index 42b2359..2009389 100644
+--- a/src/diag/diag_common.h
++++ b/src/diag/diag_common.h
+@@ -12,7 +12,7 @@
+ #include "hardware/clocks.h"
+ #include "hardware/vreg.h"
+ #include "hal/rx/crossfire.h"
+-#include "config/loopConfig.h"
++#include "config/config.h"
+ 
+ // Que stdio quedo enlazado en ESTE ejecutable (lo decide el CMake de cada target).
+ #if LIB_PICO_STDIO_USB
+@@ -73,7 +73,7 @@ static inline void diag_service(diag_pages_t *d) {
+ // Mismo arranque de reloj que main.c: SPI, UART y PIO dependen de el.
+ static inline void diag_clock_setup(void) {
+ #if SYS_CLOCK_KHZ != 125000
+-    vreg_set_voltage(VREG_VOLTAGE_1_15);
++    vreg_set_voltage(SYS_VREG_VOLTAGE);
+     sleep_ms(2);
+     set_sys_clock_khz(SYS_CLOCK_KHZ, true);
+ #endif
+diff --git a/src/diag/main_diag1_rc.c b/src/diag/main_diag1_rc.c
+index 704cc3a..e7951e1 100644
+--- a/src/diag/main_diag1_rc.c
++++ b/src/diag/main_diag1_rc.c
+@@ -13,7 +13,7 @@
+ #include <stdio.h>
+ #include "pico/stdlib.h"
+ #include "hal/rx/crossfire.h"
+-#include "config/rcMap.h"
++#include "config/config.h"
+ #include "prearm.h"
+ #include "diag_common.h"
+ 
+diff --git a/src/diag/main_diag2_imu.c b/src/diag/main_diag2_imu.c
+index ec422e1..1dfce03 100644
+--- a/src/diag/main_diag2_imu.c
++++ b/src/diag/main_diag2_imu.c
+@@ -20,16 +20,13 @@
+ #include "hal/mpu/mpu.h"
+ #include "hal/rx/crossfire.h"
+ #include "math/fixed_point.h"
+-#include "config/gyro.h"
+-#include "config/loopConfig.h"
++#include "config/config.h"
+ #include "diag_common.h"
+ 
+-#define IMU_TIMEOUT_US 10000u
+-
+ volatile uint32_t drdy_count = 0;
+ 
+ void gpio_callback(uint gpio, uint32_t events) {
+-    if (gpio == 14) {
++    if (gpio == MPU_PIN_DRDY) {
+         drdy_count++;
+     }
+ }
+@@ -50,12 +47,12 @@ int main() {
+     crsf_init();
+ 
+     mpu_config_t cfg = {
+-        .spi = spi1,
+-        .pin_cs = 13,
+-        .pin_sck = 10,
+-        .pin_mosi = 11,
+-        .pin_miso = 12,
+-        .pin_drdy = 14,
++        .spi = MPU_SPI_INST,
++        .pin_cs = MPU_PIN_CS,
++        .pin_sck = MPU_PIN_SCK,
++        .pin_mosi = MPU_PIN_MOSI,
++        .pin_miso = MPU_PIN_MISO,
++        .pin_drdy = MPU_PIN_DRDY,
+         .gyro_full_scale_dps = GYRO_FULL_SCALE_DPS,
+         .gyro_sensitivity_lsb_per_dps = GYRO_SENSITIVITY_LSB_PER_DPS
+     };
+@@ -66,7 +63,7 @@ int main() {
+     const bool cal_ok = mpu_calibrate(GYRO_CALIBRATION_SAMPLES, GYRO_CALIBRATION_MAX_SPREAD_LSB);
+     printf("[DIAG2] Calibracion: %s\n", cal_ok ? "OK" : "RECHAZADA");
+ 
+-    gpio_set_irq_enabled_with_callback(14, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
++    gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
+ 
+     diag_pages_t d = {0};
+     DIAG_SET(&d, 0, "CAL %s", cal_ok ? "OK" : "FAIL");
+diff --git a/src/diag/main_diag3_dshot.c b/src/diag/main_diag3_dshot.c
+index 4133bdc..3344da8 100644
+--- a/src/diag/main_diag3_dshot.c
++++ b/src/diag/main_diag3_dshot.c
+@@ -27,16 +27,9 @@
+ #include "pico/stdlib.h"
+ #include "hal/esc/dshot.h"
+ #include "hal/rx/crossfire.h"
+-#include "config/pinout.h"
++#include "config/config.h"
+ #include "diag_common.h"
+ 
+-#ifndef DIAG_DSHOT_SPIN_TEST
+-#define DIAG_DSHOT_SPIN_TEST 0
+-#endif
+-#ifndef DIAG_DSHOT_SPIN_THROTTLE
+-#define DIAG_DSHOT_SPIN_THROTTLE 150u
+-#endif
+-
+ #define SPIN_LEAD_MS   10000u   // espera antes de la prueba
+ #define SPIN_ON_MS     2000u    // cuanto gira cada motor
+ #define SPIN_PERIOD_MS 3500u    // inicio de un motor al siguiente
+diff --git a/src/diag/main_diag4_arming_dryrun.c b/src/diag/main_diag4_arming_dryrun.c
+index 6677963..db9350a 100644
+--- a/src/diag/main_diag4_arming_dryrun.c
++++ b/src/diag/main_diag4_arming_dryrun.c
+@@ -21,22 +21,14 @@
+ #include "hal/mpu/mpu.h"
+ #include "hal/rx/crossfire.h"
+ #include "math/fixed_point.h"
+-#include "config/gyro.h"
+-#include "config/rcMap.h"
+-#include "config/loopConfig.h"
++#include "config/config.h"
+ #include "prearm.h"
+ #include "diag_common.h"
+ 
+-#ifndef DIAG_SIMULATE_BLOCKING
+-#define DIAG_SIMULATE_BLOCKING 1
+-#endif
+-
+-#define IMU_TIMEOUT_US 10000u
+-
+ volatile uint32_t drdy_count = 0;
+ 
+ void gpio_callback(uint gpio, uint32_t events) {
+-    if (gpio == 14) {
++    if (gpio == MPU_PIN_DRDY) {
+         drdy_count++;
+     }
+ }
+@@ -56,12 +48,12 @@ int main() {
+     crsf_init();
+ 
+     mpu_config_t cfg = {
+-        .spi = spi1,
+-        .pin_cs = 13,
+-        .pin_sck = 10,
+-        .pin_mosi = 11,
+-        .pin_miso = 12,
+-        .pin_drdy = 14,
++        .spi = MPU_SPI_INST,
++        .pin_cs = MPU_PIN_CS,
++        .pin_sck = MPU_PIN_SCK,
++        .pin_mosi = MPU_PIN_MOSI,
++        .pin_miso = MPU_PIN_MISO,
++        .pin_drdy = MPU_PIN_DRDY,
+         .gyro_full_scale_dps = GYRO_FULL_SCALE_DPS,
+         .gyro_sensitivity_lsb_per_dps = GYRO_SENSITIVITY_LSB_PER_DPS
+     };
+@@ -73,7 +65,7 @@ int main() {
+     const bool cal_ok = calibrated || !PREARM_REQUIRE_CAL;
+     printf("[DIAG4] Calibracion: %s\n", calibrated ? "OK" : "RECHAZADA");
+ 
+-    gpio_set_irq_enabled_with_callback(14, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
++    gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
+ 
+     diag_pages_t d = {0};
+ 
+diff --git a/src/diag/prearm.h b/src/diag/prearm.h
+index 257164e..e722c79 100644
+--- a/src/diag/prearm.h
++++ b/src/diag/prearm.h
+@@ -7,23 +7,7 @@
+ 
+ #include <stdbool.h>
+ #include <stdint.h>
+-
+-// El switch de armado cuenta como "activado" por encima de este valor CRSF.
+-#ifndef PREARM_ARM_SWITCH_MIN
+-#define PREARM_ARM_SWITCH_MIN 1500
+-#endif
+-
+-// Throttle "bajo": valor CRSF por debajo de este umbral. OJO: CRSF mapea
+-// 988 us -> 172 pero 1000 us -> ~191. Si tu radio entrega 1000 us con el stick
+-// abajo, el valor es ~191 y con 175 NUNCA arma. El diag 1 muestra el valor real.
+-#ifndef PREARM_THROTTLE_MAX
+-#define PREARM_THROTTLE_MAX 175
+-#endif
+-
+-// 1 = no arma si la calibracion del giro del arranque fue rechazada.
+-#ifndef PREARM_REQUIRE_CAL
+-#define PREARM_REQUIRE_CAL 1
+-#endif
++#include "config/config.h"
+ 
+ typedef enum {
+     PREARM_NONE = 0,      // nada bloquea el armado
+diff --git a/src/hal/battery/battery.c b/src/hal/battery/battery.c
+index 502c350..b67461e 100644
+--- a/src/hal/battery/battery.c
++++ b/src/hal/battery/battery.c
+@@ -1,11 +1,8 @@
+ #include "hal/battery/battery.h"
+-#include "config/battery.h"
++#include "config/config.h"
+ #include "pico/stdlib.h"
+ #include "hardware/adc.h"
+ 
+-#define BATTERY_SAMPLE_PERIOD_US 20000u // 50 Hz
+-#define BATTERY_FILTER_ALPHA 0.1f
+-
+ static battery_data_t battery_state = {0};
+ static float voltage_filtered_v = 0.0f;
+ static float current_filtered_a = 0.0f;
+diff --git a/src/hal/esc/dshot.h b/src/hal/esc/dshot.h
+index b0c0821..33c3f6a 100644
+--- a/src/hal/esc/dshot.h
++++ b/src/hal/esc/dshot.h
+@@ -4,9 +4,7 @@
+ #include <stdbool.h>
+ #include <stdint.h>
+ 
+-/* Aqui vive el define DSHOT_DEBUG (descomentarlo en debugConfig.h), o bien
+- * -DDSHOT_DEBUG desde CMake. */
+-#include "config/debugConfig.h"
++#include "config/config.h"
+ 
+ /*
+  * RP2040 + cuatro ESC en GPIO consecutivos.
+@@ -19,19 +17,6 @@
+  *   Compila los contadores, capturas crudas y getters de diagnostico de la
+  *   telemetria. Sin el, el camino de vuelo no copia ni guarda nada extra.
+  */
+-#ifndef DSHOT_BIDIRECTIONAL
+-#define DSHOT_BIDIRECTIONAL 1
+-#endif
+-
+-#if (DSHOT_BIDIRECTIONAL != 0) && (DSHOT_BIDIRECTIONAL != 1)
+-#error "DSHOT_BIDIRECTIONAL debe ser 0 o 1"
+-#endif
+-
+-/* Ralentí armado y mínimo del mixer. 48 es throttle cero: 158 es ~5,5 %.
+- * Con menos, un motor puede no arrancar o frenarse en vuelo. */
+-#define DSHOT_MIN_THROTTLE       158u
+-#define DSHOT_MAX_THROTTLE       2047u
+-
+ #define DSHOT_CMD_MOTOR_STOP     0u
+ #define DSHOT_CMD_BEEP1          1u
+ #define DSHOT_CMD_BEEP2          2u
+@@ -42,15 +27,6 @@
+ #define DSHOT_CMD_SAVE_SETTINGS  12u
+ #define DSHOT_CMD_RESET          13u
+ 
+-/* MT2204 = 12N14P -> 14 polos. Si este valor esta mal, el filtro RPM cae en la
+- * frecuencia equivocada (por ejemplo al doble o a la mitad del pico real). */
+-#ifndef DSHOT_MOTOR_POLE_COUNT
+-#define DSHOT_MOTOR_POLE_COUNT 14u
+-#endif
+-
+-/* Reloj del PIO en bidireccional. Los ciclos por bit estan en dshot.pio. */
+-#define DSHOT_BIDIR_PIO_CLOCK_HZ 12000000u
+-
+ bool dshot_init(uint32_t base_pin);
+ void dshot_deinit(void);
+ 
+diff --git a/src/hal/gps/gps.c b/src/hal/gps/gps.c
+index 3b77764..8551a57 100644
+--- a/src/hal/gps/gps.c
++++ b/src/hal/gps/gps.c
+@@ -3,13 +3,8 @@
+ #include "hardware/uart.h"
+ #include "hardware/dma.h"
+ #include <string.h>
++#include "config/config.h"
+ 
+-#define GPS_UART uart1
+-#define GPS_BAUD 9600 // O 38400 / 115200 dependiendo de tu módulo (ej. M8N suele ir a 9600 o 115200)
+-#define GPS_TX_PIN 4
+-#define GPS_RX_PIN 5
+-
+-#define GPS_FIX_TIMEOUT_US 3000000u
+ #define NMEA_MAX_LEN 100
+ #define NMEA_MAX_FIELDS 20
+ 
+@@ -24,8 +19,8 @@ static bool nmea_overflow = false;
+ 
+ void gps_init(void) {
+     uart_init(GPS_UART, GPS_BAUD);
+-    gpio_set_function(GPS_TX_PIN, GPIO_FUNC_UART);
+-    gpio_set_function(GPS_RX_PIN, GPIO_FUNC_UART);
++    gpio_set_function(GPS_PIN_TX, GPIO_FUNC_UART);
++    gpio_set_function(GPS_PIN_RX, GPIO_FUNC_UART);
+     uart_set_format(GPS_UART, 8, 1, UART_PARITY_NONE);
+     uart_set_hw_flow(GPS_UART, false, false);
+     uart_set_fifo_enabled(GPS_UART, true);
+@@ -37,7 +32,7 @@ void gps_init(void) {
+     channel_config_set_read_increment(&c, false);
+     channel_config_set_write_increment(&c, true);
+     channel_config_set_ring(&c, true, 8); // Buffer circular de 256 bytes
+-    channel_config_set_dreq(&c, DREQ_UART1_RX);
++    channel_config_set_dreq(&c, uart_get_dreq(GPS_UART, false));
+ 
+     dma_channel_configure(
+         gps_dma_chan,
+diff --git a/src/hal/mpu/mpu.c b/src/hal/mpu/mpu.c
+index 5185e7d..ddda040 100644
+--- a/src/hal/mpu/mpu.c
++++ b/src/hal/mpu/mpu.c
+@@ -2,7 +2,7 @@
+ #include "hardware/gpio.h"
+ #include "hardware/dma.h"
+ #include "math/fixed_point.h"
+-#include "config/gyro.h"
++#include "config/config.h"
+ #include <math.h>
+ #include <stdio.h>
+ 
+@@ -13,11 +13,6 @@ static int dma_tx_chan = -1;
+ static int dma_rx_chan = -1;
+ static uint8_t dma_dummy_byte = 0x00;
+ 
+-// El MPU6500 solo garantiza 1 MHz para escribir registros, pero admite hasta
+-// 20 MHz para leer los de datos: con la lectura a 1 MHz cada muestra costaba
+-// ~112 us de espera, mas que todo el calculo del bucle junto.
+-#define MPU_SPI_WRITE_HZ 1000000u
+-#define MPU_SPI_READ_HZ  8000000u
+ #define DEG_TO_RAD_F 0.01745329252f
+ 
+ static float g_gyro_sensitivity = GYRO_SENSITIVITY_LSB_PER_DPS;
+@@ -101,7 +96,7 @@ bool mpu_init(mpu_config_t *config) {
+     g_cfg = config;
+ 
+     // Configurar SPI a 1MHz para inicialización segura
+-    spi_init(g_cfg->spi, 1000000); 
++    spi_init(g_cfg->spi, MPU_SPI_WRITE_HZ); 
+     gpio_set_function(g_cfg->pin_sck, GPIO_FUNC_SPI);
+     gpio_set_function(g_cfg->pin_mosi, GPIO_FUNC_SPI);
+     gpio_set_function(g_cfg->pin_miso, GPIO_FUNC_SPI);
+@@ -405,7 +400,8 @@ static mpu_cal_status_t cal_add(const float gyro[3], const int16_t accel[3]) {
+         const float a_g = g_cal.accel_mean_lsb[i] / ACCEL_SENSITIVITY_LSB_PER_G;
+         norm_sq += a_g * a_g;
+     }
+-    if (norm_sq < 0.85f * 0.85f || norm_sq > 1.15f * 1.15f) accel_bad = true;
++    if (norm_sq < ACCEL_CALIBRATION_MIN_G * ACCEL_CALIBRATION_MIN_G ||
++        norm_sq > ACCEL_CALIBRATION_MAX_G * ACCEL_CALIBRATION_MAX_G) accel_bad = true;
+     g_cal.samples = cs.count;
+     cs.target = 0;
+ 
+@@ -435,7 +431,7 @@ bool mpu_calibrate(uint16_t samples, uint16_t max_spread_lsb) {
+         mpu_read_accel_raw(accel);
+         const float gyro[3] = { gyro_raw[0], gyro_raw[1], gyro_raw[2] };
+         status = cal_add(gyro, accel);
+-        sleep_ms(2); // ~500 Hz de muestreo
++        sleep_ms(GYRO_CALIBRATION_SAMPLE_MS);
+     } while (status == MPU_CAL_RUNNING);
+     return status == MPU_CAL_OK;
+ }
+diff --git a/src/hal/mpu/mpu.h b/src/hal/mpu/mpu.h
+index 5939e90..a7cd3f5 100644
+--- a/src/hal/mpu/mpu.h
++++ b/src/hal/mpu/mpu.h
+@@ -49,7 +49,7 @@ typedef struct {
+     bool valid;                 // true si la calibración terminó sin movimiento
+     uint16_t samples;           // muestras promediadas
+     float gyro_bias_lsb[3];     // sesgo del giroscopio en LSB
+-    float accel_bias_lsb[3];    // offsets fijos del acelerómetro (config/gyro.h)
++    float accel_bias_lsb[3];    // offsets fijos del acelerómetro (config/config.h)
+     int32_t gyro_spread_lsb[3]; // recorrido pico a pico visto en el último intento
+     float gyro_std_lsb[3];      // desvío estándar del último intento
+     float gyro_mean_lsb[3];     // promedio del último intento (aceptado o no)
+diff --git a/src/hal/rx/crossfire.c b/src/hal/rx/crossfire.c
+index 0b65782..b7b6c40 100644
+--- a/src/hal/rx/crossfire.c
++++ b/src/hal/rx/crossfire.c
+@@ -3,16 +3,12 @@
+ #include "hardware/uart.h"
+ #include "hardware/dma.h"
+ #include <string.h>
++#include "config/config.h"
+ 
+-#define UART_ID uart0
+-#define BAUD_RATE 420000 
+-#define UART_TX_PIN 0
+-#define UART_RX_PIN 1
+ 
+ #define CRSF_SYNC_BYTE 0xC8
+ #define CRSF_RC_CHANNELS_TYPE 0x16
+ #define CRSF_PAYLOAD_SIZE 22 // 22 bytes para 16 canales de 11 bits
+-#define CRSF_FAILSAFE_TIMEOUT_US 200000u
+ #define CRSF_PID_PAYLOAD_SIZE 18
+ 
+ // Búfer circular alineado a 256 bytes (requerimiento del DMA de la RP2040 para wrap_ring)
+@@ -112,12 +108,12 @@ static void decode_rc_channels(uint8_t *payload) {
+ 
+ void crsf_init(void) {
+     // Configuración UART
+-    uart_init(UART_ID, BAUD_RATE);
+-    gpio_set_function(UART_TX_PIN, GPIO_FUNC_UART);
+-    gpio_set_function(UART_RX_PIN, GPIO_FUNC_UART);
+-    uart_set_format(UART_ID, 8, 1, UART_PARITY_NONE);
+-    uart_set_hw_flow(UART_ID, false, false);
+-    uart_set_fifo_enabled(UART_ID, true); // Necesario para evitar overflow rápido
++    uart_init(CRSF_UART, CRSF_BAUD);
++    gpio_set_function(CRSF_PIN_TX, GPIO_FUNC_UART);
++    gpio_set_function(CRSF_PIN_RX, GPIO_FUNC_UART);
++    uart_set_format(CRSF_UART, 8, 1, UART_PARITY_NONE);
++    uart_set_hw_flow(CRSF_UART, false, false);
++    uart_set_fifo_enabled(CRSF_UART, true); // Necesario para evitar overflow rápido
+ 
+     // Configuración DMA
+     dma_chan = dma_claim_unused_channel(true);
+@@ -127,13 +123,13 @@ void crsf_init(void) {
+     channel_config_set_read_increment(&c, false); // Siempre leemos del mismo registro (UART_DR)
+     channel_config_set_write_increment(&c, true); // Avanzamos en nuestro búfer
+     channel_config_set_ring(&c, true, 8);         // Búfer circular de 2^8 = 256 bytes
+-    channel_config_set_dreq(&c, DREQ_UART0_RX);   // Disparar por UART RX
++    channel_config_set_dreq(&c, uart_get_dreq(CRSF_UART, false));   // Disparar por UART RX
+ 
+     dma_channel_configure(
+         dma_chan,
+         &c,
+         crsf_rx_buffer,               // Destino
+-        &uart_get_hw(UART_ID)->dr,    // Origen
++        &uart_get_hw(CRSF_UART)->dr,    // Origen
+         0xFFFFFFFF,                   // Transferencias (infinito en la práctica)
+         true                          // Iniciar ya
+     );
+@@ -146,12 +142,12 @@ void crsf_init(void) {
+     channel_config_set_read_increment(&tc, true);
+     channel_config_set_write_increment(&tc, false);
+     channel_config_set_ring(&tc, false, 8);       // El puntero de lectura envuelve cada 256 bytes
+-    channel_config_set_dreq(&tc, DREQ_UART0_TX);
++    channel_config_set_dreq(&tc, uart_get_dreq(CRSF_UART, true));
+ 
+     dma_channel_configure(
+         dma_tx_chan,
+         &tc,
+-        &uart_get_hw(UART_ID)->dr,    // Destino
++        &uart_get_hw(CRSF_UART)->dr,    // Destino
+         crsf_tx_buffer,               // Origen (se reajusta en cada envío)
+         0,
+         false                         // No arrancar todavía
+@@ -302,8 +298,8 @@ bool crsf_update(void) {
+ 
+     // Errores de línea (overrun, framing, paridad, break): se limpian para que
+     // no queden pegados y bloqueen la recepción posterior.
+-    if ((uart_get_hw(UART_ID)->rsr & 0x0Fu) != 0) {
+-        uart_get_hw(UART_ID)->rsr = 0;
++    if ((uart_get_hw(CRSF_UART)->rsr & 0x0Fu) != 0) {
++        uart_get_hw(CRSF_UART)->rsr = 0;
+     }
+ 
+     if (crsf_state.is_connected && (time_us_32() - crsf_state.last_packet_time) > CRSF_FAILSAFE_TIMEOUT_US) {
+@@ -311,8 +307,8 @@ bool crsf_update(void) {
+         for (int i = 0; i < CRSF_MAX_CHANNELS; ++i) {
+             crsf_state.channels[i] = 0;
+         }
+-        crsf_state.channels[2] = 0;
+-        crsf_state.channels[4] = 0;
++        crsf_state.channels[RC_CHANNEL_THROTTLE] = 0;
++        crsf_state.channels[RC_CHANNEL_ARM] = 0;
+     }
+     
+     // Calcular dónde está escribiendo el DMA ahora mismo (dirección relativa al inicio del búfer)
+diff --git a/src/main.c b/src/main.c
+index dd1d01b..9440d0d 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -13,16 +13,11 @@
+ #include "hal/battery/battery.h"
+ #include "telemetry/telemetry.h"
+ #include "debug/gyro_debug.h"
+-#include "config/pinout.h"
+-#include "config/gyro.h"
+-#include "config/rcMap.h"
+-#include "config/loopConfig.h"
+-#include "config/debugConfig.h"
++#include "config/config.h"
+ #include "diag/prearm.h"
+ #include "control/motor_check.h"
+ 
+ #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
+-#define IMU_TIMEOUT_US 10000u
+ #if DSHOT_BIDIRECTIONAL
+ #define RPM_TO_HZ (1.0f / 60.0f)
+ #endif
+@@ -33,7 +28,7 @@ volatile uint32_t drdy_count = 0;
+ 
+ //(MPU DRDY)
+ void gpio_callback(uint gpio, uint32_t events) {
+-    if (gpio == 14) { // Pin DRDY
++    if (gpio == MPU_PIN_DRDY) { // Pin DRDY
+         drdy_count++;
+     }
+ }
+@@ -51,7 +46,7 @@ static void print_calibration_attempt(mpu_cal_status_t st) {
+            (double)c->gyro_std_lsb[0], (double)c->gyro_std_lsb[1], (double)c->gyro_std_lsb[2],
+            (long)c->gyro_spread_lsb[0], (long)c->gyro_spread_lsb[1], (long)c->gyro_spread_lsb[2]);
+     if (st == MPU_CAL_OK) {
+-        // Solo sirve si el dron está nivelado: copiar en config/gyro.h
++        // Solo sirve si el dron está nivelado: copiar en config/config.h
+         const float z = c->accel_mean_lsb[2];
+         printf("[CAL] offsets accel (si esta nivelado): X=%.0f Y=%.0f Z=%.0f\n",
+                (double)c->accel_mean_lsb[0], (double)c->accel_mean_lsb[1],
+@@ -62,7 +57,7 @@ static void print_calibration_attempt(mpu_cal_status_t st) {
+ int main() {
+     // El reloj va primero: SPI, UART y PIO calculan sus divisores a partir de el
+ #if SYS_CLOCK_KHZ != 125000
+-    vreg_set_voltage(VREG_VOLTAGE_1_15);
++    vreg_set_voltage(SYS_VREG_VOLTAGE);
+     sleep_ms(2);
+     set_sys_clock_khz(SYS_CLOCK_KHZ, true);
+ #endif
+@@ -76,12 +71,12 @@ int main() {
+ 
+     // --- Inicio del sensor MPU6500
+     mpu_config_t cfg = {
+-        .spi = spi1,
+-        .pin_cs = 13,
+-        .pin_sck = 10,
+-        .pin_mosi = 11,
+-        .pin_miso = 12,
+-        .pin_drdy = 14,
++        .spi = MPU_SPI_INST,
++        .pin_cs = MPU_PIN_CS,
++        .pin_sck = MPU_PIN_SCK,
++        .pin_mosi = MPU_PIN_MOSI,
++        .pin_miso = MPU_PIN_MISO,
++        .pin_drdy = MPU_PIN_DRDY,
+         .gyro_full_scale_dps = GYRO_FULL_SCALE_DPS,
+         .gyro_sensitivity_lsb_per_dps = GYRO_SENSITIVITY_LSB_PER_DPS
+     };
+@@ -94,7 +89,7 @@ int main() {
+     // sola y sin ella no se puede armar.
+ 
+     // Habilitar interrupción física en el flanco de subida del pin DRDY
+-    gpio_set_irq_enabled_with_callback(14, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
++    gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
+ 
+     // --- Inicialización de periféricos ---
+     crsf_init();
+@@ -197,7 +192,7 @@ int main() {
+                 const uint32_t sample_us = time_us_32();
+                 float dt_s = (float)(sample_us - last_sample_us) * 1e-6f;
+                 last_sample_us = sample_us;
+-                if (dt_s <= 0.0f || dt_s > 0.05f) {
++                if (dt_s <= 0.0f || dt_s > LOOP_MAX_DT_S) {
+                     dt_s = NOMINAL_LOOP_DT_S; // primera muestra o pausa anormal
+                 }
+ 
+@@ -245,7 +240,7 @@ int main() {
+         const bool imu_stale = (time_us_32() - last_sample_us) > IMU_TIMEOUT_US;
+         if (imu_stale) {
+             imu_fault = true;
+-        } else if (rc_data->channels[RC_CHANNEL_ARM] <= 1500) {
++        } else if (rc_data->channels[RC_CHANNEL_ARM] <= PREARM_ARM_SWITCH_MIN) {
+             imu_fault = false;   // solo se libera con el switch en desarmado
+         }
+ 
+@@ -280,7 +275,7 @@ int main() {
+                     esc_throttle[i] = 0;
+                 } else {
+                     uint32_t val = (uint32_t)(last_motor_cmd.motor[i]);
+-                    if (val > 2047u) val = 2047u;
++                    if (val > DSHOT_MAX_THROTTLE) val = DSHOT_MAX_THROTTLE;
+                     if (val < SAFE_ARMED_IDLE_THROTTLE) val = SAFE_ARMED_IDLE_THROTTLE;
+                     esc_throttle[i] = (uint16_t)val;
+                 }
+@@ -300,7 +295,7 @@ int main() {
+                     dshot_set_throttle(i, 0);
+                 }
+             } else {
+-                bool arm_switch = (rc_data->channels[RC_CHANNEL_ARM] > 1500);
++                bool arm_switch = (rc_data->channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN);
+                 bool throttle_low = (rc_data->channels[RC_CHANNEL_THROTTLE] < PREARM_THROTTLE_MAX);
+ 
+                 if (!esc_armed) {
+@@ -326,12 +321,12 @@ int main() {
+                     // después se sigue con throttle cero.
+                     if (beep_step != 0 && !esc_armed) {
+                         const uint32_t t = time_us_32() - beep_t0;
+-                        if (beep_frames < 10) {
++                        if (beep_frames < CAL_BEEP_FRAMES) {
+                             ++beep_frames;
+                             dshot_send_command(beep_step == 1 ? DSHOT_CMD_BEEP3 : DSHOT_CMD_BEEP5);
+                         } else {
+                             for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+-                            if (t > 400000u) {
++                            if (t > CAL_BEEP_TONE_US) {
+                                 beep_step = beep_step == 1 ? 2 : 0;
+                                 beep_frames = 0;
+                                 beep_t0 = time_us_32();
+@@ -417,7 +412,7 @@ int main() {
+             #if LOOP_STATS_ENABLED
+                 // Estando armado no se imprime: printf por USB bloquea el bucle
+                 const uint32_t now_us = time_us_32();
+-                if (now_us - stat_t0 >= 2000000u) {
++                if (now_us - stat_t0 >= LOOP_STATS_PERIOD_US) {
+                     if (!esc_armed) {
+                         printf("[LOOP] CPU %u %%, max %u us de %u, muestras perdidas %u\n",
+                                (unsigned)((uint64_t)stat_busy_us * 100u / (now_us - stat_t0)),
+@@ -441,7 +436,7 @@ int main() {
+ 
+         // El ritmo lo marca el sensor: esperar el próximo DRDY, con timeout
+         // para poder detectar una falla de la IMU.
+-        absolute_time_t limite = make_timeout_time_us(2000);
++        absolute_time_t limite = make_timeout_time_us(DRDY_WAIT_US);
+         while (drdy_count == drdy_seen && !best_effort_wfe_or_timeout(limite)) { }
+     }
+ 
+diff --git a/src/telemetry/telemetry.c b/src/telemetry/telemetry.c
+index 285dd81..abe9ac2 100644
+--- a/src/telemetry/telemetry.c
++++ b/src/telemetry/telemetry.c
+@@ -4,12 +4,7 @@
+ #include "hal/battery/battery.h"
+ #include "core/attitude.h"
+ #include "pico/stdlib.h"
+-
+-// Periodos de envío por tipo de trama (microsegundos)
+-#define TELEMETRY_ATTITUDE_PERIOD_US    100000u // 10 Hz
+-#define TELEMETRY_BATTERY_PERIOD_US     200000u // 5 Hz
+-#define TELEMETRY_GPS_PERIOD_US         500000u // 2 Hz
+-#define TELEMETRY_FLIGHT_MODE_PERIOD_US 1000000u // 1 Hz
++#include "config/config.h"
+ 
+ static uint32_t last_attitude_us = 0;
+ static uint32_t last_battery_us = 0;

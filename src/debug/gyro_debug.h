@@ -17,7 +17,7 @@
 //      a pulsar 'r'.
 //   4. El debug imprime el ángulo integrado y la sensibilidad sugerida; con 'a'
 //      se aplica en caliente y con 'z' se recalibra para probarla.
-//   5. Copiar el valor final en GYRO_SENSITIVITY_LSB_PER_DPS (config/gyro.h).
+//   5. Copiar el valor final en GYRO_SENSITIVITY_LSB_PER_DPS (config/config.h).
 
 void gyro_debug_init(void);
 

@@ -4,20 +4,10 @@
 
 #include "pico/stdlib.h"
 
-#include "config/gyro.h"
+#include "config/config.h"
 #include "hal/mpu/mpu.h"
 
 #define RAD_TO_DEG_F 57.2957795f
-#define GYRO_DEBUG_PRINT_PERIOD_US 250000u
-#define GYRO_DEBUG_SATURATION_LSB 32000
-#define GYRO_DEBUG_SENSITIVITY_STEP 0.1f
-// Por encima de este giro se considera que el dron se movio y la medicion de
-// deriva vuelve a empezar, para que siempre sea la deriva del ultimo reposo.
-#define GYRO_DEBUG_MOVEMENT_DPS 3.0f
-// Un eje secundario mayor a esta fraccion del eje dominante significa que el
-// giro no fue sobre un solo eje y la medicion no sirve para ajustar la escala.
-#define GYRO_DEBUG_MAX_CROSS_AXIS 0.10f
-
 static const char *axis_name[3] = {"X (roll)", "Y (pitch)", "Z (yaw)"};
 
 static bool measuring;
@@ -58,7 +48,7 @@ static void print_help(void) {
     printf("\n[GIRO] --- Ajuste de gyro_sensitivity_lsb_per_dps ---\n");
     printf("[GIRO]  h : esta ayuda\n");
     printf("[GIRO]  z : calibrar sesgo con el dron quieto y desarmado (~%d ms)\n",
-           (int)(GYRO_CALIBRATION_SAMPLES * 2));
+           (int)(GYRO_CALIBRATION_SAMPLES * GYRO_CALIBRATION_SAMPLE_MS));
     printf("[GIRO]  1/2/3 : referencia de giro 90 / 180 / 360 grados\n");
     printf("[GIRO]  r : iniciar o detener la medicion de un giro de referencia\n");
     printf("[GIRO]  a : aplicar la sensibilidad sugerida por la ultima medicion\n");
@@ -196,7 +186,7 @@ static void apply_suggestion(void) {
     }
     printf("[GIRO] Sensibilidad aplicada: %.2f LSB/(deg/s) (+-%u dps)\n",
            (double)mpu_get_gyro_sensitivity(), (unsigned)mpu_get_gyro_full_scale());
-    printf("[GIRO] Copiar este valor en GYRO_SENSITIVITY_LSB_PER_DPS (config/gyro.h)\n");
+    printf("[GIRO] Copiar este valor en GYRO_SENSITIVITY_LSB_PER_DPS (config/config.h)\n");
     reset_drift();
 }
 

@@ -1,10 +1,7 @@
 #include "hal/battery/battery.h"
-#include "config/battery.h"
+#include "config/config.h"
 #include "pico/stdlib.h"
 #include "hardware/adc.h"
-
-#define BATTERY_SAMPLE_PERIOD_US 20000u // 50 Hz
-#define BATTERY_FILTER_ALPHA 0.1f
 
 static battery_data_t battery_state = {0};
 static float voltage_filtered_v = 0.0f;

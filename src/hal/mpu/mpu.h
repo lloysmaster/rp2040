@@ -49,7 +49,7 @@ typedef struct {
     bool valid;                 // true si la calibración terminó sin movimiento
     uint16_t samples;           // muestras promediadas
     float gyro_bias_lsb[3];     // sesgo del giroscopio en LSB
-    float accel_bias_lsb[3];    // offsets fijos del acelerómetro (config/gyro.h)
+    float accel_bias_lsb[3];    // offsets fijos del acelerómetro (config/config.h)
     int32_t gyro_spread_lsb[3]; // recorrido pico a pico visto en el último intento
     float gyro_std_lsb[3];      // desvío estándar del último intento
     float gyro_mean_lsb[3];     // promedio del último intento (aceptado o no)

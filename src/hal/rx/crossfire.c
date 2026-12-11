@@ -3,16 +3,12 @@
 #include "hardware/uart.h"
 #include "hardware/dma.h"
 #include <string.h>
+#include "config/config.h"
 
-#define UART_ID uart0
-#define BAUD_RATE 420000 
-#define UART_TX_PIN 0
-#define UART_RX_PIN 1
 
 #define CRSF_SYNC_BYTE 0xC8
 #define CRSF_RC_CHANNELS_TYPE 0x16
 #define CRSF_PAYLOAD_SIZE 22 // 22 bytes para 16 canales de 11 bits
-#define CRSF_FAILSAFE_TIMEOUT_US 200000u
 #define CRSF_PID_PAYLOAD_SIZE 18
 
 // Búfer circular alineado a 256 bytes (requerimiento del DMA de la RP2040 para wrap_ring)
@@ -112,12 +108,12 @@ static void decode_rc_channels(uint8_t *payload) {
 
 void crsf_init(void) {
     // Configuración UART
-    uart_init(UART_ID, BAUD_RATE);
-    gpio_set_function(UART_TX_PIN, GPIO_FUNC_UART);
-    gpio_set_function(UART_RX_PIN, GPIO_FUNC_UART);
-    uart_set_format(UART_ID, 8, 1, UART_PARITY_NONE);
-    uart_set_hw_flow(UART_ID, false, false);
-    uart_set_fifo_enabled(UART_ID, true); // Necesario para evitar overflow rápido
+    uart_init(CRSF_UART, CRSF_BAUD);
+    gpio_set_function(CRSF_PIN_TX, GPIO_FUNC_UART);
+    gpio_set_function(CRSF_PIN_RX, GPIO_FUNC_UART);
+    uart_set_format(CRSF_UART, 8, 1, UART_PARITY_NONE);
+    uart_set_hw_flow(CRSF_UART, false, false);
+    uart_set_fifo_enabled(CRSF_UART, true); // Necesario para evitar overflow rápido
 
     // Configuración DMA
     dma_chan = dma_claim_unused_channel(true);
@@ -127,13 +123,13 @@ void crsf_init(void) {
     channel_config_set_read_increment(&c, false); // Siempre leemos del mismo registro (UART_DR)
     channel_config_set_write_increment(&c, true); // Avanzamos en nuestro búfer
     channel_config_set_ring(&c, true, 8);         // Búfer circular de 2^8 = 256 bytes
-    channel_config_set_dreq(&c, DREQ_UART0_RX);   // Disparar por UART RX
+    channel_config_set_dreq(&c, uart_get_dreq(CRSF_UART, false));   // Disparar por UART RX
 
     dma_channel_configure(
         dma_chan,
         &c,
         crsf_rx_buffer,               // Destino
-        &uart_get_hw(UART_ID)->dr,    // Origen
+        &uart_get_hw(CRSF_UART)->dr,    // Origen
         0xFFFFFFFF,                   // Transferencias (infinito en la práctica)
         true                          // Iniciar ya
     );
@@ -146,12 +142,12 @@ void crsf_init(void) {
     channel_config_set_read_increment(&tc, true);
     channel_config_set_write_increment(&tc, false);
     channel_config_set_ring(&tc, false, 8);       // El puntero de lectura envuelve cada 256 bytes
-    channel_config_set_dreq(&tc, DREQ_UART0_TX);
+    channel_config_set_dreq(&tc, uart_get_dreq(CRSF_UART, true));
 
     dma_channel_configure(
         dma_tx_chan,
         &tc,
-        &uart_get_hw(UART_ID)->dr,    // Destino
+        &uart_get_hw(CRSF_UART)->dr,    // Destino
         crsf_tx_buffer,               // Origen (se reajusta en cada envío)
         0,
         false                         // No arrancar todavía
@@ -302,8 +298,8 @@ bool crsf_update(void) {
 
     // Errores de línea (overrun, framing, paridad, break): se limpian para que
     // no queden pegados y bloqueen la recepción posterior.
-    if ((uart_get_hw(UART_ID)->rsr & 0x0Fu) != 0) {
-        uart_get_hw(UART_ID)->rsr = 0;
+    if ((uart_get_hw(CRSF_UART)->rsr & 0x0Fu) != 0) {
+        uart_get_hw(CRSF_UART)->rsr = 0;
     }
 
     if (crsf_state.is_connected && (time_us_32() - crsf_state.last_packet_time) > CRSF_FAILSAFE_TIMEOUT_US) {
@@ -311,8 +307,8 @@ bool crsf_update(void) {
         for (int i = 0; i < CRSF_MAX_CHANNELS; ++i) {
             crsf_state.channels[i] = 0;
         }
-        crsf_state.channels[2] = 0;
-        crsf_state.channels[4] = 0;
+        crsf_state.channels[RC_CHANNEL_THROTTLE] = 0;
+        crsf_state.channels[RC_CHANNEL_ARM] = 0;
     }
     
     // Calcular dónde está escribiendo el DMA ahora mismo (dirección relativa al inicio del búfer)

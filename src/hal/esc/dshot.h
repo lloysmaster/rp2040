@@ -4,9 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Aqui vive el define DSHOT_DEBUG (descomentarlo en debugConfig.h), o bien
- * -DDSHOT_DEBUG desde CMake. */
-#include "config/debugConfig.h"
+#include "config/config.h"
 
 /*
  * RP2040 + cuatro ESC en GPIO consecutivos.
@@ -19,19 +17,6 @@
  *   Compila los contadores, capturas crudas y getters de diagnostico de la
  *   telemetria. Sin el, el camino de vuelo no copia ni guarda nada extra.
  */
-#ifndef DSHOT_BIDIRECTIONAL
-#define DSHOT_BIDIRECTIONAL 1
-#endif
-
-#if (DSHOT_BIDIRECTIONAL != 0) && (DSHOT_BIDIRECTIONAL != 1)
-#error "DSHOT_BIDIRECTIONAL debe ser 0 o 1"
-#endif
-
-/* Ralentí armado y mínimo del mixer. 48 es throttle cero: 158 es ~5,5 %.
- * Con menos, un motor puede no arrancar o frenarse en vuelo. */
-#define DSHOT_MIN_THROTTLE       158u
-#define DSHOT_MAX_THROTTLE       2047u
-
 #define DSHOT_CMD_MOTOR_STOP     0u
 #define DSHOT_CMD_BEEP1          1u
 #define DSHOT_CMD_BEEP2          2u
@@ -41,15 +26,6 @@
 #define DSHOT_CMD_ESC_INFO       6u
 #define DSHOT_CMD_SAVE_SETTINGS  12u
 #define DSHOT_CMD_RESET          13u
-
-/* MT2204 = 12N14P -> 14 polos. Si este valor esta mal, el filtro RPM cae en la
- * frecuencia equivocada (por ejemplo al doble o a la mitad del pico real). */
-#ifndef DSHOT_MOTOR_POLE_COUNT
-#define DSHOT_MOTOR_POLE_COUNT 14u
-#endif
-
-/* Reloj del PIO en bidireccional. Los ciclos por bit estan en dshot.pio. */
-#define DSHOT_BIDIR_PIO_CLOCK_HZ 12000000u
 
 bool dshot_init(uint32_t base_pin);
 void dshot_deinit(void);

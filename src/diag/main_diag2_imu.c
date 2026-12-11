@@ -20,16 +20,13 @@
 #include "hal/mpu/mpu.h"
 #include "hal/rx/crossfire.h"
 #include "math/fixed_point.h"
-#include "config/gyro.h"
-#include "config/loopConfig.h"
+#include "config/config.h"
 #include "diag_common.h"
-
-#define IMU_TIMEOUT_US 10000u
 
 volatile uint32_t drdy_count = 0;
 
 void gpio_callback(uint gpio, uint32_t events) {
-    if (gpio == 14) {
+    if (gpio == MPU_PIN_DRDY) {
         drdy_count++;
     }
 }
@@ -50,12 +47,12 @@ int main() {
     crsf_init();
 
     mpu_config_t cfg = {
-        .spi = spi1,
-        .pin_cs = 13,
-        .pin_sck = 10,
-        .pin_mosi = 11,
-        .pin_miso = 12,
-        .pin_drdy = 14,
+        .spi = MPU_SPI_INST,
+        .pin_cs = MPU_PIN_CS,
+        .pin_sck = MPU_PIN_SCK,
+        .pin_mosi = MPU_PIN_MOSI,
+        .pin_miso = MPU_PIN_MISO,
+        .pin_drdy = MPU_PIN_DRDY,
         .gyro_full_scale_dps = GYRO_FULL_SCALE_DPS,
         .gyro_sensitivity_lsb_per_dps = GYRO_SENSITIVITY_LSB_PER_DPS
     };
@@ -66,7 +63,7 @@ int main() {
     const bool cal_ok = mpu_calibrate(GYRO_CALIBRATION_SAMPLES, GYRO_CALIBRATION_MAX_SPREAD_LSB);
     printf("[DIAG2] Calibracion: %s\n", cal_ok ? "OK" : "RECHAZADA");
 
-    gpio_set_irq_enabled_with_callback(14, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
+    gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
 
     diag_pages_t d = {0};
     DIAG_SET(&d, 0, "CAL %s", cal_ok ? "OK" : "FAIL");

@@ -4,12 +4,7 @@
 #include "hal/battery/battery.h"
 #include "core/attitude.h"
 #include "pico/stdlib.h"
-
-// Periodos de envío por tipo de trama (microsegundos)
-#define TELEMETRY_ATTITUDE_PERIOD_US    100000u // 10 Hz
-#define TELEMETRY_BATTERY_PERIOD_US     200000u // 5 Hz
-#define TELEMETRY_GPS_PERIOD_US         500000u // 2 Hz
-#define TELEMETRY_FLIGHT_MODE_PERIOD_US 1000000u // 1 Hz
+#include "config/config.h"
 
 static uint32_t last_attitude_us = 0;
 static uint32_t last_battery_us = 0;

@@ -94,5 +94,4 @@ target_include_directories(rp2040 PRIVATE
 )
 
 pico_add_extra_outputs(rp2040)
-add_compile_definitions(DSHOT_BIDIRECTIONAL=1)
 

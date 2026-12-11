@@ -5,9 +5,7 @@
 #include "control/mixer.h"
 #include "control/gyro_filter.h"
 #include "hal/esc/dshot.h"
-#include "config/rcMap.h"
-#include "config/gyro.h"
-#include "config/loopConfig.h"
+#include "config/config.h"
 
 // El filtro RPM necesita la telemetría eRPM: solo existe con DShot bidireccional.
 #if DSHOT_BIDIRECTIONAL
@@ -33,14 +31,10 @@ static float motor_hz_last[RPM_FILTER_MOTORS];
 static uint16_t motor_hz_age[RPM_FILTER_MOTORS];
 #endif
 
-#define ATT_FF_ROLL   0.25f
-#define ATT_FF_PITCH  0.25f
-#define ATT_FF_YAW    0.25f
-
 static pid_t * const axis_pid[3] = { &roll_pid, &pitch_pid, &yaw_pid };
 static float ff_gain[3] = { ATT_FF_ROLL, ATT_FF_PITCH, ATT_FF_YAW };
-// Tope de la contribución FF (~40 % del max_output de cada eje)
-static const float ff_max[3]  = { 200.0f, 200.0f, 120.0f };
+// Tope de la contribución FF de cada eje
+static const float ff_max[3]  = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
 
 // Ángulos estimados en radianes (referencia para la telemetría)
 static float angle_roll = 0.0f;
@@ -48,57 +42,7 @@ static float angle_pitch = 0.0f;
 static float angle_yaw = 0.0f;
 
 
-#define PID_KP_MAX 250.0f
-#define PID_KI_MAX 150.0f
-#define PID_KD_MAX 90.0f
-#define PID_KFF_MAX 5.0f
-
-
-// Constante de tiempo del filtro complementario. Equivale al alpha 0.98 que se
-// usaba con el periodo fijo de 5 ms: tau = dt * alpha / (1 - alpha).
-#define ATTITUDE_COMPLEMENTARY_TAU_S 0.245f
 #define PI_F 3.14159265359f
-
-// Valor CRSF de throttle bajo el cual no se acumula el término I
-#define THROTTLE_I_RESET 250u
-
-// ---------------------------------------------------------------------------
-// Cadena de filtros del giro según el modo de DShot (se puede sobrescribir
-// cualquiera de estos valores con -D al compilar).
-//
-// Con DShot bidireccional el filtro RPM elimina el ruido de los motores y los
-// pasa-bajos pueden ir altos (poco retardo). Sin telemetría no hay filtro RPM:
-// todo el ruido de los motores llega al D, así que los cortes bajan y se
-// ofrece un notch estático opcional. Son valores de partida para probar.
-// ---------------------------------------------------------------------------
-#if DSHOT_BIDIRECTIONAL
-    #ifndef GYRO_PT1_CUTOFF_HZ
-    #define GYRO_PT1_CUTOFF_HZ 100.0f      // antes 120
-    #endif
-    #ifndef GYRO_LPF2_CUTOFF_HZ
-    #define GYRO_LPF2_CUTOFF_HZ 220.0f     // antes 250
-    #endif
-    #define RPM_FILTER_Q 4.0f
-    #define RPM_FILTER_MIN_HZ 80.0f        // antes 100 (ralentí ~50-100 Hz)
-    #define RPM_HOLD_SAMPLES (LOOP_FREQ_HZ / 200)   // 5 ms; antes 10 ms
-#else
-    #ifndef GYRO_PT1_CUTOFF_HZ
-    #define GYRO_PT1_CUTOFF_HZ 90.0f
-    #endif
-    #ifndef GYRO_LPF2_CUTOFF_HZ
-    #define GYRO_LPF2_CUTOFF_HZ 180.0f
-    #endif
-#endif
-
-// Notch estático opcional (en Hz enteros; 0 = desactivado). Útil sin telemetría
-// para atacar un pico fijo (resonancia del frame, frecuencia de hélice a un
-// régimen típico). Se mide con el debug del giroscopio.
-#ifndef GYRO_STATIC_NOTCH_HZ
-#define GYRO_STATIC_NOTCH_HZ 0
-#endif
-#ifndef GYRO_STATIC_NOTCH_Q
-#define GYRO_STATIC_NOTCH_Q 4.0f
-#endif
 
 #if GYRO_STATIC_NOTCH_HZ > 0
 static biquad_t gyro_notch[3];
@@ -126,9 +70,9 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) 
     ff_gain[axis] = kff;
     // Mismos límites que en attitude_init(); pid_init además resetea el integrador
     switch (axis) {
-        case 0: pid_init(&roll_pid,  kp, ki, kd, 500.0f, 200.0f); break;
-        case 1: pid_init(&pitch_pid, kp, ki, kd, 500.0f, 200.0f); break;
-        case 2: pid_init(&yaw_pid,   kp, ki, kd, 300.0f, 100.0f); break;
+        case 0: pid_init(&roll_pid,  kp, ki, kd, ROLL_MAX_OUTPUT, ROLL_MAX_I); break;
+        case 1: pid_init(&pitch_pid, kp, ki, kd, PITCH_MAX_OUTPUT, PITCH_MAX_I); break;
+        case 2: pid_init(&yaw_pid,   kp, ki, kd, YAW_MAX_OUTPUT, YAW_MAX_I); break;
     }
         // pid_init puso kff en 0: se vuelve a aplicar el feedforward de ese eje
     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
@@ -229,9 +173,9 @@ static float rc_rate_cached(uint8_t i, uint16_t channel) {
 }
 
 void attitude_init(void) {
-    pid_init(&roll_pid, 145.0f, 100.0f, 0.08f, 500.0f, 200.0f);
-    pid_init(&pitch_pid, 145.0f, 100.0f, 0.08f, 500.0f, 200.0f);
-    pid_init(&yaw_pid, 180.0f, 80.0f, 0.0f, 300.0f, 100.0f);
+    pid_init(&roll_pid, ROLL_KP, ROLL_KI, ROLL_KD, ROLL_MAX_OUTPUT, ROLL_MAX_I);
+    pid_init(&pitch_pid, PITCH_KP, PITCH_KI, PITCH_KD, PITCH_MAX_OUTPUT, PITCH_MAX_I);
+    pid_init(&yaw_pid, YAW_KP, YAW_KI, YAW_KD, YAW_MAX_OUTPUT, YAW_MAX_I);
     for (int i = 0; i < 3; ++i) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
     }
@@ -247,9 +191,9 @@ void attitude_init(void) {
     }
 #if DSHOT_BIDIRECTIONAL
     rpm_filter_init(&rpm_filter, (float)LOOP_FREQ_HZ, RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
-    rpm_filter_set_harmonic_q(&rpm_filter, 0, 3.0f);  // rotación / desbalance
-    rpm_filter_set_harmonic_q(&rpm_filter, 1, 4.0f);  // paso de pala
-    rpm_filter_set_harmonic_q(&rpm_filter, 2, 5.0f);
+    rpm_filter_set_harmonic_q(&rpm_filter, 0, RPM_FILTER_Q_H1);  // rotación / desbalance
+    rpm_filter_set_harmonic_q(&rpm_filter, 1, RPM_FILTER_Q_H2);  // paso de pala
+    rpm_filter_set_harmonic_q(&rpm_filter, 2, RPM_FILTER_Q_H3);
     for (int m = 0; m < RPM_FILTER_MOTORS; ++m) {
         motor_hz_last[m] = 0.0f;
         motor_hz_age[m] = RPM_HOLD_SAMPLES;
@@ -354,14 +298,14 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
     output->pitch_output = (int32_t)pid_update_fixed(&pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s);
     output->yaw_output = (int32_t)pid_update_fixed(&yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s);
 
-    const uint16_t throttle_min = 172u;
-    const uint16_t throttle_max = 1811u;
+    const uint16_t throttle_min = CRSF_CHANNEL_MIN;
+    const uint16_t throttle_max = CRSF_CHANNEL_MAX;
     if (rc_throttle <= throttle_min) {
     output->throttle = (int32_t)DSHOT_MIN_THROTTLE;
 } else {
-    // Mapeo directo al rango DShot (DSHOT_MIN_THROTTLE a 2047)
+    // Mapeo directo al rango DShot (DSHOT_MIN_THROTTLE a DSHOT_MAX_THROTTLE)
     output->throttle = (int32_t)(DSHOT_MIN_THROTTLE + 
-        ((uint32_t)(rc_throttle - throttle_min) * (2047u - DSHOT_MIN_THROTTLE)) / 
+        ((uint32_t)(rc_throttle - throttle_min) * (DSHOT_MAX_THROTTLE - DSHOT_MIN_THROTTLE)) / 
         (throttle_max - throttle_min));
 }
     output->enabled = rc_data->is_connected;

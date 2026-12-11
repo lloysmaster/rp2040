@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include "pico/stdlib.h"
 #include "hal/rx/crossfire.h"
-#include "config/rcMap.h"
+#include "config/config.h"
 #include "prearm.h"
 #include "diag_common.h"
 

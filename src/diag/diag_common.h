@@ -12,7 +12,7 @@
 #include "hardware/clocks.h"
 #include "hardware/vreg.h"
 #include "hal/rx/crossfire.h"
-#include "config/loopConfig.h"
+#include "config/config.h"
 
 // Que stdio quedo enlazado en ESTE ejecutable (lo decide el CMake de cada target).
 #if LIB_PICO_STDIO_USB
@@ -73,7 +73,7 @@ static inline void diag_service(diag_pages_t *d) {
 // Mismo arranque de reloj que main.c: SPI, UART y PIO dependen de el.
 static inline void diag_clock_setup(void) {
 #if SYS_CLOCK_KHZ != 125000
-    vreg_set_voltage(VREG_VOLTAGE_1_15);
+    vreg_set_voltage(SYS_VREG_VOLTAGE);
     sleep_ms(2);
     set_sys_clock_khz(SYS_CLOCK_KHZ, true);
 #endif

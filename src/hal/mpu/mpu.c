@@ -2,7 +2,7 @@
 #include "hardware/gpio.h"
 #include "hardware/dma.h"
 #include "math/fixed_point.h"
-#include "config/gyro.h"
+#include "config/config.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -13,11 +13,6 @@ static int dma_tx_chan = -1;
 static int dma_rx_chan = -1;
 static uint8_t dma_dummy_byte = 0x00;
 
-// El MPU6500 solo garantiza 1 MHz para escribir registros, pero admite hasta
-// 20 MHz para leer los de datos: con la lectura a 1 MHz cada muestra costaba
-// ~112 us de espera, mas que todo el calculo del bucle junto.
-#define MPU_SPI_WRITE_HZ 1000000u
-#define MPU_SPI_READ_HZ  8000000u
 #define DEG_TO_RAD_F 0.01745329252f
 
 static float g_gyro_sensitivity = GYRO_SENSITIVITY_LSB_PER_DPS;
@@ -101,7 +96,7 @@ bool mpu_init(mpu_config_t *config) {
     g_cfg = config;
 
     // Configurar SPI a 1MHz para inicialización segura
-    spi_init(g_cfg->spi, 1000000); 
+    spi_init(g_cfg->spi, MPU_SPI_WRITE_HZ); 
     gpio_set_function(g_cfg->pin_sck, GPIO_FUNC_SPI);
     gpio_set_function(g_cfg->pin_mosi, GPIO_FUNC_SPI);
     gpio_set_function(g_cfg->pin_miso, GPIO_FUNC_SPI);
@@ -405,7 +400,8 @@ static mpu_cal_status_t cal_add(const float gyro[3], const int16_t accel[3]) {
         const float a_g = g_cal.accel_mean_lsb[i] / ACCEL_SENSITIVITY_LSB_PER_G;
         norm_sq += a_g * a_g;
     }
-    if (norm_sq < 0.85f * 0.85f || norm_sq > 1.15f * 1.15f) accel_bad = true;
+    if (norm_sq < ACCEL_CALIBRATION_MIN_G * ACCEL_CALIBRATION_MIN_G ||
+        norm_sq > ACCEL_CALIBRATION_MAX_G * ACCEL_CALIBRATION_MAX_G) accel_bad = true;
     g_cal.samples = cs.count;
     cs.target = 0;
 
@@ -435,7 +431,7 @@ bool mpu_calibrate(uint16_t samples, uint16_t max_spread_lsb) {
         mpu_read_accel_raw(accel);
         const float gyro[3] = { gyro_raw[0], gyro_raw[1], gyro_raw[2] };
         status = cal_add(gyro, accel);
-        sleep_ms(2); // ~500 Hz de muestreo
+        sleep_ms(GYRO_CALIBRATION_SAMPLE_MS);
     } while (status == MPU_CAL_RUNNING);
     return status == MPU_CAL_OK;
 }

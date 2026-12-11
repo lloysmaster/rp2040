@@ -27,15 +27,8 @@
 #include "pico/stdlib.h"
 #include "hal/esc/dshot.h"
 #include "hal/rx/crossfire.h"
-#include "config/pinout.h"
+#include "config/config.h"
 #include "diag_common.h"
-
-#ifndef DIAG_DSHOT_SPIN_TEST
-#define DIAG_DSHOT_SPIN_TEST 0
-#endif
-#ifndef DIAG_DSHOT_SPIN_THROTTLE
-#define DIAG_DSHOT_SPIN_THROTTLE 150u
-#endif
 
 #define SPIN_LEAD_MS   10000u   // espera antes de la prueba
 #define SPIN_ON_MS     2000u    // cuanto gira cada motor

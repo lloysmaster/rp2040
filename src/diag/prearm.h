@@ -7,23 +7,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-
-// El switch de armado cuenta como "activado" por encima de este valor CRSF.
-#ifndef PREARM_ARM_SWITCH_MIN
-#define PREARM_ARM_SWITCH_MIN 1500
-#endif
-
-// Throttle "bajo": valor CRSF por debajo de este umbral. OJO: CRSF mapea
-// 988 us -> 172 pero 1000 us -> ~191. Si tu radio entrega 1000 us con el stick
-// abajo, el valor es ~191 y con 175 NUNCA arma. El diag 1 muestra el valor real.
-#ifndef PREARM_THROTTLE_MAX
-#define PREARM_THROTTLE_MAX 175
-#endif
-
-// 1 = no arma si la calibracion del giro del arranque fue rechazada.
-#ifndef PREARM_REQUIRE_CAL
-#define PREARM_REQUIRE_CAL 1
-#endif
+#include "config/config.h"
 
 typedef enum {
     PREARM_NONE = 0,      // nada bloquea el armado

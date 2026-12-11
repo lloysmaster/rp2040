@@ -19,20 +19,10 @@
 #include <stdint.h>
 #include <math.h>
 #include "control/gyro_filter.h"
+#include "config/config.h"
 
 #define RPM_FILTER_MOTORS     4
-#define RPM_FILTER_HARMONICS  3
 #define RPM_FILTER_AXES       3
-#define RPM_FILTER_MAX_FRAC   0.45f   // fraccion de fs: por encima el notch se desactiva
-#define RPM_FILTER_HYST_HZ    2.0f    // no se recalcula si la frecuencia se movio menos (sin/cos en float por software son caros)
-
-// Notches recalculados por llamada. Con 12 notches y 1 por ciclo, cada notch se
-// actualiza cada 12 ciclos (6 ms a 2 kHz): en un golpe de gas el motor se mueve
-// mas rapido que eso y el notch queda desfasado del pico. Con 2 la latencia
-// baja a 3 ms. La histeresis evita que esto cueste algo en crucero.
-#ifndef RPM_FILTER_UPDATES_PER_CALL
-#define RPM_FILTER_UPDATES_PER_CALL 2
-#endif
 
 // Notch con b2 = b0 y a1 = b1: solo 3 coeficientes distintos.
 typedef struct {

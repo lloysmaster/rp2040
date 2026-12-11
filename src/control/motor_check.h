@@ -9,11 +9,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-
-#define MOTOR_CHECK_ALIVE_US     100000u   // sin respuesta en este tiempo = ESC caído
-#define MOTOR_CHECK_SPIN_US      300000u   // girando sin cortes para dar por bueno
-#define MOTOR_CHECK_TIMEOUT_US  1500000u
-#define MOTOR_CHECK_MIN_RPM         600u
+#include "config/config.h"
 
 typedef struct {
     uint32_t last_reply_us[4];
