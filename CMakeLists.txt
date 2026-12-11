@@ -63,7 +63,6 @@ add_executable(rp2040
                       src/hal/gps/gps.c
                       src/hal/battery/battery.c
                       src/telemetry/telemetry.c
-                      src/debug/gyro_debug.c
                       src/msp/msp_protocol.c
                       src/msp/msp_usb.c
                       src/msp/usb_descriptors.c
