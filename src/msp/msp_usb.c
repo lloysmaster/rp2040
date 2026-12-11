@@ -14,6 +14,8 @@
 #define MSP_CMD_STATUS     101u
 #define MSP_CMD_RC         105u
 #define MSP_CMD_ANALOG     110u
+#define MSP_CMD_PID         112u
+#define MSP_CMD_SET_PID     202u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_GYRO 0x0001u
 #define MSP_FLAG_ARMED  0x00000001u
@@ -27,6 +29,8 @@ static volatile uint32_t snapshot_write_index;
 static volatile uint32_t snapshot_read_index;
 static msp_snapshot_t latest_snapshot;
 static bool latest_snapshot_valid;
+static uint8_t pid_update_mailbox[9];
+static volatile uint32_t pid_update_pending;
 
 static void send_response(msp_protocol_version_t version,
                           uint16_t command,
@@ -156,6 +160,27 @@ static void on_msp_request(void *context,
                 channels[2u * i + 1u] = (uint8_t)(pwm >> 8);
             }
             send_response(version, command, channels, sizeof(channels), false);
+            break;
+        }
+        case MSP_CMD_PID: {
+            if (!latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            send_response(version, command, latest_snapshot.pid_legacy,
+                          sizeof(latest_snapshot.pid_legacy), false);
+            break;
+        }
+        case MSP_CMD_SET_PID: {
+            if (payload == NULL || payload_len != 9u ||
+                !latest_snapshot_valid || latest_snapshot.armed ||
+                __atomic_load_n(&pid_update_pending, __ATOMIC_ACQUIRE) != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(pid_update_mailbox, payload, sizeof(pid_update_mailbox));
+            __atomic_store_n(&pid_update_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
             break;
         }
         case MSP_CMD_ANALOG: {
