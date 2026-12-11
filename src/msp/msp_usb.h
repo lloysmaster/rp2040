@@ -11,6 +11,7 @@ typedef struct {
     uint8_t remaining_pct;
     bool armed;
     bool imu_detected;
+    bool imu_healthy;
     bool calibration_valid;
     bool rc_connected;
     bool dshot_ok;
