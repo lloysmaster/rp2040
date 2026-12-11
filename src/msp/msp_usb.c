@@ -320,9 +320,9 @@ static void on_msp_request(void *context,
             analog[4] = 0u;
             analog[5] = (uint8_t)current_ca;
             analog[6] = (uint8_t)(current_ca >> 8);
-            const uint16_t voltage_mv = (uint16_t)(latest_snapshot.voltage_dv * 10u);
-            analog[7] = (uint8_t)voltage_mv;
-            analog[8] = (uint8_t)(voltage_mv >> 8);
+            const uint16_t voltage_cv = (uint16_t)(latest_snapshot.voltage_dv * 10u);
+            analog[7] = (uint8_t)voltage_cv;
+            analog[8] = (uint8_t)(voltage_cv >> 8);
             send_response(version, command, analog, sizeof(analog), false);
             break;
         }
