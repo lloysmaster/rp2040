@@ -117,10 +117,6 @@ int main() {
     // desarma de inmediato.
     bool resync_imu = false;
 
-#if LOOP_STATS_ENABLED
-    uint32_t stat_busy_us = 0, stat_max_us = 0, stat_missed = 0;
-    uint32_t stat_t0 = time_us_32();
-#endif
 
     while (true) {
         // 1. Procesar datos del receptor Crossfire (No bloqueante)
@@ -140,13 +136,9 @@ int main() {
         // 2. Procesar datos del MPU (Acelerómetro y Giroscopio)
         bool control_ran = false;
         const uint32_t pending = drdy_count - drdy_seen;
-        const uint32_t t_work0 = time_us_32();
         if (pending != 0) {
             drdy_seen += pending;
-            #if LOOP_STATS_ENABLED
-                if (pending > 1) stat_missed += pending - 1;
-            #endif
-
+            
             if (++group < LOOP_DECIMATION) {
                 // Muestra intermedia: solo se lee y acumula el giroscopio
                 mpu_accumulate_gyro();
@@ -195,13 +187,11 @@ int main() {
                     const mpu_cal_status_t st = mpu_cal_feed();
                     if (st != MPU_CAL_RUNNING) {
                         cal_running = false;
-                        print_calibration_attempt(st);
                         if (st == MPU_CAL_OK) {
                             beep_step = 1;
                             beep_frames = 0;
                             beep_t0 = time_us_32();
                         }
-                        resync_imu = true;   // la operación de motores pudo frenar el bucle
                     }
                 }
             }
@@ -359,9 +349,6 @@ int main() {
         if (control_ran && ++housekeeping_count >= HOUSEKEEPING_DIV) {
             housekeeping_count = 0;
 
-            // --- Debug de giroscopio y calibración (menú por puerto serie) ---
-            
-
             //gps_update();
             battery_update();
             telemetry_set_armed(esc_armed);
@@ -376,27 +363,9 @@ int main() {
             telemetry_set_status(status_text);
             telemetry_update();
 
-            #if LOOP_STATS_ENABLED
-                const uint32_t now_us = time_us_32();
-                if (now_us - stat_t0 >= LOOP_STATS_PERIOD_US) {
-                    if (!esc_armed) {
-                    
                     }
-                    stat_busy_us = stat_max_us = stat_missed = 0;
-                    stat_t0 = now_us;
-                }
-            #endif
-        }
 
-        #if LOOP_STATS_ENABLED
-            if (pending != 0) {
-                // Lectura SPI + filtros + PID + mixer + DShot de esta pasada
-                const uint32_t work_us = time_us_32() - t_work0;
-                stat_busy_us += work_us;
-                if (work_us > stat_max_us) stat_max_us = work_us;
-            }
-        #endif
-
+        
         // El ritmo lo marca el sensor: esperar el próximo DRDY, con timeout
         // para poder detectar una falla de la IMU.
         absolute_time_t limite = make_timeout_time_us(DRDY_WAIT_US);
