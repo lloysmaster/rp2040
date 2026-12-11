@@ -11,6 +11,7 @@
 #define MSP_CMD_FC_VARIANT   2u
 #define MSP_CMD_FC_VERSION   3u
 #define MSP_CMD_BOARD_INFO   4u
+#define MSP_CMD_BUILD_INFO   5u
 #define MSP_CMD_NAME        10u
 #define MSP_CMD_STATUS     101u
 #define MSP_CMD_BOXNAMES   116u
@@ -138,6 +139,14 @@ static void on_msp_request(void *context,
         case MSP_CMD_NAME:
             send_response(version, command, name, sizeof(name) - 1u, false);
             break;
+        case MSP_CMD_BUILD_INFO: {
+            uint8_t build_info[26];
+            memcpy(&build_info[0], __DATE__, 11u);
+            memcpy(&build_info[11], __TIME__, 8u);
+            memcpy(&build_info[19], "local00", 7u);
+            send_response(version, command, build_info, sizeof(build_info), false);
+            break;
+        }
         case MSP_CMD_BOARD_INFO: {
             if (!latest_snapshot_valid) {
                 send_response(version, command, NULL, 0u, true);
