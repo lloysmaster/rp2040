@@ -12,6 +12,8 @@
 #define MSP_CMD_FC_VERSION   3u
 #define MSP_CMD_NAME        10u
 #define MSP_CMD_STATUS     101u
+#define MSP_CMD_BOXNAMES   116u
+#define MSP_CMD_BOXIDS     119u
 #define MSP_CMD_ATTITUDE   108u
 #define MSP_CMD_RAW_IMU    102u
 #define MSP_CMD_RC         105u
@@ -116,8 +118,6 @@ static void on_msp_request(void *context,
                            uint16_t payload_len)
 {
     (void)context;
-    (void)payload;
-    (void)payload_len;
 
     static const uint8_t api_version[3] = { 0u, 1u, 46u };
     static const uint8_t fc_variant[4] = { 'R', 'P', 'F', 'C' };
@@ -137,8 +137,26 @@ static void on_msp_request(void *context,
         case MSP_CMD_NAME:
             send_response(version, command, name, sizeof(name) - 1u, false);
             break;
+        case MSP_CMD_BOXNAMES: {
+            if (payload_len > 1u || (payload_len == 1u && payload[0] != 0u)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            static const uint8_t box_names[] = "ARM;";
+            send_response(version, command, box_names, sizeof(box_names) - 1u, false);
+            break;
+        }
+        case MSP_CMD_BOXIDS: {
+            if (payload_len > 1u || (payload_len == 1u && payload[0] != 0u)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            static const uint8_t box_ids[] = { 0u }; /* Betaflight permanent ID: ARM */
+            send_response(version, command, box_ids, sizeof(box_ids), false);
+            break;
+        }
         case MSP_CMD_STATUS: {
-            uint8_t status[15] = {0};
+            uint8_t status[25] = {0};
             const uint16_t cycle_time = TARGET_LOOP_US;
             const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_detected ? (MSP_SENSOR_GYRO | MSP_SENSOR_ACC) : 0u;
             const uint32_t flags = latest_snapshot_valid && latest_snapshot.armed ? MSP_FLAG_ARMED : 0u;
@@ -150,7 +168,21 @@ static void on_msp_request(void *context,
             status[7] = (uint8_t)(flags >> 8);
             status[8] = (uint8_t)(flags >> 16);
             status[9] = (uint8_t)(flags >> 24);
-            status[10] = 0u;
+            status[10] = 0u;  /* PID profile index */
+            status[11] = 0u;  /* average CPU load, unavailable */
+            status[12] = 0u;
+            status[13] = 0u;  /* gyro cycle time, not separately measured */
+            status[14] = 0u;
+            status[15] = 0u;  /* no additional mode-flag bytes */
+            status[16] = 0u;  /* arming-disable flag count not exported */
+            status[17] = 0u;
+            status[18] = 0u;
+            status[19] = 0u;
+            status[20] = 0u;  /* arming-disable flags */
+            status[21] = 0u;  /* reboot required */
+            status[22] = 0u;  /* CPU temperature unavailable */
+            status[23] = 0u;
+            status[24] = 1u;  /* one rate profile */
             send_response(version, command, status, sizeof(status), false);
             break;
         }
@@ -222,7 +254,7 @@ static void on_msp_request(void *context,
         }
         case MSP_CMD_ANALOG: {
             if (!latest_snapshot_valid) { send_response(version, command, NULL, 0u, true); break; }
-            uint8_t analog[7];
+            uint8_t analog[9];
             const uint16_t consumed = latest_snapshot.capacity_mah > 65535u ? 65535u : (uint16_t)latest_snapshot.capacity_mah;
             const uint16_t current_ca = latest_snapshot.current_da > 3276u ? 32767u : (uint16_t)(latest_snapshot.current_da * 10u);
             const uint8_t voltage = latest_snapshot.voltage_dv > 255u ? 255u : (uint8_t)latest_snapshot.voltage_dv;
@@ -233,6 +265,9 @@ static void on_msp_request(void *context,
             analog[4] = 0u;
             analog[5] = (uint8_t)current_ca;
             analog[6] = (uint8_t)(current_ca >> 8);
+            const uint16_t voltage_mv = (uint16_t)(latest_snapshot.voltage_dv * 100u);
+            analog[7] = (uint8_t)voltage_mv;
+            analog[8] = (uint8_t)(voltage_mv >> 8);
             send_response(version, command, analog, sizeof(analog), false);
             break;
         }
