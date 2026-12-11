@@ -231,7 +231,18 @@ static void msp_usb_core1(void)
         tight_loop_contents();
     }
 }
-
+bool msp_usb_take_pid_update(uint8_t values[9])
+{
+    if (values == NULL) {
+        return false;
+    }
+    if (__atomic_load_n(&pid_update_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    memcpy(values, pid_update_mailbox, 9u);
+    __atomic_store_n(&pid_update_pending, 0u, __ATOMIC_RELEASE);
+    return true;
+}
 void msp_usb_start_core1(void)
 {
     usb_ready = false;
