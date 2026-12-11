@@ -14,6 +14,8 @@
 #define MSP_CMD_RX_MAP       64u
 #define MSP_CMD_SENSOR_CONFIG 96u
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
+#define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
+#define MSP2_CMD_GET_TEXT 0x3006u
 #define MSP_SENSOR_NOT_AVAILABLE 0xFFu
 #define MSP_CMD_BUILD_INFO   5u
 #define MSP_CMD_NAME        10u
@@ -224,6 +226,63 @@ static void on_msp_request(void *context,
             /* API 1.46: ACC, BARO, MAG and RANGEFINDER hardware selectors. */
             static const uint8_t sensor_config[4] = { 0u, 0u, 0u, 0u };
             send_response(version, command, sensor_config, sizeof(sensor_config), false);
+            break;
+        }
+        case MSP2_CMD_MOTOR_OUTPUT_REORDERING: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* DShot output indices 0..3 map directly to GPIO MOTOR_BASE_PIN..+3. */
+            static const uint8_t motor_order[5] = { 4u, 0u, 1u, 2u, 3u };
+            send_response(version, command, motor_order, sizeof(motor_order), false);
+            break;
+        }
+        case MSP2_CMD_GET_TEXT: {
+            if (version != MSP_PROTOCOL_V2 || payload == NULL || payload_len != 1u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* Fixed identity/profile labels; no writable text storage is exposed. */
+            static const uint8_t pilot_name[] = "";
+            static const uint8_t craft_name[] = "RP2040-FC";
+            static const uint8_t pid_profile_name[] = "Default";
+            static const uint8_t rate_profile_name[] = "Default";
+            const uint8_t *value = NULL;
+            uint8_t value_len = 0u;
+            switch (payload[0]) {
+                case 1u: /* MSP2TEXT_PILOT_NAME */
+                    value = pilot_name;
+                    value_len = (uint8_t)(sizeof(pilot_name) - 1u);
+                    break;
+                case 2u: /* MSP2TEXT_CRAFT_NAME */
+                    value = craft_name;
+                    value_len = (uint8_t)(sizeof(craft_name) - 1u);
+                    break;
+                case 3u: /* MSP2TEXT_PID_PROFILE_NAME */
+                    value = pid_profile_name;
+                    value_len = (uint8_t)(sizeof(pid_profile_name) - 1u);
+                    break;
+                case 4u: /* MSP2TEXT_RATE_PROFILE_NAME */
+                    value = rate_profile_name;
+                    value_len = (uint8_t)(sizeof(rate_profile_name) - 1u);
+                    break;
+                default:
+                    send_response(version, command, NULL, 0u, true);
+                    break;
+            }
+            if (value != NULL) {
+                uint8_t text_response[2u + 16u];
+                text_response[0] = payload[0];
+                text_response[1] = value_len;
+                if (value_len != 0u) {
+                    memcpy(&text_response[2], value, value_len);
+                }
+                send_response(version, command, text_response,
+                              (uint16_t)(2u + value_len), false);
+            }
             break;
         }
         case MSP2_CMD_SENSOR_CONFIG_ACTIVE: {
