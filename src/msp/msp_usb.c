@@ -223,7 +223,7 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_SENSOR_CONFIG: {
-            /* MPU6500 accelerometer present; no barometer, magnetometer or rangefinder. */
+            /* All-zero API 1.46 hardware selectors; this does not identify MPU6500 explicitly. */
             static const uint8_t sensor_config[4] = { 0u, 0u, 0u, 0u };
             send_response(version, command, sensor_config, sizeof(sensor_config), false);
             break;
