@@ -11,7 +11,6 @@
 #include "hal/gps/gps.h"
 #include "hal/battery/battery.h"
 #include "telemetry/telemetry.h"
-#include "debug/gyro_debug.h"
 #include "config/config.h"
 #include "diag/prearm.h"
 #include "control/motor_check.h"
@@ -70,9 +69,6 @@ int main() {
     attitude_init();
     attitude_set_mode(FLIGHT_MODE_ACRO);
     mixer_init();
-    #if GYRO_DEBUG_ENABLED
-        gyro_debug_init();
-    #endif
     const bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
     for (int i = 0; i < 4; ++i) {
         dshot_set_throttle(i, 0);
@@ -119,10 +115,6 @@ int main() {
     // desarma de inmediato.
     bool resync_imu = false;
 
-#if LOOP_STATS_ENABLED
-    uint32_t stat_busy_us = 0, stat_max_us = 0, stat_missed = 0;
-    uint32_t stat_t0 = time_us_32();
-#endif
 
     while (true) {
         // 1. Procesar datos del receptor Crossfire (No bloqueante)
@@ -145,9 +137,6 @@ int main() {
         const uint32_t t_work0 = time_us_32();
         if (pending != 0) {
             drdy_seen += pending;
-            #if LOOP_STATS_ENABLED
-                if (pending > 1) stat_missed += pending - 1;
-            #endif
 
             if (++group < LOOP_DECIMATION) {
                 // Muestra intermedia: solo se lee y acumula el giroscopio
@@ -170,9 +159,6 @@ int main() {
                     dt_s = NOMINAL_LOOP_DT_S; // primera muestra o pausa anormal
                 }
 
-                #if GYRO_DEBUG_ENABLED
-                    gyro_debug_feed(gyro_data, accel_data, dt_s);
-                #endif
 
                 // Telemetria de RPM de los ESC para el filtro RPM: solo existe
                 // con DShot bidireccional.
@@ -358,9 +344,6 @@ int main() {
             housekeeping_count = 0;
 
             // --- Debug de giroscopio y calibración (menú por puerto serie) ---
-            #if GYRO_DEBUG_ENABLED
-                gyro_debug_service(esc_armed);
-            #endif
 
             //gps_update();
             battery_update();
@@ -376,26 +359,8 @@ int main() {
             telemetry_set_status(status_text);
             telemetry_update();
 
-            #if LOOP_STATS_ENABLED
-                // Estando armado no se imprime: printf por USB bloquea el bucle
-                const uint32_t now_us = time_us_32();
-                if (now_us - stat_t0 >= LOOP_STATS_PERIOD_US) {
-                    if (!esc_armed) {
-                    }
-                    stat_busy_us = stat_max_us = stat_missed = 0;
-                    stat_t0 = now_us;
-                }
-            #endif
         }
 
-        #if LOOP_STATS_ENABLED
-            if (pending != 0) {
-                // Lectura SPI + filtros + PID + mixer + DShot de esta pasada
-                const uint32_t work_us = time_us_32() - t_work0;
-                stat_busy_us += work_us;
-                if (work_us > stat_max_us) stat_max_us = work_us;
-            }
-        #endif
 
         // El ritmo lo marca el sensor: esperar el próximo DRDY, con timeout
         // para poder detectar una falla de la IMU.
