@@ -19,6 +19,7 @@
 #include "config/loopConfig.h"
 #include "config/debugConfig.h"
 #include "diag/prearm.h"
+#include "control/motor_check.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
 #define IMU_TIMEOUT_US 10000u
@@ -107,11 +108,6 @@ int main() {
         gyro_debug_init();
     #endif
     const bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
-    for (int k = 0; k < 3; ++k) {
-    dshot_send_command(DSHOT_CMD_BEEP1);
-    sleep_ms(500);
-}
-
     for (int i = 0; i < 4; ++i) {
         dshot_set_throttle(i, 0);
     }
@@ -129,6 +125,19 @@ int main() {
     uint32_t cal_wait_t0 = time_us_32();
     bool switch_seen_low = false;
     prearm_reason_t prearm = PREARM_CAL;
+
+    // Aviso de calibración lista: dos tonos distintos de BEEP1, sin dejar de
+    // mandar señal a los ESC.
+    uint8_t beep_step = 0;          // 0 = nada, 1 = primer tono, 2 = segundo
+    uint32_t beep_t0 = 0;
+    uint8_t beep_frames = 0;
+
+#if DSHOT_BIDIRECTIONAL
+    static motor_check_t mcheck;
+    int esc_silent = 1;             // motor sin respuesta (0 = ninguno)
+    int motor_failed = 0;           // motor que no arrancó en el último armado
+#endif
+    char status_text[16] = "NO CALIB";
 
     uint32_t drdy_seen = drdy_count;   // flancos ya atendidos
     uint8_t  group = 0;                // muestras de 8 kHz juntadas para el ciclo actual
@@ -203,6 +212,7 @@ int main() {
                     uint32_t rpm;
                     const bool ok = dshot_get_rpm((uint8_t)m, &rpm);
                     attitude_set_motor_hz((uint8_t)m, ok, ok ? (float)rpm * RPM_TO_HZ : 0.0f);
+                    motor_check_reply(&mcheck, m, ok, ok ? rpm : 0, sample_us);
                 }
                 #endif
                 //attitude_estimate(accel_data, gyro_data, dt_s);
@@ -221,6 +231,11 @@ int main() {
                     if (st != MPU_CAL_RUNNING) {
                         cal_running = false;
                         print_calibration_attempt(st);
+                        if (st == MPU_CAL_OK) {
+                            beep_step = 1;
+                            beep_frames = 0;
+                            beep_t0 = time_us_32();
+                        }
                         resync_imu = true;   // el printf pudo frenar el bucle
                     }
                 }
@@ -251,6 +266,9 @@ int main() {
             switch_seen_low = true;
         }
         prearm = prearm_check(&pin);
+#if DSHOT_BIDIRECTIONAL
+        esc_silent = motor_check_silent(&mcheck, time_us_32());
+#endif
 
         // 3. Salida a los motores. DShot se envia UNA vez por ciclo de control:
         // el bucle despierta a 8 kHz y reenviar en cada despertar cortaria la
@@ -287,14 +305,41 @@ int main() {
 
                 if (!esc_armed) {
                     attitude_reset_pids();
-                    if (arm_switch && prearm == PREARM_NONE) {
+                    bool escs_ok = true;
+#if DSHOT_BIDIRECTIONAL
+                    escs_ok = esc_silent == 0;
+#endif
+                    if (arm_switch && prearm == PREARM_NONE && escs_ok) {
                         resync_imu = true;
                         if (dshot_arm()) {
                             esc_armed = true;
+                            switch_seen_low = false;   // un armado por cada subida del switch
+                            beep_step = 0;
+#if DSHOT_BIDIRECTIONAL
+                            motor_check_arm(&mcheck, time_us_32());
+                            motor_failed = 0;
+#endif
                             printf("[DEBUG] ¡Motores ARMADOS!\n");
                         }
                     }
-                    for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+                    // Pitido de calibración: el comando se repite 10 ciclos y
+                    // después se sigue con throttle cero.
+                    if (beep_step != 0 && !esc_armed) {
+                        const uint32_t t = time_us_32() - beep_t0;
+                        if (beep_frames < 10) {
+                            ++beep_frames;
+                            dshot_send_command(beep_step == 1 ? DSHOT_CMD_BEEP3 : DSHOT_CMD_BEEP5);
+                        } else {
+                            for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+                            if (t > 400000u) {
+                                beep_step = beep_step == 1 ? 2 : 0;
+                                beep_frames = 0;
+                                beep_t0 = time_us_32();
+                            }
+                        }
+                    } else {
+                        for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+                    }
                 } else {
                     if (!arm_switch) {
                         resync_imu = true;
@@ -305,6 +350,22 @@ int main() {
                         attitude_reset_pids();
                         for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
                     } else {
+#if DSHOT_BIDIRECTIONAL
+                        // Recién armado: ralentí hasta que los 4 motores giren
+                        const int bad = motor_check_spin(&mcheck, throttle_low, time_us_32());
+                        if (bad != 0) {
+                            resync_imu = true;
+                            if (dshot_disarm()) {
+                                esc_armed = false;
+                                motor_failed = bad;
+                                printf("[DEBUG] Motor %d no arranco: desarmado\n", bad);
+                            }
+                        }
+                        if (!mcheck.released) {
+                            attitude_reset_pids();
+                            for (int i = 0; i < 4; ++i) esc_throttle[i] = esc_armed ? SAFE_ARMED_IDLE_THROTTLE : 0;
+                        }
+#endif
                         for (int i = 0; i < 4; ++i) {
                             uint16_t motor_cmd = esc_throttle[i];
                             if (esc_armed && motor_cmd < SAFE_ARMED_IDLE_THROTTLE) {
@@ -342,7 +403,15 @@ int main() {
             //gps_update();
             battery_update();
             telemetry_set_armed(esc_armed);
-            telemetry_set_status(prearm_text(prearm, false));
+            snprintf(status_text, sizeof(status_text), "%s", prearm_text(prearm, false));
+#if DSHOT_BIDIRECTIONAL
+            if (motor_failed != 0) {
+                snprintf(status_text, sizeof(status_text), "M%d NO GIRO", motor_failed);
+            } else if (esc_silent != 0 && prearm == PREARM_NONE) {
+                snprintf(status_text, sizeof(status_text), "ESC M%d MUDO", esc_silent);
+            }
+#endif
+            telemetry_set_status(status_text);
             telemetry_update();
 
             #if LOOP_STATS_ENABLED

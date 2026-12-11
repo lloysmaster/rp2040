@@ -27,7 +27,9 @@
 #error "DSHOT_BIDIRECTIONAL debe ser 0 o 1"
 #endif
 
-#define DSHOT_MIN_THROTTLE       60u
+/* Ralentí armado y mínimo del mixer. 48 es throttle cero: 158 es ~5,5 %.
+ * Con menos, un motor puede no arrancar o frenarse en vuelo. */
+#define DSHOT_MIN_THROTTLE       158u
 #define DSHOT_MAX_THROTTLE       2047u
 
 #define DSHOT_CMD_MOTOR_STOP     0u

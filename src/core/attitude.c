@@ -59,6 +59,9 @@ static float angle_yaw = 0.0f;
 #define ATTITUDE_COMPLEMENTARY_TAU_S 0.245f
 #define PI_F 3.14159265359f
 
+// Valor CRSF de throttle bajo el cual no se acumula el término I
+#define THROTTLE_I_RESET 250u
+
 // ---------------------------------------------------------------------------
 // Cadena de filtros del giro según el modo de DShot (se puede sobrescribir
 // cualquiera de estos valores con -D al compilar).
@@ -337,11 +340,20 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
     const float desired_pitch = RC_SIGN_PITCH * rc_rate_cached(1, rc_data->channels[RC_CHANNEL_PITCH]);
     const float desired_yaw   = RC_SIGN_YAW   * rc_rate_cached(2, rc_data->channels[RC_CHANNEL_YAW]);
 
+    const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
+
+    // Con el throttle abajo el dron está apoyado y no puede corregir: sin esto
+    // el término I se acumula y sale de golpe al acelerar.
+    if (rc_throttle < THROTTLE_I_RESET) {
+        roll_pid.integral = 0.0f;
+        pitch_pid.integral = 0.0f;
+        yaw_pid.integral = 0.0f;
+    }
+
     output->roll_output = (int32_t)pid_update_fixed(&roll_pid, desired_roll, roll_rate, filtered_q[0], dt_s);
     output->pitch_output = (int32_t)pid_update_fixed(&pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s);
     output->yaw_output = (int32_t)pid_update_fixed(&yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s);
 
-    const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
     const uint16_t throttle_min = 172u;
     const uint16_t throttle_max = 1811u;
     if (rc_throttle <= throttle_min) {
