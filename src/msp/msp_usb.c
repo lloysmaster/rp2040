@@ -924,20 +924,22 @@ static void on_msp_request(void *context,
                 break;
             }
 
+            bool values_valid = true;
             for (uint8_t motor = 0; motor < 4u; ++motor) {
                 const uint16_t value = (uint16_t)payload[2u * motor] |
                     ((uint16_t)payload[2u * motor + 1u] << 8);
                 if (value < 1000u || value > 2000u) {
-                    __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
-                    expected = 0u;
-                    send_response(version, command, NULL, 0u, true);
+                    values_valid = false;
                     break;
                 }
                 motor_test_mailbox[motor] = value;
             }
-            if (expected == 0u) {
+            if (!values_valid) {
+                __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+                send_response(version, command, NULL, 0u, true);
                 break;
             }
+
             __atomic_store_n(&motor_test_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
             break;
