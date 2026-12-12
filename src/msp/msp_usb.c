@@ -275,7 +275,7 @@ static void on_msp_request(void *context,
                 0u, 0u,                                      /* yaw_lowpass_hz */
                 0u, 0u, 0u, 0u,                              /* gyro soft notch 1 */
                 0u, 0u, 0u, 0u,                              /* D-term notch */
-                0u, 0u,                                      /* gyro soft notch 2 */
+                0u, 0u, 0u, 0u,                          /* gyro soft notch 2 */
                 2u,                                         /* dterm_lpf1_type = PT2 */
                 0u,                                         /* gyro_hardware_lpf = NORMAL */
                 0u,                                         /* deprecated 32 kHz LPF */
