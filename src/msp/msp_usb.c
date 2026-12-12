@@ -14,6 +14,7 @@
 #define MSP_CMD_LOOP_TIME     73u
 #define MSP_CMD_BLACKBOX_CONFIG 80u
 #define MSP_CMD_RC_DEADBAND 125u
+#define MSP_CMD_MOTOR_TELEMETRY 139u
 #define MSP_CMD_RX_MAP       64u
 #define MSP_CMD_FEATURE_CONFIG 36u
 #define MSP_CMD_ACC_TRIM 240u
@@ -409,6 +410,41 @@ static void on_msp_request(void *context,
                 motors[2u * i + 1u] = (uint8_t)(external >> 8);
             }
             send_response(version, command, motors, sizeof(motors), false);
+            break;
+        }
+        case MSP_CMD_MOTOR_TELEMETRY: {
+            if (payload_len != 0u || !latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* API 1.46: motor count, then RPM U32, invalid telemetry U16,
+             * temperature U8, voltage/current/consumption U16 per motor.
+             * Only mechanical RPM is available from bidirectional DShot.
+             * Telemetry validity statistics and extended ESC fields are not
+             * implemented; 10000 matches Betaflight's DShot default when
+             * telemetry statistics are unavailable.
+             */
+            uint8_t telemetry[1u + 4u * 13u] = {0};
+            telemetry[0] = 4u;
+            uint16_t offset = 1u;
+            for (uint8_t motor = 0; motor < 4u; ++motor) {
+                const uint32_t rpm = latest_snapshot.motor_rpm[motor];
+                telemetry[offset++] = (uint8_t)rpm;
+                telemetry[offset++] = (uint8_t)(rpm >> 8);
+                telemetry[offset++] = (uint8_t)(rpm >> 16);
+                telemetry[offset++] = (uint8_t)(rpm >> 24);
+                telemetry[offset++] = 0x10u; /* invalid telemetry: 100.00% */
+                telemetry[offset++] = 0x27u;
+                telemetry[offset++] = 0u; /* ESC temperature unavailable */
+                telemetry[offset++] = 0u; /* ESC voltage unavailable */
+                telemetry[offset++] = 0u;
+                telemetry[offset++] = 0u; /* ESC current unavailable */
+                telemetry[offset++] = 0u;
+                telemetry[offset++] = 0u; /* ESC consumption unavailable */
+                telemetry[offset++] = 0u;
+            }
+            send_response(version, command, telemetry, sizeof(telemetry), false);
             break;
         }
         case MSP_CMD_STATUS:
