@@ -24,12 +24,18 @@ typedef struct {
     float prev_setpoint;
     float ff_filtered;
     bool  ff_primed;
+    // I-term Relax: congela la integracion durante movimientos rapidos del setpoint.
+    float iterm_prev_setpoint;
+    float iterm_relax_rate;
+    bool  iterm_relax_enabled;
+    bool  iterm_setpoint_primed;
 } pid_t;
 
 // pid_init ya configura el filtro D con LOOP_FREQ_HZ (y resetea su estado).
 void pid_init(pid_t *pid, float kp, float ki, float kd, float max_output, float max_integral);
 void pid_set_d_filter(pid_t *pid, float cutoff_hz, float fs_hz);
 void pid_set_ff(pid_t *pid, float kff, float max_ff_term);
+void pid_set_iterm_relax(pid_t *pid, bool enabled, float setpoint_rate_rad_s);
 void pid_reset(pid_t *pid);
 
 // measurement_q es la misma medición en Q16.16 (evita float -> fixed en cada ciclo).
