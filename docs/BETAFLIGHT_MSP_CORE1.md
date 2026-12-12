@@ -49,6 +49,12 @@
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
 | SET_PID | 202 | Acepta 15 bytes; exige LEVEL/MAG en cero y encola los 9 bytes R/P/Y; Core 0 aplica solo si continúa desarmado |
 
+## Consultas evaluadas y no implementadas
+
+- `MSP_RX_CONFIG(44)`: CRSF está fijado como transporte y el firmware no mantiene un objeto RX configurable con todos los campos requeridos por Betaflight (umbrales, límites de pulso, interpolación y opciones extendidas). No se responde con defaults inventados.
+- `MSP_ARMING_CONFIG(61)`: los campos Betaflight de auto-disarm, kill-switch y small-angle no corresponden al prearm actual. El firmware tiene motivos de inhibición propios (`NO_RC`, `IMU`, `CAL`, `DSHOT`, switch alto y throttle bajo), pero aún no los exporta como modelo MSP de configuración.
+- `MSP_FAILSAFE_CONFIG(75)` y `MSP_RXFAIL_CONFIG(77)`: actualmente hay timeout CRSF fijo de 200 ms y desarme al perder enlace; no hay configuración MSP de acciones, tiempos ni valores failsafe por canal.
+
 ## Escala PID legacy
 
 Las ganancias internas son `float` y no tienen la misma escala que Betaflight. Se usa una conversión propia, no una equivalencia matemática con los PID nativos de Betaflight:
