@@ -348,6 +348,61 @@ static void test_pid_tuning_read_commands(void)
     CHECK(err && len == 0u, "SIMPLIFIED_TUNING debe rechazar payload");
 }
 
+static void test_msp_set_motor(void)
+{
+    uint8_t len;
+    bool err;
+    uint16_t values[4] = {0};
+    uint8_t payload[8] = {
+        0xE8u, 0x03u, /* 1000: stop */
+        0xE8u, 0x03u, /* 1000: stop */
+        0xDCu, 0x05u, /* 1500 */
+        0xD0u, 0x07u  /* 2000 */
+    };
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    latest_snapshot.rc_connected = true;
+    latest_snapshot.imu_healthy = true;
+    latest_snapshot.calibration_valid = true;
+    latest_snapshot.dshot_ok = true;
+    latest_snapshot.rc_channels[RC_CHANNEL_ARM] = PREARM_ARM_SWITCH_MIN;
+    latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] = PREARM_THROTTLE_MAX - 1u;
+
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(!err && len == 0u, "SET_MOTOR válido debe responder ACK");
+    CHECK(msp_usb_take_motor_test(values), "SET_MOTOR no publicó mailbox");
+    CHECK(values[0] == 1000u && values[1] == 1000u &&
+          values[2] == 1500u && values[3] == 2000u,
+          "SET_MOTOR valores incorrectos: %u %u %u %u",
+          values[0], values[1], values[2], values[3]);
+    CHECK(!msp_usb_take_motor_test(values), "SET_MOTOR mailbox no se consumió");
+
+    payload[0] = 0xE7u; payload[1] = 0x03u; /* 999: fuera de rango */
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR inválido sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar valor menor a 1000");
+
+    payload[0] = 0xE8u; payload[1] = 0x03u;
+    latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] = PREARM_THROTTLE_MAX;
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR throttle alto sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar throttle no bajo");
+
+    latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] = PREARM_THROTTLE_MAX - 1u;
+    latest_snapshot.rc_channels[RC_CHANNEL_ARM] = PREARM_ARM_SWITCH_MIN + 1u;
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR arm switch alto sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar switch armado");
+
+    latest_snapshot.rc_channels[RC_CHANNEL_ARM] = PREARM_ARM_SWITCH_MIN;
+    latest_snapshot.armed = true;
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR armado sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar FC armado");
+}
+
 int main(void)
 {
     test_parser_basic();
@@ -359,6 +414,7 @@ int main(void)
     test_analog_rssi();
     test_rc_tuning();
     test_pid_tuning_read_commands();
+    test_msp_set_motor();
     if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
     printf("%d fallo(s)\n", failures);
     return 1;
