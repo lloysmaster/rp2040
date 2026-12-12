@@ -1,0 +1,433 @@
+/*
+ * Pruebas de PC para MSP: parser, CRC y handlers reales de msp_usb.c
+ * (con TinyUSB reemplazado por stubs). No corre en el RP2040.
+ *
+ *   gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
+ *       tools/host_test/msp_host_test.c src/msp/msp_protocol.c -o msp_host_test
+ *   ./msp_host_test
+ */
+#include <stdio.h>
+#include <string.h>
+
+/* Se incluye el .c para alcanzar on_msp_request() y consume_snapshots(). */
+#include "src/msp/msp_usb.c"
+
+uint8_t  host_tx[4096];
+uint32_t host_tx_len;
+uint32_t tud_cdc_n_write(uint8_t itf, const void *buf, uint32_t n)
+{
+    (void)itf;
+    memcpy(&host_tx[host_tx_len], buf, n);
+    host_tx_len += n;
+    return n;
+}
+
+static int failures;
+#define CHECK(cond, ...) do { if (!(cond)) { ++failures; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static uint16_t build_v1(uint8_t *f, uint8_t cmd, const uint8_t *p, uint8_t len)
+{
+    f[0] = '$'; f[1] = 'M'; f[2] = '<'; f[3] = len; f[4] = cmd;
+    uint8_t ck = (uint8_t)(len ^ cmd);
+    for (uint8_t i = 0; i < len; ++i) { f[5 + i] = p[i]; ck ^= p[i]; }
+    f[5 + len] = ck;
+    return (uint16_t)(6u + len);
+}
+
+static uint16_t build_v2(uint8_t *f, uint16_t cmd, const uint8_t *p, uint16_t len)
+{
+    f[0] = '$'; f[1] = 'X'; f[2] = '<'; f[3] = 0;
+    f[4] = (uint8_t)cmd; f[5] = (uint8_t)(cmd >> 8);
+    f[6] = (uint8_t)len; f[7] = (uint8_t)(len >> 8);
+    if (len) memcpy(&f[8], p, len);
+    f[8 + len] = msp_crc8_dvb_s2(&f[3], 5u + len);
+    return (uint16_t)(9u + len);
+}
+
+/* Envia una consulta por el parser real y deja la respuesta en host_tx. */
+static bool request_v1(uint8_t cmd, const uint8_t *p, uint8_t len)
+{
+    uint8_t f[64];
+    const uint16_t n = build_v1(f, cmd, p, len);
+    host_tx_len = 0;
+    msp_parser_feed(&parser, f, n, on_msp_request, NULL);
+    return host_tx_len != 0;
+}
+
+/* Valida la trama de respuesta v1 y devuelve el payload. */
+static const uint8_t *reply_v1(uint8_t cmd, uint8_t *len_out, bool *error)
+{
+    CHECK(host_tx_len >= 6, "respuesta corta (%u)", host_tx_len);
+    CHECK(host_tx[0] == '$' && host_tx[1] == 'M', "cabecera");
+    *error = host_tx[2] == '!';
+    const uint8_t len = host_tx[3];
+    CHECK(host_tx[4] == cmd, "cmd %u != %u", host_tx[4], cmd);
+    CHECK(host_tx_len == (uint32_t)(6u + len), "largo total");
+    uint8_t ck = 0;
+    for (uint32_t i = 3; i < 5u + len; ++i) ck ^= host_tx[i];
+    CHECK(ck == host_tx[5u + len], "checksum de respuesta");
+    *len_out = len;
+    return &host_tx[5];
+}
+
+static void publish(bool armed, uint32_t block)
+{
+    msp_snapshot_t s;
+    memset(&s, 0, sizeof(s));
+    s.armed = armed;
+    s.arming_block_flags = block;
+    s.imu_healthy = true;
+    msp_usb_publish_snapshot(&s);
+    consume_snapshots();
+}
+
+static uint32_t status_disable_flags(uint8_t cmd, uint8_t *count_out)
+{
+    uint8_t len; bool err;
+    CHECK(request_v1(cmd, NULL, 0), "sin respuesta a STATUS");
+    const uint8_t *p = reply_v1(cmd, &len, &err);
+    CHECK(!err && len == 24, "STATUS len=%u err=%d", len, err);
+    *count_out = p[16];
+    return (uint32_t)p[17] | ((uint32_t)p[18] << 8) | ((uint32_t)p[19] << 16) | ((uint32_t)p[20] << 24);
+}
+
+static void test_parser_resync(void)
+{
+    /* "$M" + "$" (direccion invalida pero inicio de trama nueva) + "M<..." */
+    uint8_t good[16];
+    const uint16_t n = build_v1(good, 1u, NULL, 0u);   /* API_VERSION */
+    uint8_t stream[32] = { '$', 'M' };
+    memcpy(&stream[2], good, n);                        /* good[0] == '$' */
+    host_tx_len = 0;
+    msp_parser_init(&parser);
+    msp_parser_feed(&parser, stream, (size_t)(2u + n), on_msp_request, NULL);
+    CHECK(host_tx_len == 9u, "trama tras '$M' basura perdida (tx=%u)", host_tx_len);
+    CHECK(parser.frames_ok == 1u, "frames_ok=%u", parser.frames_ok);
+    CHECK(parser.frames_bad == 1u, "frames_bad=%u", parser.frames_bad);
+}
+
+static void test_parser_basic(void)
+{
+    msp_parser_init(&parser);
+    uint8_t len; bool err;
+    CHECK(request_v1(1u, NULL, 0u), "API_VERSION sin respuesta");
+    const uint8_t *p = reply_v1(1u, &len, &err);
+    CHECK(!err && len == 3 && p[0] == 0 && p[1] == 1 && p[2] == 46, "API 1.46");
+
+    /* La webapp oficial exige FC_VARIANT="BTFL" para habilitar la UI completa. */
+    CHECK(request_v1(2u, NULL, 0u), "FC_VARIANT sin respuesta");
+    const uint8_t *variant = reply_v1(2u, &len, &err);
+    CHECK(!err && len == 4u && memcmp(variant, "BTFL", 4u) == 0,
+          "FC_VARIANT debe anunciar BTFL para la UI oficial");
+
+    /* checksum malo: no responde */
+    uint8_t f[16]; const uint16_t n = build_v1(f, 1u, NULL, 0u);
+    f[n - 1] ^= 0x55u;
+    host_tx_len = 0;
+    msp_parser_feed(&parser, f, n, on_msp_request, NULL);
+    CHECK(host_tx_len == 0u, "respondio con checksum malo");
+
+    /* MSPv2: SENSOR_CONFIG_ACTIVE */
+    uint8_t f2[16];
+    const uint16_t n2 = build_v2(f2, 0x300Au, NULL, 0u);
+    host_tx_len = 0;
+    msp_parser_feed(&parser, f2, n2, on_msp_request, NULL);
+    CHECK(host_tx_len == 9u + 5u, "v2 sensor config active len=%u", host_tx_len);
+    CHECK(host_tx[0] == '$' && host_tx[1] == 'X' && host_tx[2] == '>', "v2 cabecera");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 5u) == host_tx[13], "crc v2");
+
+    /* payload sobredimensionado: se descarta sin respuesta */
+    uint8_t big[8] = { '$', 'M', '<', 255u, 1u };
+    host_tx_len = 0;
+    msp_parser_feed(&parser, big, 5, on_msp_request, NULL);
+    CHECK(host_tx_len == 0u && parser.frames_oversize >= 1u, "oversize no contado");
+}
+
+static void test_arming_flags(void)
+{
+    uint8_t count;
+    msp_parser_init(&parser);
+    memset(&latest_snapshot, 0, sizeof(latest_snapshot));
+    latest_snapshot_valid = false;
+    snapshot_read_index = snapshot_write_index = 0;
+
+    /* Sin snapshot: ningun motivo, pero la cantidad de bits ya es la de BF 4.5.2 */
+    CHECK(status_disable_flags(101u, &count) == 0u && count == 26u, "sin snapshot count=%u", count);
+
+    struct { uint32_t in; uint32_t out; const char *name; } t[] = {
+        { 0u,                       0u,           "ninguno" },
+        { PREARM_FLAG_IMU,          1u << 0,      "NO_GYRO" },
+        { PREARM_FLAG_NO_RC,        1u << 2,      "RX_FAILSAFE" },
+        { PREARM_FLAG_THROTTLE,     1u << 7,      "THROTTLE" },
+        { PREARM_FLAG_CAL,          1u << 12,     "CALIBRATING" },
+        { PREARM_FLAG_ESC_SILENT,   1u << 20,     "DSHOT_TELEM" },
+        { PREARM_FLAG_DSHOT,        1u << 24,     "MOTOR_PROTOCOL" },
+        { PREARM_FLAG_SWITCH_HIGH,  1u << 25,     "ARM_SWITCH" },
+        { PREARM_FLAG_NO_RC | PREARM_FLAG_CAL | PREARM_FLAG_SWITCH_HIGH,
+          (1u << 2) | (1u << 12) | (1u << 25), "combinado" },
+    };
+    for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); ++i) {
+        publish(false, t[i].in);
+        for (int k = 0; k < 2; ++k) {
+            const uint8_t cmd = k ? 150u : 101u;   /* STATUS y STATUS_EX */
+            const uint32_t got = status_disable_flags(cmd, &count);
+            CHECK(got == t[i].out && count == 26u, "%s cmd=%u: got 0x%08x esperado 0x%08x",
+                  t[i].name, cmd, got, t[i].out);
+        }
+    }
+    /* Armado: nunca hay inhibiciones aunque el snapshot traiga bits */
+    publish(true, PREARM_FLAG_NO_RC | PREARM_FLAG_THROTTLE);
+    CHECK(status_disable_flags(101u, &count) == 0u, "armado debe dar 0");
+    uint8_t len; bool err;
+    const uint8_t *p = reply_v1(101u, &len, &err);
+    CHECK((p[6] & 1u) == 1u, "bit ARM no activo");
+}
+
+static void test_prearm_equivalence(void)
+{
+    /* prearm_flags() es nulo si y solo si prearm_check() devuelve NONE. */
+    for (unsigned m = 0; m < 128u; ++m) {
+        prearm_in_t in = {
+            .rc_connected = m & 1u, .imu_ok = m & 2u, .cal_ok = m & 4u,
+            .dshot_ok = m & 8u, .arm_switch = m & 16u, .throttle_low = m & 32u,
+            .switch_seen_low = m & 64u
+        };
+        const bool none = prearm_check(&in) == PREARM_NONE;
+        CHECK(none == (prearm_flags(&in) == 0u), "m=0x%02x check=%d flags=0x%x", m, (int)prearm_check(&in), prearm_flags(&in));
+    }
+}
+
+static void test_rx_configuration(void)
+{
+    uint8_t len; bool err;
+    msp_parser_init(&parser);
+    CHECK(request_v1(44u, NULL, 0u), "RX_CONFIG sin respuesta");
+    const uint8_t *p = reply_v1(44u, &len, &err);
+    CHECK(!err && len == 38u, "RX_CONFIG len=%u", len);
+    CHECK(p[0] == 9u, "RX provider=%u, esperado CRSF(9)", p[0]);
+    CHECK((uint16_t)(p[1] | ((uint16_t)p[2] << 8)) == 1900u, "RX maxcheck");
+    CHECK((uint16_t)(p[3] | ((uint16_t)p[4] << 8)) == 1500u, "RX midrc");
+    const uint16_t expected_mincheck = crsf_to_pwm(PREARM_THROTTLE_MAX);
+    CHECK((uint16_t)(p[5] | ((uint16_t)p[6] << 8)) == expected_mincheck,
+          "RX mincheck=%u, esperado %u",
+          (uint16_t)(p[5] | ((uint16_t)p[6] << 8)), expected_mincheck);
+
+    CHECK(request_v1(50u, NULL, 0u), "RSSI_CONFIG sin respuesta");
+    p = reply_v1(50u, &len, &err);
+    CHECK(!err && len == 1u && p[0] == 0u, "RSSI_CONFIG");
+
+    CHECK(request_v1(34u, NULL, 0u), "MODE_RANGES sin respuesta");
+    p = reply_v1(34u, &len, &err);
+    CHECK(!err && len == 4u, "MODE_RANGES len=%u", len);
+    CHECK(p[0] == 0u && p[1] == 0u && p[2] == 36u && p[3] == 48u,
+          "ARM debe estar en AUX1, 1800..2100 us");
+
+    const uint8_t bad_payload = 1u;
+    CHECK(request_v1(44u, &bad_payload, 1u), "RX_CONFIG inválido sin respuesta");
+    (void)reply_v1(44u, &len, &err);
+    CHECK(err && len == 0u, "RX_CONFIG debe rechazar payload");
+}
+
+static void test_battery_configuration(void)
+{
+    uint8_t len; bool err;
+    msp_parser_init(&parser);
+
+    CHECK(request_v1(32u, NULL, 0u), "BATTERY_CONFIG sin respuesta");
+    const uint8_t *p = reply_v1(32u, &len, &err);
+    CHECK(!err && len == 13u, "BATTERY_CONFIG len=%u", len);
+    CHECK(p[0] == (uint8_t)((BATTERY_CELL_MIN_MV + 50u) / 100u),
+          "BATTERY_CONFIG min cell");
+    CHECK(p[1] == (uint8_t)((BATTERY_CELL_MAX_MV + 50u) / 100u),
+          "BATTERY_CONFIG max cell");
+    CHECK(p[2] == 0u && p[3] == 0u && p[4] == 0u,
+          "BATTERY_CONFIG warning/capacity deben estar deshabilitados");
+    CHECK(p[5] == 1u && p[6] == 0u,
+          "BATTERY_CONFIG fuentes ADC/NONE");
+    CHECK((uint16_t)(p[7] | ((uint16_t)p[8] << 8)) == BATTERY_CELL_MIN_MV,
+          "BATTERY_CONFIG min mV");
+    CHECK((uint16_t)(p[9] | ((uint16_t)p[10] << 8)) == BATTERY_CELL_MAX_MV,
+          "BATTERY_CONFIG max mV");
+    CHECK(p[11] == 0u && p[12] == 0u,
+          "BATTERY_CONFIG warning mV deshabilitado");
+
+    CHECK(request_v1(40u, NULL, 0u), "CURRENT_METER_CONFIG sin respuesta");
+    p = reply_v1(40u, &len, &err);
+    CHECK(!err && len == 1u && p[0] == 0u,
+          "CURRENT_METER_CONFIG debe anunciar cero sensores");
+}
+
+static void test_analog_rssi(void)
+{
+    uint8_t len; bool err;
+    publish(false, 0u);
+    latest_snapshot.rc_connected = true;
+    latest_snapshot.rc_link_stats_valid = true;
+    latest_snapshot.rc_link_quality = 75u;
+    CHECK(request_v1(110u, NULL, 0u), "ANALOG sin respuesta");
+    const uint8_t *p = reply_v1(110u, &len, &err);
+    const uint16_t rssi = (uint16_t)(p[3] | ((uint16_t)p[4] << 8));
+    CHECK(!err && len == 9u && rssi == 767u, "ANALOG RSSI=%u, esperado 767", rssi);
+}
+
+static void test_rc_tuning(void)
+{
+    uint8_t len; bool err;
+    publish(false, 0u);
+    CHECK(request_v1(111u, NULL, 0u), "RC_TUNING sin respuesta");
+    const uint8_t *p = reply_v1(111u, &len, &err);
+    CHECK(!err && len == 23u, "RC_TUNING len=%u", len);
+    CHECK(p[6] == 50u && p[7] == 0u, "thrMid/thrExpo = %u/%u", p[6], p[7]);
+    for (int axis = 0; axis < 3; ++axis) {
+        const uint16_t lim = (uint16_t)(p[16 + 2 * axis] | (p[17 + 2 * axis] << 8));
+        CHECK(lim == 1998u, "rate_limit[%d]=%u", axis, lim);
+    }
+    CHECK(p[22] == 0u, "rates_type");
+}
+
+static void test_pid_tuning_read_commands(void)
+{
+    uint8_t len; bool err;
+    const uint8_t *p;
+    msp_parser_init(&parser);
+
+    CHECK(request_v1(94u, NULL, 0u), "PID_ADVANCED sin respuesta");
+    p = reply_v1(94u, &len, &err);
+    CHECK(!err && len == 61u, "PID_ADVANCED len=%u", len);
+    CHECK(p[47] == 100u, "PID_ADVANCED motor_output_limit=%u", p[47]);
+
+    CHECK(request_v1(90u, NULL, 0u), "ADVANCED_CONFIG sin respuesta");
+    p = reply_v1(90u, &len, &err);
+    CHECK(!err && len == 20u, "ADVANCED_CONFIG len=%u", len);
+    CHECK(p[0] == 1u, "ADVANCED_CONFIG gyro_sync_denom");
+    CHECK(p[1] == (uint8_t)(MPU_SAMPLE_HZ / LOOP_FREQ_HZ),
+          "ADVANCED_CONFIG pid_process_denom=%u", p[1]);
+    CHECK(p[3] == 6u, "ADVANCED_CONFIG protocol debe ser DShot300");
+    CHECK((uint16_t)(p[6] | ((uint16_t)p[7] << 8)) ==
+          (uint16_t)((((DSHOT_MIN_THROTTLE - 48u) * 10000u) +
+                      ((DSHOT_MAX_THROTTLE - 48u) / 2u)) /
+                     (DSHOT_MAX_THROTTLE - 48u)),
+          "ADVANCED_CONFIG digital idle");
+    CHECK((uint16_t)(p[13] | ((uint16_t)p[14] << 8)) ==
+          (uint16_t)((GYRO_CALIBRATION_LOOP_SAMPLES * 100u) / LOOP_FREQ_HZ),
+          "ADVANCED_CONFIG calibration duration");
+
+    CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG sin respuesta");
+    p = reply_v1(131u, &len, &err);
+    CHECK(!err && len == 10u, "MOTOR_CONFIG len=%u", len);
+    CHECK((uint16_t)(p[0] | ((uint16_t)p[1] << 8)) == 1000u,
+          "MOTOR_CONFIG minthrottle legacy");
+    CHECK((uint16_t)(p[2] | ((uint16_t)p[3] << 8)) == 2000u,
+          "MOTOR_CONFIG maxthrottle legacy");
+    CHECK((uint16_t)(p[4] | ((uint16_t)p[5] << 8)) == 1000u,
+          "MOTOR_CONFIG mincommand legacy");
+    CHECK(p[6] == 4u && p[7] == (uint8_t)DSHOT_MOTOR_POLE_COUNT,
+          "MOTOR_CONFIG motor count/poles");
+    CHECK(p[8] == (DSHOT_BIDIRECTIONAL ? 1u : 0u) && p[9] == 0u,
+          "MOTOR_CONFIG telemetry/ESC sensor");
+
+    CHECK(request_v1(140u, NULL, 0u), "SIMPLIFIED_TUNING sin respuesta");
+    p = reply_v1(140u, &len, &err);
+    CHECK(!err && len == 53u, "SIMPLIFIED_TUNING len=%u", len);
+    CHECK(p[0] == 0u && p[1] == 100u && p[17] == 0u && p[18] == 100u &&
+          p[35] == 0u && p[36] == 100u,
+          "SIMPLIFIED_TUNING slider modes/multipliers");
+    CHECK((uint16_t)(p[19] | ((uint16_t)p[20] << 8)) ==
+          (uint16_t)PID_D_FILTER_CUTOFF_HZ,
+          "SIMPLIFIED_TUNING D-term cutoff");
+    CHECK((uint16_t)(p[37] | ((uint16_t)p[38] << 8)) ==
+          (uint16_t)GYRO_PT1_CUTOFF_HZ,
+          "SIMPLIFIED_TUNING gyro LPF1");
+    CHECK((uint16_t)(p[39] | ((uint16_t)p[40] << 8)) ==
+          (uint16_t)GYRO_LPF2_CUTOFF_HZ,
+          "SIMPLIFIED_TUNING gyro LPF2");
+
+    const uint8_t bad_payload = 0u;
+    CHECK(request_v1(140u, &bad_payload, 1u), "SIMPLIFIED_TUNING payload inválido sin respuesta");
+    (void)reply_v1(140u, &len, &err);
+    CHECK(err && len == 0u, "SIMPLIFIED_TUNING debe rechazar payload");
+}
+
+static void test_msp_set_motor(void)
+{
+    uint8_t len;
+    bool err;
+    uint16_t values[4] = {0};
+    uint8_t payload[16] = {
+        0xE8u, 0x03u, /* 1000: stop */
+        0xE8u, 0x03u, /* 1000: stop */
+        0xDCu, 0x05u, /* 1500 */
+        0xD0u, 0x07u, /* 2000 */
+        0xFFu, 0xFFu, /* slots 5..8: ignored by this four-motor target */
+        0xFFu, 0xFFu,
+        0xFFu, 0xFFu,
+        0xFFu, 0xFFu
+    };
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    latest_snapshot.rc_connected = true;
+    latest_snapshot.imu_healthy = true;
+    latest_snapshot.calibration_valid = true;
+    latest_snapshot.dshot_ok = true;
+    latest_snapshot.rc_channels[RC_CHANNEL_ARM] = PREARM_ARM_SWITCH_MIN;
+    latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] = PREARM_THROTTLE_MAX - 1u;
+
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(!err && len == 0u, "SET_MOTOR válido debe responder ACK");
+    CHECK(msp_usb_take_motor_test(values), "SET_MOTOR no publicó mailbox");
+    CHECK(values[0] == 1000u && values[1] == 1000u &&
+          values[2] == 1500u && values[3] == 2000u,
+          "SET_MOTOR valores incorrectos: %u %u %u %u",
+          values[0], values[1], values[2], values[3]);
+    CHECK(!msp_usb_take_motor_test(values), "SET_MOTOR mailbox no se consumió");
+
+    const uint8_t short_payload[6] = {
+        0xE8u, 0x03u, 0xE8u, 0x03u, 0xE8u, 0x03u
+    };
+    CHECK(request_v1(214u, short_payload, sizeof(short_payload)),
+          "SET_MOTOR corto sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar payload más corto que cuatro motores");
+
+    payload[0] = 0xE7u; payload[1] = 0x03u; /* 999: fuera de rango */
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR inválido sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar valor menor a 1000");
+
+    payload[0] = 0xE8u; payload[1] = 0x03u;
+    latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] = PREARM_THROTTLE_MAX;
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR throttle alto sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar throttle no bajo");
+
+    latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] = PREARM_THROTTLE_MAX - 1u;
+    latest_snapshot.rc_channels[RC_CHANNEL_ARM] = PREARM_ARM_SWITCH_MIN + 1u;
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR arm switch alto sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar switch armado");
+
+    latest_snapshot.rc_channels[RC_CHANNEL_ARM] = PREARM_ARM_SWITCH_MIN;
+    latest_snapshot.armed = true;
+    CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR armado sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar FC armado");
+}
+
+int main(void)
+{
+    test_parser_basic();
+    test_parser_resync();
+    test_arming_flags();
+    test_prearm_equivalence();
+    test_rx_configuration();
+    test_battery_configuration();
+    test_analog_rssi();
+    test_rc_tuning();
+    test_pid_tuning_read_commands();
+    test_msp_set_motor();
+    if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
+    printf("%d fallo(s)\n", failures);
+    return 1;
+}

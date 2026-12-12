@@ -41,6 +41,9 @@ static float angle_roll = 0.0f;
 static float angle_pitch = 0.0f;
 static float angle_yaw = 0.0f;
 
+/* Cuaternión mundo->cuerpo: w, x, y, z. */
+static float attitude_q[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+
 
 #define PI_F 3.14159265359f
 
@@ -78,6 +81,16 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) 
     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
     return PID_STATUS_OK;
 }
+bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff) {
+    if (axis > 2u) return false;
+    const pid_t *pid = axis_pid[axis];
+    if (kp != NULL) *kp = pid->kp;
+    if (ki != NULL) *ki = pid->ki;
+    if (kd != NULL) *kd = pid->kd;
+    if (kff != NULL) *kff = pid->kff;
+    return true;
+}
+
 static float rc_to_rate(uint16_t channel) {
     // 1. Clampear a límites físicos del receptor
     if (channel < CRSF_CHANNEL_MIN) channel = CRSF_CHANNEL_MIN;
@@ -202,6 +215,10 @@ void attitude_init(void) {
     angle_roll = 0.0f;
     angle_pitch = 0.0f;
     angle_yaw = 0.0f;
+    attitude_q[0] = 1.0f;
+    attitude_q[1] = 0.0f;
+    attitude_q[2] = 0.0f;
+    attitude_q[3] = 0.0f;
     attitude_ready = true;
 }
 
@@ -214,38 +231,108 @@ flight_mode_t attitude_get_mode(void) {
 }
 
 void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) {
-    if (accel == NULL || gyro == NULL || dt_s <= 0.0f) {
+    if (accel == NULL || gyro == NULL || !isfinite(dt_s) ||
+        dt_s <= 0.0f || dt_s > 0.05f) {
         return;
     }
 
+    /*
+     * q representa la rotación mundo->cuerpo. El MPU entrega el vector de
+     * fuerza específica apuntando hacia arriba: en reposo es (0, 0, -1) g.
+     * Por eso el vector de referencia usado aquí es el "up" del mundo.
+     *
+     * El cuaternión se integra con -omega (rotación inversa) porque representa
+     * mundo->cuerpo. Las velocidades del MPU ya están expresadas en los ejes
+     * del cuerpo y en rad/s.
+     */
     const float ax = q16_to_float(accel[0]);
     const float ay = q16_to_float(accel[1]);
     const float az = q16_to_float(accel[2]);
+    float gx = q16_to_float(gyro[0]);
+    float gy = q16_to_float(gyro[1]);
+    float gz = q16_to_float(gyro[2]);
 
-    const float roll_rate  = q16_to_float(gyro[0]); // Ya está en rad/s
-    const float pitch_rate = q16_to_float(gyro[1]); // Ya está en rad/s
-    const float yaw_rate   = q16_to_float(gyro[2]); // Ya está en rad/s
-
-    // Predicción por integración del giroscopio
-    float roll = angle_roll + roll_rate * dt_s;
-    float pitch = angle_pitch + pitch_rate * dt_s;
-    angle_yaw += yaw_rate * dt_s;
-
-    // Corrección con el acelerómetro solo si el módulo está cerca de 1 g
     const float accel_magnitude = sqrtf(ax * ax + ay * ay + az * az);
-    if (accel_magnitude > 0.7f && accel_magnitude < 1.3f) {
-        const float roll_acc = atan2f(ay, az);
-        const float pitch_acc = atan2f(-ax, sqrtf(ay * ay + az * az));
-        const float alpha = ATTITUDE_COMPLEMENTARY_TAU_S /
-                            (ATTITUDE_COMPLEMENTARY_TAU_S + dt_s);
-        roll = alpha * roll + (1.0f - alpha) * roll_acc;
-        pitch = alpha * pitch + (1.0f - alpha) * pitch_acc;
+    if (isfinite(accel_magnitude) &&
+        accel_magnitude > 0.7f && accel_magnitude < 1.3f) {
+        const float inv_accel = 1.0f / accel_magnitude;
+        const float mx = ax * inv_accel;
+        const float my = ay * inv_accel;
+        const float mz = az * inv_accel;
+
+        /* Up del mundo expresado en el cuerpo según la actitud estimada. */
+        const float qw = attitude_q[0];
+        const float qx = attitude_q[1];
+        const float qy = attitude_q[2];
+        const float qz = attitude_q[3];
+        const float ux = -2.0f * (qx * qz + qw * qy);
+        const float uy = -2.0f * (qy * qz - qw * qx);
+        const float uz = -1.0f + 2.0f * (qx * qx + qy * qy);
+
+        /* Error vectorial: acelerómetro medido x up estimado. */
+        const float ex = my * uz - mz * uy;
+        const float ey = mz * ux - mx * uz;
+        const float ez = mx * uy - my * ux;
+
+        /*
+         * Ganancia proporcional equivalente a la constante de tiempo del
+         * filtro complementario anterior. No se integra el error: sin una
+         * referencia absoluta no se debe corregir el yaw con acelerómetro.
+         */
+        const float kp = 1.0f / ATTITUDE_COMPLEMENTARY_TAU_S;
+        gx += kp * ex;
+        gy += kp * ey;
+        gz += kp * ez;
     }
 
-    angle_roll = roll;
-    angle_pitch = pitch;
+    /* q_dot = -0.5 * [0, omega] * q (q es mundo->cuerpo). */
+    const float qw = attitude_q[0];
+    const float qx = attitude_q[1];
+    const float qy = attitude_q[2];
+    const float qz = attitude_q[3];
+    const float half_dt = 0.5f * dt_s;
 
-    // El yaw se integra sin referencia absoluta: se normaliza a [-pi, pi]
+    attitude_q[0] += half_dt * (gx * qx + gy * qy + gz * qz);
+    attitude_q[1] -= half_dt * (gx * qw + gy * qz - gz * qy);
+    attitude_q[2] -= half_dt * (-gx * qz + gy * qw + gz * qx);
+    attitude_q[3] -= half_dt * (gx * qy - gy * qx + gz * qw);
+
+    /* Normalizar evita que el error numérico cambie la norma del cuaternión. */
+    const float q_norm = sqrtf(attitude_q[0] * attitude_q[0] +
+                               attitude_q[1] * attitude_q[1] +
+                               attitude_q[2] * attitude_q[2] +
+                               attitude_q[3] * attitude_q[3]);
+    if (!isfinite(q_norm) || q_norm < 1.0e-6f) {
+        attitude_q[0] = 1.0f;
+        attitude_q[1] = 0.0f;
+        attitude_q[2] = 0.0f;
+        attitude_q[3] = 0.0f;
+        angle_roll = 0.0f;
+        angle_pitch = 0.0f;
+        return;
+    }
+    const float inv_q_norm = 1.0f / q_norm;
+    attitude_q[0] *= inv_q_norm;
+    attitude_q[1] *= inv_q_norm;
+    attitude_q[2] *= inv_q_norm;
+    attitude_q[3] *= inv_q_norm;
+
+    const float qw_n = attitude_q[0];
+    const float qx_n = attitude_q[1];
+    const float qy_n = attitude_q[2];
+    const float qz_n = attitude_q[3];
+
+    angle_roll = atan2f(2.0f * (qw_n * qx_n + qy_n * qz_n),
+                        1.0f - 2.0f * (qx_n * qx_n + qy_n * qy_n));
+
+    float sin_pitch = 2.0f * (qw_n * qy_n - qz_n * qx_n);
+    if (sin_pitch > 1.0f) sin_pitch = 1.0f;
+    if (sin_pitch < -1.0f) sin_pitch = -1.0f;
+    angle_pitch = -asinf(sin_pitch);
+
+    /* q es mundo->cuerpo; se invierte yaw para conservar el signo previo. */
+    angle_yaw = -atan2f(2.0f * (qw_n * qz_n + qx_n * qy_n),
+                        1.0f - 2.0f * (qy_n * qy_n + qz_n * qz_n));
     while (angle_yaw > PI_F) angle_yaw -= 2.0f * PI_F;
     while (angle_yaw < -PI_F) angle_yaw += 2.0f * PI_F;
 }

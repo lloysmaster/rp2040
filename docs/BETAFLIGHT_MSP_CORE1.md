@@ -1,0 +1,317 @@
+# MSP / USB en RP2040
+
+## Arquitectura
+
+- Core 0 conserva IMU/DRDY, SPI/DMA, filtros, PID, mixer, DShot, failsafe, calibración y generación de snapshots.
+- Core 1 es propietario de TinyUSB y ejecuta `tusb_init()`, `tud_task()`, parser MSP y TX/RX CDC.
+- Core 0 publica snapshots mediante una cola SPSC acotada; si está llena descarta la muestra nueva y nunca espera al USB.
+- Core 1 no lee estructuras internas mutables del control, MPU, RC ni batería.
+- La cadena RC usa `CRSF_CHANNELS_PACKED` para los 16 canales y `LINK_STATISTICS` para validar el enlace ESP-NOW real. El receptor ESP32 continúa enviando canales de failsafe cuando pierde el emisor; por eso un flujo RC fresco no basta para considerar conectado el enlace.
+- No se usa `stdio_init_all()` ni `printf` USB en el camino de vuelo.
+
+## Comandos implementados
+
+| Comando | Código | Estado |
+|---|---:|---|
+| API_VERSION | 1 | Responde API 1.46 |
+| FC_VARIANT | 2 | `BTFL` como identificador de compatibilidad exigido por la webapp oficial; no certifica compatibilidad funcional completa |
+| FC_VERSION | 3 | Versión provisional 0.1.0 |
+| LOOP_TIME | 73 | Periodo nominal del lazo en microsegundos (`TARGET_LOOP_US`, actualmente 500 us) |
+| BLACKBOX_CONFIG | 80 | 11 bytes API 1.46; declara Blackbox no soportado y sin dispositivo/configuración |
+| FILTER_CONFIG | 92 | 49 bytes API 1.46; lectura de filtros reales: gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz y RPM notch (3 armónicos, mínimo 80 Hz); respuesta USB confirmada; sin setters |
+| NAME | 10 | `RP2040-FC` |
+| BOARD_INFO | 4 | Identidad estática disponible incluso antes del primer snapshot; flags dinámicos de calibración/DShot e IMU se informan cuando hay snapshot |
+| BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
+| STATUS | 101 | 24 bytes API 1.46: ciclo nominal, sensores, ARM y motivos de inhibición de armado (ver «Motivos de inhibición»); carga/temperatura a cero |
+| STATUS_EX | 150 | 24 bytes API 1.46; un perfil PID y un perfil de rates; mismos motivos de inhibición que STATUS |
+| RAW_IMU | 102 | Acelerómetro 512 cuentas/g, gyro grados/s, mag cero |
+| RC | 105 | 16 canales CRSF convertidos a 1000–2000 us |
+| ATTITUDE | 108 | Roll/pitch en décimas de grado; yaw en grados |
+| ANALOG | 110 | 9 bytes API 1.46: voltaje, mAh, RSSI derivado de uplink LQ (0..1023), corriente y voltaje en centivoltios; RSSI cero sin enlace válido |
+| VOLTAGE_METERS | 128 | Medidor de batería ID 10; tensión en décimas de voltio |
+| CURRENT_METERS | 129 | Medidor de batería ID 10; consumo en mAh y corriente en mA; corriente cero mientras el sensor siga deshabilitado |
+| PID | 112 | 15 bytes: ROLL/PITCH/YAW y LEVEL/MAG en cero; conversión legacy propia |
+| PIDNAMES | 117 | Nombres de las cinco entradas PID legacy |
+| RC_TUNING | 111 | Rates legacy Betaflight 4.5.x, 23 bytes; solo lectura, derivados de `config.h`; gas lineal (mid 50, expo 0) y sin límite de tasa (1998) |
+| MIXER_CONFIG | 42 | Quad-X (mixerMode 3), sin inversión de dirección yaw; solo lectura |
+| MOTOR | 104 | 8 valores U16; cuatro motores DShot convertidos a escala externa 1000–2000, cuatro canales restantes en cero |
+| MOTOR_TELEMETRY | 139 | RPM mecánicas cacheadas de DShot bidireccional; campos extendidos ESC no disponibles; estadísticas de validez no implementadas (invalidPct 10000) |
+| MODE_RANGES | 34 | Un modo ARM en AUX1 (canal RC 5), rango Betaflight 1800..2100 us |
+| RX_CONFIG | 44 | 38 bytes API 1.46; proveedor CRSF (9), solo lectura; rango 1000..2000 us y mincheck derivado del umbral real de prearm; maxcheck solo compatibilidad |
+| BATTERY_CONFIG | 32 | 13 bytes API 1.46; límites reales 3,4–4,2 V/celda; fuente de tensión ADC; sin capacidad nominal ni umbral de aviso configurados |
+| CURRENT_METER_CONFIG | 40 | Un byte con cantidad de sensores 0; el sensor ADC de corriente está deshabilitado |
+| RSSI_CONFIG | 50 | RSSI recibido desde CRSF LINK_STATISTICS; ningún canal AUX asignado (0) |
+| RX_MAP | 64 | Mapeo AETR directo de ocho canales |
+| RC_DEADBAND | 125 | 5 bytes en cero: el firmware no aplica deadband de sticks/yaw, poshold ni throttle 3D |
+| SENSOR_ALIGNMENT | 126 | 7 bytes API 1.41+: gyro/ACC `CW270_DEG_FLIP` (8), sin MAG; un gyro detectado/seleccionado; respuesta USB confirmada |
+| FEATURE_CONFIG | 36 | Máscara de 32 bits en cero; no se anuncian funciones Betaflight mediante feature flags |
+| ACC_TRIM | 240 | Dos trims de acelerómetro (pitch, roll) en cero; no hay ajuste de trim implementado |
+| SENSOR_CONFIG | 96 | 4 bytes API 1.46; selectores de hardware genéricos (sin selección explícita) |
+| MSP2_SENSOR_CONFIG_ACTIVE | 0x300A | 5 bytes API 1.46; informa MPU6500/MPU9250 y acelerómetro según WHO_AM_I; barómetro, magnetómetro y rangefinder como no disponibles |
+| MSP2_COMMON_SERIAL_CONFIG | 0x1009 | Lista USB VCP (MSP) y UART0 (CRSF RX); UART1/GPS no se anuncia porque no está inicializado; respuesta USB confirmada; no implementa SET_SERIAL_CONFIG |
+| MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
+| MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
+| BOXNAMES | 116 | Único modo anunciado: `ARM;` |
+| BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
+| SET_PID | 202 | Acepta 15 bytes; exige LEVEL/MAG en cero y encola los 9 bytes R/P/Y; Core 0 aplica solo si continúa desarmado |
+
+## Consultas evaluadas y no implementadas
+
+- `MSP_ARMING_CONFIG(61)`: los campos Betaflight de auto-disarm, kill-switch y small-angle no corresponden al prearm actual. El firmware tiene motivos de inhibición propios (`NO_RC`, `IMU`, `CAL`, `DSHOT`, switch alto y throttle bajo), pero aún no los exporta como modelo MSP de configuración.
+- `MSP_FAILSAFE_CONFIG(75)` y `MSP_RXFAIL_CONFIG(77)` siguen sin implementarse: el failsafe real es una pérdida de enlace detectada por `LINK_STATISTICS`/LQ o por timeout de tramas, que bloquea el armado y provoca desarme; no existe una tabla Betaflight editable de acciones, tiempos o valores failsafe por canal.
+- `MSP_PID_CONTROLLER(59)`: no se anuncia como Betaflight. Betaflight 4.5.2 usa `PID_CONTROLLER_BETAFLIGHT = 1`, pero el lazo RP2040 es un controlador propio con derivada sobre medición, filtros PT2, anti-windup y feedforward propios. Responder 1 sería una identificación falsa; MSP no define un ID estándar para este controlador personalizado.
+- `MSP_VOLTAGE_METER_CONFIG(56)`: no implementado. Los valores nominales R1/R2 y constantes del ADC no constituyen una calibración Betaflight validada (`vbatscale`, `vbatresdivval`, `vbatresdivmultiplier`). No convertir el divisor en parámetros MSP supuestos ni tocar la lectura existente.
+- `MSP_CURRENT_METER_CONFIG(40)` anuncia cero sensores: el ADC de corriente está deshabilitado y no existe calibración de escala/offset.
+
+## Escala PID legacy
+
+Las ganancias internas son `float` y no tienen la misma escala que Betaflight. Se usa una conversión propia, no una equivalencia matemática con los PID nativos de Betaflight:
+
+- P: 0–255 ↔ 0–`PID_KP_MAX` (250).
+- I: 0–255 ↔ 0–`PID_KI_MAX` (150).
+- D: 0–255 ↔ 0–1,0.
+- Feedforward no está en el payload legacy y se conserva.
+
+Los cambios son volátiles y se pierden al reiniciar.
+
+## Rates RC (solo lectura)
+
+`MSP_RC_TUNING` devuelve el perfil legacy de Betaflight 4.5.x (23 bytes, API 1.43+). Se deriva de `RC_RATE`, `RC_EXPO` y `RC_SUPER_RATE`; roll, pitch y yaw comparten los valores actuales. `rates_type` se anuncia como BETAFLIGHT legacy. El gas es lineal: la curva se informa con los neutros de Betaflight (`thrMid8=50`, `thrExpo8=0`); TPA se informa en cero y el throttle limit se anuncia desactivado. Los límites de tasa por eje se informan como 1998 deg/s (el máximo de Betaflight, equivalente a «sin límite»): un 0 se leería como un límite de 0 deg/s. `MSP_SET_RC_TUNING` (204) no está implementado y debe ser rechazado. La equivalencia presupone la base de 200 deg/s usada por el algoritmo actual (`RC_BASE_RATE_DPS`). La respuesta de SET_PID confirma que la petición entró en el buzón, no que Core 0 haya terminado de aplicarla. Core 0 vuelve a comprobar armado y descarta una petición si el estado ya cambió.
+
+## Actitud e IMU
+
+- El estimador complementario corre a 500 Hz, promediando cuatro ciclos del lazo de 2 kHz. Esto añade cálculo en Core 0, pero no trabajo USB.
+- `MSP_ATTITUDE` usa los ángulos publicados por Core 0.
+- `MSP_RAW_IMU` usa los valores Q16.16 del último ciclo de control convertidos a 512 cuentas/g y grados/s. El magnetómetro se informa como cero porque no hay hardware magnético.
+- `MSP_STATUS`/`MSP_STATUS_EX`: ACC bit 0 y GYRO bit 5 solo cuando la IMU está operativa; el único flag de modo es ARM, anunciado mediante BOXNAMES/BOXIDS y MODE_RANGES. Carga y temperatura no medidas se informan en cero. Los motivos de inhibición de armado se exportan como se describe abajo. STATUS_EX anuncia un perfil PID y uno de rates.
+- La conexión RC exige tramas de canales recientes (200 ms), estadísticas de enlace recientes (300 ms) y uplink LQ mayor que cero. El receptor ESP32 envía `LINK_STATISTICS` cada 100 ms; al perder ESP-NOW pone LQ a cero aunque siga enviando canales CRSF de failsafe.
+- La detección de pérdida ESP-NOW no es instantánea: el receptor original conserva `linkUp` durante `LINK_TIMEOUT_MS = 500 ms` desde el último paquete válido. Luego envía LQ=0 en la siguiente trama de estadísticas (periodo de 100 ms). Sin modificar el `.ino` del receptor, el RP2040 puede tardar aproximadamente 500–600 ms desde el último paquete ESP-NOW en activar `RX_FAILSAFE` y desarmar. Además, el receptor calcula uplink LQ en ventanas de 1 s, por lo que tras el arranque o una reconexión puede tardar hasta el siguiente cierre de ventana en volver a permitir el armado.
+
+## Motivos de inhibición de armado
+
+`MSP_STATUS` y `MSP_STATUS_EX` anuncian `ARMING_DISABLE_FLAGS_COUNT = 26` (Betaflight 4.5.2) y una máscara U32 con los motivos que el firmware realmente evalúa. Core 0 calcula `prearm_flags()` (`src/diag/prearm.h`, mismas condiciones que `prearm_check()`, pero todas a la vez) y las publica en el snapshot; Core 1 solo las traduce. Es cero si y solo si el armado no está bloqueado, y siempre cero estando armado o antes del primer snapshot.
+
+| Motivo del firmware | Bit Betaflight |
+|---|---|
+| IMU sin datos (`PREARM_IMU`) | `NO_GYRO` (0) |
+| Sin enlace CRSF (`PREARM_NO_RC`) | `RX_FAILSAFE` (2) |
+| Gas no está abajo con el switch alto (`PREARM_THROTTLE`) | `THROTTLE` (7) |
+| Calibración de sensores rechazada (`PREARM_CAL`) | `CALIBRATING` (12) |
+| ESC sin respuesta DShot bidireccional (`motor_check_silent`) | `DSHOT_TELEM` (20) |
+| `dshot_init()` falló (`PREARM_DSHOT`) | `MOTOR_PROTOCOL` (24) |
+| Switch alto sin haberlo visto bajo (`PREARM_SWITCH_HIGH`) | `ARM_SWITCH` (25) |
+
+No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el firmware no evalúa esas condiciones. Un fallo de arranque de motor tras armar (`motor_failed`) desarma pero no es una inhibición previa y no se exporta.
+
+## Limitaciones
+
+- `MSP_FC_VARIANT` devuelve `BTFL` porque la webapp oficial bloquea la interfaz completa para cualquier otro identificador y deriva a CLI. Es una declaración de compatibilidad de interfaz/MSP, no equivale a ejecutar Betaflight ni garantiza que todas sus páginas u operaciones estén implementadas. El identificador de placa en `MSP_BOARD_INFO` permanece `RPFC` y el nombre de placa sigue siendo `RP2040-FC`.
+- No están implementados calibración/configuración de sensores, OSD, Blackbox, GPS, modos Betaflight ni persistencia de parámetros.
+- `MSP_FILTER_CONFIG` (92) es solo lectura: informa los cortes y tipos de la cadena real del gyro/D-term y los parámetros del filtro RPM. Los campos de yaw LPF, notches estáticos, LPF dinámicos y notch dinámico se informan en cero porque no están activos en la configuración actual. `MSP_SET_FILTER_CONFIG` (93) no está implementado.
+- `MSP_MOTOR` refleja los últimos valores de throttle solicitados a DShot por Core 0; el valor 0 representa motor detenido y los valores activos se convierten desde el rango DShot de throttle 48–2047 a la escala externa MSP 1000–2000. No es una medición física de RPM ni confirma que el ESC haya ejecutado la orden.
+- `MSP_MOTOR_TELEMETRY` (139) publica el último RPM mecánico válido decodificado por DShot bidireccional mediante el snapshot Core 0→Core 1. Temperatura, voltaje, corriente y consumo ESC no están disponibles. `invalidPct=10000` indica que no se implementan estadísticas de validez, siguiendo el valor por defecto de Betaflight cuando estas estadísticas no están compiladas; no debe interpretarse como una medición estadística real de pérdida. La trama de consulta fue verificada por USB: cuatro entradas, RPM cero en reposo y campos ESC extendidos en cero.
+- `MSP_FILTER_CONFIG` (92) informa la cadena real. El campo `gyro_hardware_lpf=3` corresponde al modo experimental de Betaflight, que en MPU6500 aplica `DLPF_CFG=7` (bypass); no confundirlo con LPF normal de 256 Hz.
+- `MSP_PID_ADVANCED` (94, 61 bytes), `MSP_ADVANCED_CONFIG` (90, 20 bytes), `MSP_MOTOR_CONFIG` (131, 10 bytes) y `MSP_SIMPLIFIED_TUNING` (140, 53 bytes) son de solo lectura para permitir que la webapp oficial cargue PID Tuning. Los parámetros avanzados que el firmware no implementa se informan neutros/inactivos; los sliders simplificados se anuncian desactivados y sus cortes reflejan los filtros fijos reales. En `MOTOR_CONFIG`, minthrottle/maxthrottle/mincommand son valores PWM legacy de compatibilidad (1000/2000/1000), no los límites DShot; el protocolo DShot300, cuatro motores, 14 polos y telemetría bidireccional sí reflejan la configuración real. Sus setters siguen sin implementarse y deben devolver error.
+- La escritura PID es una conversión de compatibilidad legacy, no los mismos coeficientes ni el mismo comportamiento que Betaflight.
+- El menú interactivo `gyro_debug` no está conectado al firmware principal.
+- Solo hay un CDC, dedicado a MSP; no mezclar logs con este canal. `MSP2_COMMON_SERIAL_CONFIG` informa el VCP como puerto 20 con función MSP y UART0 como primer UART Betaflight (ID 0) con función RX_SERIAL. Los índices de baudrate de esta respuesta no codifican la velocidad CRSF de 420000 baud; no se anuncia UART1/GPS porque no está inicializado. `MSP2_COMMON_SET_SERIAL_CONFIG` no está implementado.
+- Los VID/PID actuales son de desarrollo y deben sustituirse por identificadores legítimos antes de distribuir hardware.
+
+## Pruebas de PC
+
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, las lecturas `PID_ADVANCED`, `ADVANCED_CONFIG`, `MOTOR_CONFIG` y `SIMPLIFIED_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+
+```
+gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
+    tools/host_test/msp_host_test.c src/msp/msp_protocol.c -o msp_host_test && ./msp_host_test
+```
+
+No sustituye las pruebas de banco: no hay USB, tiempos ni Core 0 reales.
+
+## Registro de validaciones USB realizadas
+
+Las siguientes consultas se ejecutaron físicamente contra la placa por USB y sus respuestas fueron revisadas. Se consideran **validadas a nivel de trama/respuesta**; esto no equivale a validar toda la función física que los datos representan.
+
+| Comando | Código | Resultado comprobado | Alcance / observación |
+|---|---:|---|---|
+| RC_TUNING | 111 | Respuesta de 23 bytes y checksum correcto | Tasas legacy leídas correctamente |
+| MOTOR | 104 | Respuesta de 16 bytes y checksum correcto | Validado únicamente en reposo; no es una prueba de ESC/DShot |
+| FILTER_CONFIG | 92 | Respuesta USB recibida y estructura revisada | Solo lectura |
+| SENSOR_ALIGNMENT | 126 | Respuesta USB recibida y estructura revisada | Alineación reportada por firmware |
+| COMMON_SERIAL_CONFIG | 0x1009 | Respuesta USB recibida y estructura revisada | VCP/MSP y UART0/CRSF |
+| BATTERY_CONFIG | 32 | 13 bytes, campos y checksum correctos | Límites 3,4–4,2 V/celda; ADC; corriente NONE |
+| CURRENT_METER_CONFIG | 40 | 1 byte, valor cero y checksum correcto | Cero sensores de corriente |
+| ANALOG | 110 | 9 bytes y checksum correctos | Lectura de tensión coherente entre los dos campos de tensión |
+| VOLTAGE_METERS | 128 | 2 bytes y checksum correctos | Medidor ID 10 |
+| CURRENT_METERS | 129 | 5 bytes y checksum correctos | Medidor ID 10; consumo y corriente en cero |
+
+### Tramas USB registradas
+
+Las siguientes son las respuestas exactas recibidas y decodificadas:
+
+- `MSP_RC_TUNING(111)`: `24 4D 3E 17 6F 64 14 46 46 46 00 00 00 00 00 14 64 64 14 00 64 00 00 00 00 00 00 00 2A`.
+- `MSP_MOTOR(104)`, en reposo: `24 4D 3E 10 68 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 78`.
+- `MSP_BATTERY_CONFIG(32)`: `24 4D 3E 0D 20 22 2A 00 00 00 01 00 48 0D 68 10 00 00 19`. Payload de 13 bytes; checksum `19`.
+- `MSP_CURRENT_METER_CONFIG(40)`: `24 4D 3E 01 28 00 29`. Payload `00`; checksum `29`.
+- `MSP_ANALOG(110)`: `24 4D 3E 09 6E BC 00 00 00 00 00 00 58 07 84`. Tensión reportada: 18,8 V en ambos campos.
+- `MSP_VOLTAGE_METERS(128)`: `24 4D 3E 02 80 0A BC 34`. Medidor 10, 18,8 V.
+- `MSP_CURRENT_METERS(129)`: `24 4D 3E 05 81 0A 00 00 00 00 8E`. Medidor 10, consumo y corriente en cero.
+
+Los checksums de las tramas anteriores coinciden con el cálculo MSP v1. En `ANALOG`, la tensión de 18,8 V también coincide con `VOLTAGE_METERS`; esta validación confirma la codificación y consistencia de MSP, no la exactitud metrológica del ADC.
+
+## Resultado de la primera tanda de consultas agrupadas
+
+Se enviaron 20 consultas MSPv1, tres consultas MSPv2 sin payload y cuatro variantes de `GET_TEXT`. Se recibieron **21 de 27 respuestas**. Todas las respuestas recibidas tienen longitud/framing y checksum o CRC correctos; no se detectaron tramas corruptas.
+
+### MSPv1 recibidos y validados
+
+| Comando | ID | Resultado |
+|---|---:|---|
+| API_VERSION | 1 | 3 bytes: API 1.46 |
+| FC_VARIANT | 2 | 4 bytes: `BTFL` (identificador de compatibilidad de la webapp) |
+| FC_VERSION | 3 | 3 bytes: versión 0.1.0 |
+| BOARD_INFO | 4 | 74 bytes; identidad de placa RPFC/RP2040-FC, firma vacía, MCU type 254, sample rate 8000, problemas 0, un dispositivo SPI y cero I2C |
+| BUILD_INFO | 5 | 26 bytes; fecha/hora de compilación y revisión `local00` |
+| NAME | 10 | 9 bytes: `RP2040-FC` |
+| MODE_RANGES | 34 | 4 bytes: ARM en AUX1, pasos 36–48 (1800–2100 us) |
+| FEATURE_CONFIG | 36 | 4 bytes en cero |
+| MIXER_CONFIG | 42 | 2 bytes: Quad-X (3), yaw no invertido |
+| RX_CONFIG | 44 | 38 bytes; CRSF, maxcheck 1900, midrc 1500, mincheck 1001, rango 1000–2000 us |
+| RSSI_CONFIG | 50 | 1 byte en cero; sin canal AUX de RSSI |
+| RX_MAP | 64 | 8 bytes: mapeo directo 0,1,2,3,4,5,6,7 |
+| LOOP_TIME | 73 | 2 bytes `F4 01` = 500 us |
+| BOXIDS | 119 | 1 byte: ID ARM = 0 |
+
+### Cierre de las seis respuestas inicialmente pendientes
+
+Se repitieron las seis consultas en una tanda separada. Esta vez se recibieron las seis respuestas; todas tienen framing MSPv1, longitud declarada y XOR correctos. Los payloads coinciden byte por byte con los handlers de `src/msp/msp_usb.c`.
+
+| Comando | Respuesta recibida | Decodificación |
+|---|---|---|
+| BLACKBOX_CONFIG (80) | `24 4D 3E 0B 50 00 00 00 00 00 00 00 00 00 00 00 5B` | 11 bytes cero; Blackbox no configurado/no soportado. XOR `5B`. |
+| SENSOR_CONFIG (96) | `24 4D 3E 04 60 00 00 00 00 64` | 4 selectores genéricos en cero. XOR `64`. |
+| BOXNAMES (116) | `24 4D 3E 04 74 41 52 4D 3B 15` | ASCII `ARM;`; único modo anunciado. XOR `15`. |
+| PIDNAMES (117) | `24 4D 3E 19 75 52 4F 4C 4C 3B 50 49 54 43 48 3B 59 41 57 3B 4C 45 56 45 4C 3B 4D 41 47 3B 5E` | ASCII `ROLL;PITCH;YAW;LEVEL;MAG;`. XOR `5E`. |
+| RC_DEADBAND (125) | `24 4D 3E 05 7D 00 00 00 00 00 78` | 5 bytes cero; sin deadband configurado. XOR `78`. |
+| ACC_TRIM (240) | `24 4D 3E 04 F0 00 00 00 00 F4` | 4 bytes cero; trims pitch/roll neutros. XOR `F4`. |
+
+Con esta repetición quedan recibidas y validadas las 27 respuestas de la primera tanda agrupada: 20 consultas MSPv1 y 7 consultas MSPv2/GET_TEXT en total. La primera captura había entregado 21/27; la repetición cerró las seis MSPv1 que faltaban. Esto valida trama y correspondencia del payload con el handler, no la funcionalidad física de subsistemas que no están implementados (por ejemplo Blackbox o trim editable).
+
+### MSPv2 recibidos y validados
+
+- `COMMON_SERIAL_CONFIG(0x1009)`: payload de 20 bytes; dos puertos, VCP ID 20 con función MSP y UART0 ID 0 con función RX_SERIAL.
+- `SENSOR_CONFIG_ACTIVE(0x300A)`: payload `07 08 FF FF FF`; gyro MPU6500, ACC MPU6500, BARO/MAG/RANGEFINDER no disponibles.
+- `MOTOR_OUTPUT_REORDERING(0x3001)`: payload `04 00 01 02 03`; cuatro salidas, orden directo 0,1,2,3.
+
+### MSPv2 GET_TEXT recibidos y validados
+
+- Selección 1 (pilot): payload `01 00`; nombre vacío.
+- Selección 2 (craft): payload `02 09 52 50 32 30 34 30 2D 46 43`; `RP2040-FC`.
+- Selección 3 (PID profile): payload `03 07 44 65 66 61 75 6C 74`; `Default`.
+- Selección 4 (rate profile): payload `04 07 44 65 66 61 75 6C 74`; `Default`.
+
+### Respuestas exactas capturadas
+
+Las siguientes tramas se conservaron tal como fueron recibidas. Cada respuesta MSPv1 tiene XOR correcto y cada respuesta MSPv2 tiene CRC8 DVB-S2 correcto.
+
+```
+24 4D 3E 03 01 00 01 2E 2D
+24 4D 3E 04 02 52 50 46 43 01
+24 4D 3E 03 03 00 01 00 01
+24 4D 3E 4A 04 52 50 46 43 00 00 00 01 09 52 50 32 30 34 30 2D 46 43 09 52 50 32 30 34 30 20 46 43 03 44 49 59 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 FE 00 40 1F 00 00 00 00 01 00 B2
+24 4D 3E 1A 05 44 65 63 20 31 31 20 32 30 32 36 32 33 3A 32 35 3A 34 39 6C 6F 63 61 6C 30 30 3D
+24 4D 3E 09 0A 52 50 32 30 34 30 2D 46 43 2F
+24 4D 3E 04 22 00 00 24 30 32
+24 4D 3E 04 24 00 00 00 00 20
+24 4D 3E 02 2A 03 00 2B
+24 4D 3E 26 2C 09 6C 07 DC 05 E9 03 00 E8 03 D0 07 00 00 E8 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 8C
+24 4D 3E 01 32 00 33
+24 4D 3E 08 40 00 01 02 03 04 05 06 07 48
+24 4D 3E 02 49 F4 01 BE
+24 4D 3E 01 77 00 76
+
+24 58 3E 00 09 10 14 00 02 14 01 00 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00 00 99
+24 58 3E 00 0A 30 05 00 07 08 FF FF FF 03
+24 58 3E 00 01 30 05 00 04 00 01 02 03 93
+
+24 58 3E 00 06 30 02 00 01 00 8B
+24 58 3E 00 06 30 0B 00 02 09 52 50 32 30 34 30 2D 46 43 B0
+24 58 3E 00 06 30 09 00 03 07 44 65 66 61 75 6C 74 29
+24 58 3E 00 06 30 09 00 04 07 44 65 66 61 75 6C 74 AC
+```
+
+## Resultado de la tanda B — estado y telemetría
+
+Se enviaron las 11 consultas únicas previstas. En la captura inicial, `VOLTAGE_METERS(128)` apareció dos veces y faltó `CURRENT_METERS(129)`; en la captura complementaria se recibió `CURRENT_METERS(129)` y se repitió `FILTER_CONFIG(92)`. Por tanto, quedaron cubiertos los 11 comandos distintos.
+
+**Resultado: 10 respuestas validadas a nivel de trama y payload; 1 respuesta incompleta (RC).** No se declara fallo del handler para RC porque la captura está truncada.
+
+| Comando | Trama recibida | Resultado |
+|---|---|---|
+| STATUS (101) | `24 4D 3E 18 65 F4 01 00 00 21 00 00 00 00 00 00 00 00 00 00 00 1A 04 00 00 00 00 00 00 B7` | 24 bytes; ciclo 500 us, sensores `0x0021`, flags de armado 0, 26 bits de inhibición y máscara `0x00000004`. XOR correcto. |
+| STATUS_EX (150) | `24 4D 3E 18 96 F4 01 00 00 21 00 00 00 00 00 00 00 00 01 00 00 1A 04 00 00 00 00 00 00 45` | 24 bytes; coherente con STATUS; un perfil PID y perfil rates 0. XOR correcto. |
+| RAW_IMU (102) | `24 4D 3E 12 66 FD FF 06 00 FC FD 00 00 00 00 00 00 00 00 00 00 00 00 71` | 18 bytes; ACC `(-3, 6, -516)`, gyro y magnetómetro en cero. XOR correcto. |
+| RC (105) | `24 4D 3E 20 69 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 49` | **Incompleta**: longitud declara 32 bytes, pero solo hay 30 bytes de payload (15 canales); tamaño total 36 en vez de 38. XOR calculado sobre lo capturado `A2`, recibido `49`. Repetir consulta; no clasificar como fallo de firmware. |
+| ATTITUDE (108) | `24 4D 3E 06 6C 00 07 06 00 4B 01 21` | 6 bytes; roll 1792 decigrados (179,2°), pitch 6 decigrados (0,6°), yaw 331°. XOR correcto. |
+| PID (112) | `24 4D 3E 0F 70 94 AA 14 94 AA 14 B8 88 00 00 00 00 00 00 00 4F` | 15 bytes; cinco tripletas PID. XOR correcto. |
+| VOLTAGE_METERS (128) | `24 4D 3E 02 80 0A BC 34` | 2 bytes; medidor 10, 18,8 V. XOR correcto. |
+| CURRENT_METERS (129) | `24 4D 3E 05 81 0A 00 00 00 00 8E` | 5 bytes; medidor 10, consumo y corriente cero. XOR correcto. |
+| ANALOG (110) | `24 4D 3E 09 6E BC 00 00 00 00 00 00 58 07 84` | 9 bytes; tensión 18,8 V, consumo/RSSI/corriente cero y tensión centivoltios 1880. XOR correcto. |
+| FILTER_CONFIG (92) | `24 4D 3E 31 5C 64 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 03 00 64 00 DC 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 03 50 00 00 00 00 86` | 49 bytes; estructura y campos coinciden con el handler de esta rama. XOR correcto. |
+| SENSOR_ALIGNMENT (126) | `24 4D 3E 07 7E 08 08 00 01 00 08 00 70` | 7 bytes: `08 08 00 01 00 08 00`. XOR correcto. |
+
+### Coherencia cruzada y alcance
+
+- STATUS y STATUS_EX comparten ciclo de 500 us, sensores `0x0021`, flags de armado cero y máscara de inhibición `0x00000004` (bit RX_FAILSAFE). STATUS_EX informa un perfil PID; STATUS conserva el campo de gyro cycle time no medido. Se registra lo que MSP exporta, sin validar el receptor ni su lógica.
+- ANALOG y VOLTAGE_METERS informan 18,8 V. CURRENT_METERS y los campos de corriente/consumo de ANALOG son cero, coherente con el medidor de corriente deshabilitado.
+- RAW_IMU y ATTITUDE son respuestas estructuralmente válidas; sus valores no se usan aquí para certificar la calibración física, orientación o precisión del estimador.
+- La consulta RC queda pendiente de repetición por truncamiento de la captura.
+
+La tanda valida framing, longitudes, XOR y correspondencia de los payloads con el firmware para las diez respuestas completas. No valida metrología, recepción RC, DShot, ESC ni dinámica de vuelo.
+
+## Pruebas de banco pendientes
+
+La próxima ronda se hará por tandas, no mediante consultas sueltas. Se mantiene el alcance en MSP/Configurator: no se incluyen pruebas de vuelo, receptor/RX, DShot ni ESC.
+
+### Tanda A — identificación y configuración general
+
+Consultar en una misma sesión, con payload vacío cuando corresponda:
+
+- V1: `API_VERSION(1)`, `FC_VARIANT(2)`, `FC_VERSION(3)`, `BOARD_INFO(4)`, `BUILD_INFO(5)`, `NAME(10)`.
+- V1: `MODE_RANGES(34)`, `FEATURE_CONFIG(36)`, `MIXER_CONFIG(42)`, `RX_CONFIG(44)`, `RSSI_CONFIG(50)`, `RX_MAP(64)`.
+- V1: `LOOP_TIME(73)`, `BLACKBOX_CONFIG(80)`, `SENSOR_CONFIG(96)`, `BOXNAMES(116)`, `PIDNAMES(117)`, `BOXIDS(119)`.
+- V1: `RC_DEADBAND(125)`, `ACC_TRIM(240)`.
+- V2: `COMMON_SERIAL_CONFIG(0x1009)`, `SENSOR_CONFIG_ACTIVE(0x300A)`, `MOTOR_OUTPUT_REORDERING(0x3001)`, `GET_TEXT(0x3006)`.
+
+`COMMON_SERIAL_CONFIG(0x1009)` ya tiene validación USB registrada; repetirlo en esta tanda sirve como comprobación cruzada de regresión. Para MSPv2 se deben generar requests con el framing y CRC8 DVB-S2 correctos; no reutilizar el framing MSPv1.
+
+### Tanda B — telemetría y estado que consume el Configurator
+
+Consultar en una misma sesión:
+
+- `STATUS(101)`, `STATUS_EX(150)`, `RAW_IMU(102)`, `RC(105)`, `ATTITUDE(108)`.
+- `PID(112)`, `VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `ANALOG(110)`.
+- `FILTER_CONFIG(92)`, `SENSOR_ALIGNMENT(126)`, `MOTOR_TELEMETRY(139)`.
+
+Las respuestas de `ANALOG(110)`, `VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `FILTER_CONFIG(92)` y `SENSOR_ALIGNMENT(126)` ya tienen validación USB registrada. En esta tanda se repetirán solo para verificar coherencia entre páginas y ausencia de regresiones; no se considerarán nuevas pruebas de DShot/ESC. `MOTOR_TELEMETRY(139)` se limitará a verificar estructura y valores de reposo, sin hacer girar motores.
+
+### Cómo entregar y evaluar la tanda
+
+1. Enviar todas las consultas indicadas en la tanda elegida y copiar las respuestas hexadecimales en el mismo orden.
+2. Separar cada respuesta con una línea o etiqueta con el comando consultado. No omitir bytes iniciales/finales.
+3. La evaluación se hará sobre el conjunto: framing, longitud, command ID, payload, endianess, checksum/CRC y coherencia entre comandos que exponen el mismo dato.
+4. Cada resultado se clasificará como **validado**, **fallido** o **no concluyente**. Una respuesta bien formada no demuestra por sí sola que el sensor o subsistema físico mida correctamente.
+5. No se declarará una tanda completa hasta revisar todas las respuestas recibidas; los comandos sin respuesta se anotarán como pendientes, no como aprobados.
+
+## Pruebas de PC
+
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+
+```
+gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \\
+    tools/host_test/msp_host_test.c src/msp/msp_protocol.c -o msp_host_test && ./msp_host_test
+```
+
+No sustituye las pruebas de banco: no hay USB, tiempos ni Core 0 reales.
+
+Las pruebas host están ampliadas para validar longitudes, campos clave, payloads inválidos, framing y XOR de las cuatro consultas nuevas. No se ha ejecutado una compilación local de esta revisión en este entorno; la integración requiere compilar y ejecutar el test host antes de cargar el firmware en la placa.

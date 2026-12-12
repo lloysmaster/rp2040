@@ -19,7 +19,14 @@
 typedef struct {
     uint16_t channels[CRSF_MAX_CHANNELS];
     bool is_connected;
-    uint32_t last_packet_time; // Para failsafe
+    uint32_t last_packet_time; // Última trama RC válida
+    bool link_stats_valid;
+    uint8_t link_rssi1;
+    uint8_t link_rssi2;
+    uint8_t link_quality;
+    int8_t link_snr;
+    uint8_t link_tx_power;
+    uint32_t last_link_stats_time;
 } crsf_data_t;
 
 typedef struct { uint8_t seq, axis; float kp, ki, kd, kff; } crsf_pid_cmd_t;

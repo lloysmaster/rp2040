@@ -63,6 +63,9 @@ typedef struct {
 // Devuelve false si el sensor no responde o no tomó la configuración.
 bool mpu_init(mpu_config_t *config);
 
+/* WHO_AM_I leído durante mpu_init(); cero si aún no se ha leído. */
+uint8_t mpu_get_who_am_i(void);
+
 /**
  * @brief Escribe un byte en un registro específico (Bloqueante estándar para configuración).
  */

@@ -12,12 +12,13 @@
 #include "hal/gps/gps.h"
 #include "hal/battery/battery.h"
 #include "telemetry/telemetry.h"
-#include "debug/gyro_debug.h"
 #include "config/config.h"
 #include "diag/prearm.h"
 #include "control/motor_check.h"
+#include "msp/msp_usb.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
+#define MSP_CORE1_HEARTBEAT_TIMEOUT_US 100000u
 #if DSHOT_BIDIRECTIONAL
 #define RPM_TO_HZ (1.0f / 60.0f)
 #endif
@@ -33,24 +34,46 @@ void gpio_callback(uint gpio, uint32_t events) {
     }
 }
 
-static void print_calibration_attempt(mpu_cal_status_t st) {
-    static const char *const text[] = {
-        "en curso", "OK", "RECHAZADA: movimiento o vibracion",
-        "RECHAZADA: girando, o sesgo demasiado grande",
-        "RECHAZADA: acelerometro inestable o distinto de 1 g"
-    };
-    const mpu_calibration_t *c = mpu_get_calibration();
-    printf("[CAL] %s\n", text[st]);
-    printf("[CAL] giro medio %+.1f %+.1f %+.1f | desvio %.1f %.1f %.1f | pico a pico %ld %ld %ld (LSB)\n",
-           (double)c->gyro_mean_lsb[0], (double)c->gyro_mean_lsb[1], (double)c->gyro_mean_lsb[2],
-           (double)c->gyro_std_lsb[0], (double)c->gyro_std_lsb[1], (double)c->gyro_std_lsb[2],
-           (long)c->gyro_spread_lsb[0], (long)c->gyro_spread_lsb[1], (long)c->gyro_spread_lsb[2]);
-    if (st == MPU_CAL_OK) {
-        // Solo sirve si el dron está nivelado: copiar en config/config.h
-        const float z = c->accel_mean_lsb[2];
-        printf("[CAL] offsets accel (si esta nivelado): X=%.0f Y=%.0f Z=%.0f\n",
-               (double)c->accel_mean_lsb[0], (double)c->accel_mean_lsb[1],
-               (double)(z - (z < 0.0f ? -ACCEL_SENSITIVITY_LSB_PER_G : ACCEL_SENSITIVITY_LSB_PER_G)));
+static uint16_t msp_motor_output[4];
+static uint32_t msp_motor_rpm[4];
+static uint16_t msp_motor_rpm_age[4];
+
+static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
+{
+    if (motor >= 4u) return;
+    msp_motor_output[motor] = dshot_set_throttle(motor, throttle) ? throttle : 0u;
+}
+
+/* Match Betaflight's DShot external conversion:
+ * 1000 = MOTOR_STOP; 1001..2000 maps to DSHOT_MIN..DSHOT_MAX.
+ */
+static uint16_t msp_motor_test_to_dshot(uint16_t external)
+{
+    if (external <= 1000u) return 0u;
+    if (external > 2000u) external = 2000u;
+
+    const uint32_t span = (uint32_t)(DSHOT_MAX_THROTTLE - DSHOT_MIN_THROTTLE);
+    return (uint16_t)(DSHOT_MIN_THROTTLE +
+        ((((uint32_t)(external - 1001u) * span) + 499u) / 999u));
+}
+
+static int16_t msp_clamp_i16(int64_t value)
+{
+    if (value > INT16_MAX) return INT16_MAX;
+    if (value < INT16_MIN) return INT16_MIN;
+    return (int16_t)value;
+}
+
+/* MSP_RAW_IMU legacy units: accelerometer 512 LSB/g, gyro degrees/s. */
+static void msp_convert_raw_imu(const q16_16 accel[3],
+                                const q16_16 gyro[3],
+                                int16_t output[9])
+{
+    for (uint8_t axis = 0; axis < 3u; ++axis) {
+        output[axis] = msp_clamp_i16((int64_t)accel[axis] / 128);
+        output[axis + 3u] = msp_clamp_i16(
+            ((int64_t)gyro[axis] * 572958ll) / 655360000ll);
+        output[axis + 6u] = 0; /* No magnetometer fitted. */
     }
 }
 
@@ -61,13 +84,6 @@ int main() {
     sleep_ms(2);
     set_sys_clock_khz(SYS_CLOCK_KHZ, true);
 #endif
-
-    //debug serial
-    stdio_init_all();
-    sleep_ms(2000); // Pausa breve
-    printf("[DEBUG] Sistema iniciando a %u MHz, bucle %u Hz, DShot %s\n",
-           (unsigned)(clock_get_hz(clk_sys) / 1000000u), (unsigned)LOOP_FREQ_HZ,
-           DSHOT_BIDIRECTIONAL ? "bidireccional (filtro RPM)" : "unidireccional (sin filtro RPM)");
 
     // --- Inicio del sensor MPU6500
     mpu_config_t cfg = {
@@ -82,7 +98,7 @@ int main() {
     };
 
     const bool imu_detected = mpu_init(&cfg);
-    printf("[DEBUG] MPU6500 %s\n", imu_detected ? "inicializado" : "NO RESPONDE: no se podra armar");
+
     mpu_enable_drdy();
 
     // La calibración del giro se hace dentro del bucle principal, se reintenta
@@ -99,20 +115,23 @@ int main() {
     attitude_init();
     attitude_set_mode(FLIGHT_MODE_ACRO);
     mixer_init();
-    #if GYRO_DEBUG_ENABLED
-        gyro_debug_init();
-    #endif
+    
     const bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
     for (int i = 0; i < 4; ++i) {
-        dshot_set_throttle(i, 0);
+        msp_dshot_set_throttle((uint8_t)i, 0u);
     }
-    printf("[DEBUG] Periféricos y motores inicializados\n");
+
+
+    // USB/MSP se inicializa y se atiende exclusivamente desde Core 1.
+    msp_usb_start_core1();
 
     uint32_t last_sample_us = time_us_32();
     static bool esc_armed = false;
     static attitude_cmd_t last_attitude_cmd = {0};
     static mixer_output_t last_motor_cmd = {0};
     uint16_t esc_throttle[4] = {0, 0, 0, 0};
+    bool msp_motor_test_active = false;
+    uint16_t msp_motor_test_values[4] = {1000u, 1000u, 1000u, 1000u};
 
     bool imu_fault = false;
 
@@ -137,20 +156,38 @@ int main() {
     uint32_t drdy_seen = drdy_count;   // flancos ya atendidos
     uint8_t  group = 0;                // muestras de 8 kHz juntadas para el ciclo actual
     uint32_t housekeeping_count = 0;
+    uint8_t attitude_sample_count = 0u;
+    int64_t attitude_estimate_accel_sum[3] = {0};
+    int64_t attitude_estimate_gyro_sum[3] = {0};
+    float attitude_estimate_dt_sum = 0.0f;
+    int16_t msp_raw_imu[9] = {0};
 
-    // Se pone en true cuando una llamada bloqueante (dshot_arm/dshot_disarm,
-    // printf por USB) pudo haber frenado el bucle. Al final de la seccion de
+    // Se pone en true cuando una operación bloqueante de motores pudo frenar el bucle. Al final de la seccion de
     // motores se resincroniza el estado del IMU: sin esto, last_sample_us
     // queda viejo, imu_stale da verdadero y salta un failsafe falso que
     // desarma de inmediato.
     bool resync_imu = false;
 
-#if LOOP_STATS_ENABLED
-    uint32_t stat_busy_us = 0, stat_max_us = 0, stat_missed = 0;
-    uint32_t stat_t0 = time_us_32();
-#endif
 
     while (true) {
+        // 0. Cambios PID recibidos por MSP: solo Core 0 toca los controladores.
+        // La petición se consume incluso armado, pero se descarta por seguridad.
+        uint8_t msp_pid_update[9];
+        if (msp_usb_take_pid_update(msp_pid_update) && !esc_armed) {
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                float kff = 0.0f;
+                (void)attitude_get_pid(axis, NULL, NULL, NULL, &kff);
+                const uint8_t p = msp_pid_update[axis * 3u];
+                const uint8_t i = msp_pid_update[axis * 3u + 1u];
+                const uint8_t d = msp_pid_update[axis * 3u + 2u];
+                (void)attitude_set_pid(axis,
+                    ((float)p / 255.0f) * PID_KP_MAX,
+                    ((float)i / 255.0f) * PID_KI_MAX,
+                    ((float)d / 255.0f) * 1.0f,
+                    kff);
+            }
+        }
+
         // 1. Procesar datos del receptor Crossfire (No bloqueante)
         const crsf_data_t* rc_data = crsf_get_data();
         if (crsf_update()) {
@@ -168,13 +205,9 @@ int main() {
         // 2. Procesar datos del MPU (Acelerómetro y Giroscopio)
         bool control_ran = false;
         const uint32_t pending = drdy_count - drdy_seen;
-        const uint32_t t_work0 = time_us_32();
         if (pending != 0) {
             drdy_seen += pending;
-            #if LOOP_STATS_ENABLED
-                if (pending > 1) stat_missed += pending - 1;
-            #endif
-
+            
             if (++group < LOOP_DECIMATION) {
                 // Muestra intermedia: solo se lee y acumula el giroscopio
                 mpu_accumulate_gyro();
@@ -186,6 +219,7 @@ int main() {
                 q16_16 accel_data[3];
                 q16_16 gyro_data[3];
                 mpu_take_averaged_imu_fixed(accel_data, gyro_data);
+                msp_convert_raw_imu(accel_data, gyro_data, msp_raw_imu);
 
                 // Paso de integracion real entre ciclos de control: dar por hecho el
                 // nominal falsea la deriva, los angulos integrados y las ganancias I.
@@ -196,9 +230,7 @@ int main() {
                     dt_s = NOMINAL_LOOP_DT_S; // primera muestra o pausa anormal
                 }
 
-                #if GYRO_DEBUG_ENABLED
-                    gyro_debug_feed(gyro_data, accel_data, dt_s);
-                #endif
+                
 
                 // Telemetria de RPM de los ESC para el filtro RPM: solo existe
                 // con DShot bidireccional.
@@ -206,11 +238,38 @@ int main() {
                 for (int m = 0; m < 4; ++m) {
                     uint32_t rpm;
                     const bool ok = dshot_get_rpm((uint8_t)m, &rpm);
+                    if (ok) {
+                        msp_motor_rpm[m] = rpm;
+                        msp_motor_rpm_age[m] = 0u;
+                    } else if (msp_motor_rpm_age[m] < (MOTOR_CHECK_ALIVE_US / TARGET_LOOP_US)) {
+                        ++msp_motor_rpm_age[m];
+                    } else {
+                        msp_motor_rpm[m] = 0u;
+                    }
                     attitude_set_motor_hz((uint8_t)m, ok, ok ? (float)rpm * RPM_TO_HZ : 0.0f);
                     motor_check_reply(&mcheck, m, ok, ok ? rpm : 0, sample_us);
                 }
                 #endif
-                //attitude_estimate(accel_data, gyro_data, dt_s);
+                // Estimador complementario a 500 Hz. Se promedian cuatro
+                // ciclos de control para conservar una entrada representativa.
+                for (uint8_t axis = 0; axis < 3u; ++axis) {
+                    attitude_estimate_accel_sum[axis] += accel_data[axis];
+                    attitude_estimate_gyro_sum[axis] += gyro_data[axis];
+                }
+                attitude_estimate_dt_sum += dt_s;
+                if (++attitude_sample_count >= 4u) {
+                    q16_16 accel_avg[3];
+                    q16_16 gyro_avg[3];
+                    for (uint8_t axis = 0; axis < 3u; ++axis) {
+                        accel_avg[axis] = (q16_16)(attitude_estimate_accel_sum[axis] / 4);
+                        gyro_avg[axis] = (q16_16)(attitude_estimate_gyro_sum[axis] / 4);
+                        attitude_estimate_accel_sum[axis] = 0;
+                        attitude_estimate_gyro_sum[axis] = 0;
+                    }
+                    attitude_estimate(accel_avg, gyro_avg, attitude_estimate_dt_sum);
+                    attitude_estimate_dt_sum = 0.0f;
+                    attitude_sample_count = 0u;
+                }
                 attitude_update(rc_data, gyro_data, &last_attitude_cmd, dt_s);
                 mixer_mix(&last_attitude_cmd, &last_motor_cmd);
                 control_ran = true;
@@ -225,13 +284,11 @@ int main() {
                     const mpu_cal_status_t st = mpu_cal_feed();
                     if (st != MPU_CAL_RUNNING) {
                         cal_running = false;
-                        print_calibration_attempt(st);
                         if (st == MPU_CAL_OK) {
                             beep_step = 1;
                             beep_frames = 0;
                             beep_t0 = time_us_32();
                         }
-                        resync_imu = true;   // el printf pudo frenar el bucle
                     }
                 }
             }
@@ -265,6 +322,33 @@ int main() {
         esc_silent = motor_check_silent(&mcheck, time_us_32());
 #endif
 
+        // MSP motor test is only a disarmed output override. Core 1 never
+        // touches DShot; Core 0 validates the live receiver/sensor state and
+        // applies each accepted request on the normal control-cycle boundary.
+        uint16_t motor_test_request[4];
+        if (msp_usb_take_motor_test(motor_test_request)) {
+            if (!esc_armed && pin.dshot_ok &&
+                (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low))) {
+                for (uint8_t motor = 0; motor < 4u; ++motor) {
+                    msp_motor_test_values[motor] = motor_test_request[motor];
+                }
+                msp_motor_test_active = true;
+                beep_step = 0u;
+            } else {
+                msp_motor_test_active = false;
+            }
+        }
+
+        const uint32_t core1_heartbeat = msp_usb_get_heartbeat_us();
+        if (msp_motor_test_active &&
+            (!msp_usb_is_connected() || core1_heartbeat == 0u ||
+             (uint32_t)(time_us_32() - core1_heartbeat) >
+                 MSP_CORE1_HEARTBEAT_TIMEOUT_US ||
+             esc_armed || !pin.dshot_ok ||
+             (pin.rc_connected && (pin.arm_switch || !pin.throttle_low)))) {
+            msp_motor_test_active = false;
+        }
+
         // 3. Salida a los motores. DShot se envia UNA vez por ciclo de control:
         // el bucle despierta a 8 kHz y reenviar en cada despertar cortaria la
         // trama (y, en bidireccional, la respuesta del ESC). Con falla de IMU
@@ -281,18 +365,17 @@ int main() {
                 }
             }
 
-            if (!rc_data->is_connected || imu_fault) {
+            if ((!rc_data->is_connected || imu_fault) && !msp_motor_test_active) {
                 if (esc_armed) {
                     resync_imu = true;
                     if (dshot_disarm()) {
                         esc_armed = false;
-                        printf("[DEBUG] Failsafe (%s): motores desarmados\n",
-                               imu_fault ? "IMU sin datos" : "RC desconectado");
+                    
                     }
                 }
                 attitude_reset_pids();
                 for (int i = 0; i < 4; ++i) {
-                    dshot_set_throttle(i, 0);
+                    msp_dshot_set_throttle((uint8_t)i, 0u);
                 }
             } else {
                 bool arm_switch = (rc_data->channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN);
@@ -314,18 +397,24 @@ int main() {
                             motor_check_arm(&mcheck, time_us_32());
                             motor_failed = 0;
 #endif
-                            printf("[DEBUG] ¡Motores ARMADOS!\n");
+                        
                         }
                     }
+                    if (msp_motor_test_active) {
+                        for (uint8_t i = 0; i < 4u; ++i) {
+                            msp_dshot_set_throttle(i,
+                                msp_motor_test_to_dshot(msp_motor_test_values[i]));
+                        }
                     // Pitido de calibración: el comando se repite 10 ciclos y
                     // después se sigue con throttle cero.
-                    if (beep_step != 0 && !esc_armed) {
+                    } else if (beep_step != 0 && !esc_armed) {
                         const uint32_t t = time_us_32() - beep_t0;
                         if (beep_frames < CAL_BEEP_FRAMES) {
                             ++beep_frames;
+                            for (uint8_t i = 0; i < 4u; ++i) msp_motor_output[i] = 0u;
                             dshot_send_command(beep_step == 1 ? DSHOT_CMD_BEEP3 : DSHOT_CMD_BEEP5);
                         } else {
-                            for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+                            for (int i = 0; i < 4; ++i) msp_dshot_set_throttle((uint8_t)i, 0u);
                             if (t > CAL_BEEP_TONE_US) {
                                 beep_step = beep_step == 1 ? 2 : 0;
                                 beep_frames = 0;
@@ -333,17 +422,17 @@ int main() {
                             }
                         }
                     } else {
-                        for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+                        for (int i = 0; i < 4; ++i) msp_dshot_set_throttle((uint8_t)i, 0u);
                     }
                 } else {
                     if (!arm_switch) {
                         resync_imu = true;
                         if (dshot_disarm()) {
                             esc_armed = false;
-                            printf("[DEBUG] Motores DESARMADOS por interruptor\n");
+                        
                         }
                         attitude_reset_pids();
-                        for (int i = 0; i < 4; ++i) dshot_set_throttle(i, 0);
+                        for (int i = 0; i < 4; ++i) msp_dshot_set_throttle((uint8_t)i, 0u);
                     } else {
 #if DSHOT_BIDIRECTIONAL
                         // Recién armado: ralentí hasta que los 4 motores giren
@@ -353,7 +442,7 @@ int main() {
                             if (dshot_disarm()) {
                                 esc_armed = false;
                                 motor_failed = bad;
-                                printf("[DEBUG] Motor %d no arranco: desarmado\n", bad);
+                            
                             }
                         }
                         if (!mcheck.released) {
@@ -366,7 +455,7 @@ int main() {
                             if (esc_armed && motor_cmd < SAFE_ARMED_IDLE_THROTTLE) {
                                 motor_cmd = SAFE_ARMED_IDLE_THROTTLE;
                             }
-                            dshot_set_throttle(i, motor_cmd);
+                            msp_dshot_set_throttle((uint8_t)i, motor_cmd);
                         }
                     }
                 }
@@ -390,13 +479,65 @@ int main() {
         if (control_ran && ++housekeeping_count >= HOUSEKEEPING_DIV) {
             housekeeping_count = 0;
 
-            // --- Debug de giroscopio y calibración (menú por puerto serie) ---
-            #if GYRO_DEBUG_ENABLED
-                gyro_debug_service(esc_armed);
-            #endif
-
             //gps_update();
             battery_update();
+
+            // Publicar una copia coherente y acotada para Core 1. El productor
+            // nunca espera al USB y no expone punteros a estado interno.
+            msp_snapshot_t msp_snapshot = {0};
+            const battery_data_t *battery = battery_get_data();
+            for (uint8_t ch = 0; ch < MSP_SNAPSHOT_CHANNELS; ++ch) {
+                msp_snapshot.rc_channels[ch] = rc_data->channels[ch];
+            }
+            for (uint8_t motor = 0; motor < 4u; ++motor) {
+                msp_snapshot.motor_output[motor] = msp_motor_output[motor];
+                msp_snapshot.motor_rpm[motor] = msp_motor_rpm[motor];
+            }
+            if (battery != NULL) {
+                msp_snapshot.voltage_dv = battery->voltage_dv;
+                msp_snapshot.current_da = battery->current_da;
+                msp_snapshot.capacity_mah = battery->capacity_mah;
+                msp_snapshot.remaining_pct = battery->remaining_pct;
+            }
+            msp_snapshot.armed = esc_armed;
+            msp_snapshot.imu_detected = imu_detected;
+            msp_snapshot.imu_who_am_i = mpu_get_who_am_i();
+            msp_snapshot.imu_healthy = imu_detected && !imu_fault;
+            msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
+            msp_snapshot.rc_connected = rc_data->is_connected;
+            msp_snapshot.rc_link_stats_valid = rc_data->link_stats_valid;
+            msp_snapshot.rc_link_quality = rc_data->link_quality;
+            msp_snapshot.dshot_ok = dshot_ok;
+            // Motivos que impiden armar ahora (los mismos que usa el armado real).
+            // Armado no hay nada que inhibir. Es solo lectura para MSP.
+            uint32_t arming_block = esc_armed ? 0u : prearm_flags(&pin);
+#if DSHOT_BIDIRECTIONAL
+            if (!esc_armed && esc_silent != 0) arming_block |= PREARM_FLAG_ESC_SILENT;
+#endif
+            msp_snapshot.arming_block_flags = arming_block;
+            float roll_rad = 0.0f, pitch_rad = 0.0f, yaw_rad = 0.0f;
+            attitude_get_angles(&roll_rad, &pitch_rad, &yaw_rad);
+            msp_snapshot.attitude_roll_decideg = (int16_t)(roll_rad * 572.95779513f);
+            msp_snapshot.attitude_pitch_decideg = (int16_t)(pitch_rad * 572.95779513f);
+            int16_t yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
+            if (yaw_deg < 0) yaw_deg = (int16_t)(yaw_deg + 360);
+            msp_snapshot.attitude_yaw_deg = yaw_deg;
+            for (uint8_t i = 0; i < 9u; ++i) msp_snapshot.raw_imu[i] = msp_raw_imu[i];
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                float kp = 0.0f, ki = 0.0f, kd = 0.0f;
+                (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
+                const float p_scaled = (kp / PID_KP_MAX) * 255.0f;
+                const float i_scaled = (ki / PID_KI_MAX) * 255.0f;
+                const float d_scaled = (kd / 1.0f) * 255.0f;
+                msp_snapshot.pid_legacy[axis * 3u] =
+                    (uint8_t)(p_scaled < 0.0f ? 0.0f : (p_scaled > 255.0f ? 255.0f : p_scaled + 0.5f));
+                msp_snapshot.pid_legacy[axis * 3u + 1u] =
+                    (uint8_t)(i_scaled < 0.0f ? 0.0f : (i_scaled > 255.0f ? 255.0f : i_scaled + 0.5f));
+                msp_snapshot.pid_legacy[axis * 3u + 2u] =
+                    (uint8_t)(d_scaled < 0.0f ? 0.0f : (d_scaled > 255.0f ? 255.0f : d_scaled + 0.5f));
+            }
+            msp_usb_publish_snapshot(&msp_snapshot);
+
             telemetry_set_armed(esc_armed);
             snprintf(status_text, sizeof(status_text), "%s", prearm_text(prearm, false));
 #if DSHOT_BIDIRECTIONAL
@@ -409,31 +550,9 @@ int main() {
             telemetry_set_status(status_text);
             telemetry_update();
 
-            #if LOOP_STATS_ENABLED
-                // Estando armado no se imprime: printf por USB bloquea el bucle
-                const uint32_t now_us = time_us_32();
-                if (now_us - stat_t0 >= LOOP_STATS_PERIOD_US) {
-                    if (!esc_armed) {
-                        printf("[LOOP] CPU %u %%, max %u us de %u, muestras perdidas %u\n",
-                               (unsigned)((uint64_t)stat_busy_us * 100u / (now_us - stat_t0)),
-                               (unsigned)stat_max_us, (unsigned)TARGET_LOOP_US,
-                               (unsigned)stat_missed);
                     }
-                    stat_busy_us = stat_max_us = stat_missed = 0;
-                    stat_t0 = now_us;
-                }
-            #endif
-        }
 
-        #if LOOP_STATS_ENABLED
-            if (pending != 0) {
-                // Lectura SPI + filtros + PID + mixer + DShot de esta pasada
-                const uint32_t work_us = time_us_32() - t_work0;
-                stat_busy_us += work_us;
-                if (work_us > stat_max_us) stat_max_us = work_us;
-            }
-        #endif
-
+        
         // El ritmo lo marca el sensor: esperar el próximo DRDY, con timeout
         // para poder detectar una falla de la IMU.
         absolute_time_t limite = make_timeout_time_us(DRDY_WAIT_US);

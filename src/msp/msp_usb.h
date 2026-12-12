@@ -1,0 +1,40 @@
+#ifndef MSP_USB_H
+#define MSP_USB_H
+#include <stdbool.h>
+#include <stdint.h>
+#define MSP_SNAPSHOT_CHANNELS 16u
+typedef struct {
+    uint16_t rc_channels[MSP_SNAPSHOT_CHANNELS];
+    uint16_t motor_output[4]; /* Core 0 DShot values, copied into the MSP snapshot. */
+    uint32_t motor_rpm[4]; /* Last valid mechanical RPM from bidirectional DShot. */
+    uint16_t voltage_dv;
+    uint16_t current_da;
+    uint32_t capacity_mah;
+    uint8_t remaining_pct;
+    bool armed;
+    bool imu_detected;
+    uint8_t imu_who_am_i;
+    bool imu_healthy;
+    bool calibration_valid;
+    bool rc_connected;
+    bool rc_link_stats_valid;
+    uint8_t rc_link_quality; /* CRSF uplink LQ, 0..100 */
+    bool dshot_ok;
+    uint32_t arming_block_flags; /* PREARM_FLAG_* (diag/prearm.h); 0 si esta armado */
+    uint8_t pid_legacy[15];
+    int16_t attitude_roll_decideg;
+    int16_t attitude_pitch_decideg;
+    int16_t attitude_yaw_deg;
+    int16_t raw_imu[9];
+} msp_snapshot_t;
+/* Core 0 producer, Core 1 consumer. A full queue drops snapshots, never blocks Core 0. */
+void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
+bool msp_usb_take_pid_update(uint8_t values[9]);
+/* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
+bool msp_usb_take_motor_test(uint16_t values[4]);
+bool msp_usb_is_connected(void);
+/* Timestamp of the Core 1 service loop, used by Core 0 as a fail-stop watchdog. */
+uint32_t msp_usb_get_heartbeat_us(void);
+void msp_usb_start_core1(void);
+bool msp_usb_is_ready(void);
+#endif

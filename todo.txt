@@ -6,3 +6,108 @@ x-tunear pid
 x-mejorar pio dshot
 x-pasar a usar punto fijo desde el mpu hasta el filtro de pasos bajos
 
+
+
+## MSP / Betaflight Configurator — estado y pendientes
+
+Rama de trabajo: `feature/betaflight-msp-core1`
+Objetivo de compatibilidad: Betaflight 4.5.2 / MSP API 1.46.
+Identidad: firmware propio `RPFC`; no es un port de Betaflight.
+
+## Estado y progreso
+
+- 36 comandos implementados en total: 32 MSPv1 y 4 MSPv2.
+- `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
+- `MSP_STATUS`/`MSP_STATUS_EX` exportan los motivos de inhibición de armado (7 bits de Betaflight 4.5.2, ver docs). Revisión contra el código fuente de Betaflight 4.5.2: layouts de los 36 comandos verificados; corregidos `RC_TUNING` (gas neutro y límites de tasa) y el parser.
+- Pruebas de PC en `tools/host_test/` (parser, CRC, STATUS, RC_TUNING).
+- Pruebas confirmadas por hardware/USB hasta ahora: API/identidad y estado básico, sensores activos MSPv2, motor output reordering, GET_TEXT, voltage/current meters, FEATURE_CONFIG, ACC_TRIM, MOTOR_TELEMETRY, FILTER_CONFIG, SENSOR_ALIGNMENT y COMMON_SERIAL_CONFIG.
+- `LOOP_TIME` (73), `BLACKBOX_CONFIG` (80), `RC_DEADBAND` (125), `FILTER_CONFIG` (92), `SENSOR_ALIGNMENT` (126) y `MSP2_COMMON_SERIAL_CONFIG` (0x1009) ya fueron probados por USB y respondieron correctamente.
+- `MOTOR_TELEMETRY` (139) integrado y probado por USB: respuesta de 53 bytes con cuatro entradas; RPM U32 en cero en la consulta realizada, `invalidPct=10000` y campos ESC extendidos en cero. Falta probar RPM no nulas con giro seguro y pérdida/recuperación de telemetría.
+- No se afirma compatibilidad completa con Betaflight ni que todas las páginas del Configurator estén disponibles.
+
+## Comandos implementados
+
+### MSPv1 (32)
+`API_VERSION(1)`, `FC_VARIANT(2)`, `FC_VERSION(3)`, `BOARD_INFO(4)`,
+`BUILD_INFO(5)`, `NAME(10)`, `FEATURE_CONFIG(36)`, `MIXER_CONFIG(42)`,
+`RX_MAP(64)`, `LOOP_TIME(73)`, `BLACKBOX_CONFIG(80)`, `RC_DEADBAND(125)`, `SENSOR_ALIGNMENT(126)`,
+`FILTER_CONFIG(92)`, `SENSOR_CONFIG(96)`, `STATUS(101)`, `RAW_IMU(102)`, `MOTOR(104)`,
+`RC(105)`, `ATTITUDE(108)`, `ANALOG(110)`, `RC_TUNING(111)`,
+`PID(112)`, `BOXNAMES(116)`, `PIDNAMES(117)`, `BOXIDS(119)`,
+`VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `MOTOR_TELEMETRY(139)`, `STATUS_EX(150)`,
+`ACC_TRIM(240)`, `SET_PID(202)`.
+
+### MSPv2 (4)
+`MSP2_MOTOR_OUTPUT_REORDERING(0x3001)`,
+`MSP2_GET_TEXT(0x3006)`,
+`MSP2_SENSOR_CONFIG_ACTIVE(0x300A)`,
+`MSP2_COMMON_SERIAL_CONFIG(0x1009)`.
+
+## Pendientes: requieren implementación real fuera de MSP
+
+Estos puntos no se resuelven agregando un handler que devuelva ceros. Requieren implementar o completar primero la función correspondiente en el firmware, y luego exponerla mediante MSP.
+
+### Configuración y persistencia
+- [ ] Persistencia no volátil de parámetros (flash/sector dedicado, formato versionado, validación, recuperación ante escritura interrumpida y estrategia de desgaste). Hasta entonces no implementar `MSP_EEPROM_WRITE(250)` como si guardara cambios.
+- [ ] Configuración real de nombre de craft/pilot y perfiles; después se podrán añadir `MSP_SET_NAME(11)` y `MSP2_SET_TEXT` si corresponde.
+- [ ] Configuración de rates completa y escritura segura; actualmente `MSP_RC_TUNING(111)` es una vista derivada de solo lectura y `MSP_SET_RC_TUNING(204)` no está implementado.
+- [ ] Modelo de configuración RX explícito (provider, serial protocol, failsafe, min/max/mid, channel count y mapping configurable). El firmware usa CRSF y constantes propias; no tiene todos los campos semánticos de `MSP_RX_CONFIG(44)`.
+- [ ] Modelo de armado/failsafe configurable (los motivos de inhibición ya se exportan en `STATUS`/`STATUS_EX`, solo lectura); necesario antes de exponer configuración completa de `MSP_ARMING_CONFIG(61)`, `MSP_FAILSAFE_CONFIG(75)`, `MSP_RXFAIL_CONFIG(77)` o flags de inhibición fiables. El prearm actual sí calcula motivos (`NO_RC`, `IMU`, `CAL`, `DSHOT`, switch alto y throttle), pero no tiene `auto_disarm_delay`, kill-switch ni `small_angle` configurables como los campos de Betaflight.
+- [ ] Configuración de motor/ESC representada nativamente en DShot (idle, límites, protocolo, telemetría, polos y capacidades). No mapear límites PWM ficticios a `MSP_MOTOR_CONFIG(131)`.
+- [ ] Configuración y estado de sensores (alineación, calibración, offsets y selección) con un modelo único. No habilitar setters de alineación/calibración hasta que Core 0 pueda aplicarlos de forma atómica y segura.
+- [ ] Si se desea Blackbox: implementar logger, backend de almacenamiento, formato y política de escritura; recién entonces ampliar `BLACKBOX_CONFIG(80)` y comandos de dataflash/SD.
+- [ ] Si se desea OSD: implementar backend DisplayPort/MSP, canvas y transporte hacia el hardware OSD.
+- [ ] Si se desea GPS/navegación: completar parser, estado, fix, satélites, posición, configuración y failsafe de navegación antes de anunciar comandos GPS.
+- [ ] Si se desea VTX: implementar driver/protocolo y tabla de bandas/canales/potencias antes de exponer VTX MSP.
+- [ ] Si se desea beeper: definir hardware o backend real (GPIO/buzzer o ESC beeper) y su configuración; no anunciar un beeper configurable inexistente.
+- [ ] Si se desea ampliar la telemetría ESC MSP: completar temperatura, voltaje, corriente y estadísticas/contadores de paquetes si el hardware/firmware los proporciona. Las RPM mecánicas ya se exponen desde DShot bidireccional; no confundir órdenes DShot con RPM confirmadas.
+
+### Hardware y mediciones
+- [ ] Definir identidad de placa/MCU y estrategia de número de serie. RP2040 ofrece un ID de placa de 8 bytes; `MSP_UID(160)` espera el formato de 12 bytes histórico, por lo que no truncar, repetir ni fabricar bytes.
+- [ ] Definir telemetría de batería completa (capacidad nominal, presencia/estado y política de warning/critical) antes de implementar `MSP_BATTERY_STATE(130)` o `MSP_BATTERY_CONFIG(32)`. Mantener separado el problema de calibración/divisor de tensión ya conocido en hardware; no alterar aquí los valores de batería.
+- [ ] Medición real de CPU load, temperatura y tiempos/jitter si se quieren reportar en STATUS/STATUS_EX; no inventar valores.
+- [ ] Alinear y validar unidades, escalas y ejes de RAW_IMU/ATTITUDE con pruebas de banco.
+
+## Pendientes: MSP/protocolo que pueden evaluarse después
+
+No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capacidades reales del firmware antes de añadirlos.
+
+- [x] `MSP_SENSOR_ALIGNMENT(126)`: lectura implementada con `CW270_DEG_FLIP` (enum Betaflight 8), equivalente exacto a la matriz MPU `X'=-Y, Y'=-X, Z'=-Z`; gyro y ACC alineados igual, sin MAG, un gyro detectado/seleccionado. Respuesta USB de 7 bytes confirmada; no implementar setter sin mailbox/configuración segura.
+- [ ] `MSP_ADVANCED_CONFIG(90)`: auditado contra Betaflight 4.5.2; no implementar todavía. El payload exige valores reales para protocolo PWM/DShot, tasa, digital idle, inversión, gyro FSR, calibración y debug. El firmware no tiene un modelo equivalente completo; no devolver ceros ni enums supuestos.
+- [x] `MSP_FILTER_CONFIG(92)`: implementado como lectura de 49 bytes API 1.46. Mapea gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz y RPM notch (3 armónicos, mínimo 80 Hz); `gyro_hardware_lpf=3` informa el modo experimental que en MPU6500 selecciona `DLPF_CFG=7` (bypass). Campos de filtros no activos a cero. `MSP_SET_FILTER_CONFIG(93)` sigue sin implementar.
+- [ ] `MSP_PID_ADVANCED(94)`: auditado contra Betaflight 4.5.2; no implementar todavía. Incluye límites de aceleración, anti-gravity, rotación I-term, relax y otros parámetros que no existen como configuración MSP equivalente en el firmware actual. No sintetizar un perfil Betaflight.
+- [x] `MSP2_COMMON_SERIAL_CONFIG(0x1009)`: lectura implementada con VCP ID 20/FUNCTION_MSP y UART0 ID 0/FUNCTION_RX_SERIAL. Los baud indexes son AUTO porque el esquema no tiene un campo de baud para RX_SERIAL; no representar 420000 como 400000. UART1/GPS no se anuncia porque no está inicializado. Respuesta de 20 bytes confirmada por USB. `MSP2_COMMON_SET_SERIAL_CONFIG` sigue sin implementar.
+- [ ] `MSP2_GYRO_SENSOR_ACTIVE`: confirmar disponibilidad en el API objetivo (no asumir que pertenece a API 1.46).
+- [x] `MSP_MOTOR_TELEMETRY(139)`: RPM mecánicas cacheadas por motor mediante snapshot SPSC; consulta USB confirmada (cuatro entradas, RPM cero en la prueba de reposo, `invalidPct=10000` y campos ESC extendidos en cero). Pendiente validar RPM durante giro y pérdida/recuperación de telemetría.
+- [x] `MSP_RC_DEADBAND(125)`: implementado con cinco campos en cero; el código de entrada y control no aplica deadband ni modos 3D/position-hold.
+- [ ] `MSP_BEEPER_CONFIG(184)`: depende de implementar backend real de beeper.
+- [ ] `MSP_PID_CONTROLLER(59)`: no implementar como Betaflight. En Betaflight 4.5.2 el enum `PID_CONTROLLER_BETAFLIGHT` vale 1, pero el controlador RP2040 es propio (D sobre medición, PT2, anti-windup y feedforward propios); devolver 1 afirmaría una compatibilidad algorítmica inexistente y no hay un enum MSP estándar para identificar este controlador custom.
+- [ ] `MSP_BATTERY_CONFIG(32)`: no implementar hasta disponer de un modelo completo de configuración de batería. Hay cantidad de celdas y límites mínimo/máximo, pero no capacidad nominal ni umbral de advertencia configurado; tampoco están modeladas las fuentes de medidor con la semántica Betaflight.
+- [ ] `MSP_VOLTAGE_METER_CONFIG(56)`: no implementar todavía. El firmware conserva valores nominales del divisor resistivo y constantes ADC, pero no una calibración validada equivalente a `vbatscale`, `vbatresdivval` y `vbatresdivmultiplier` ni el modelo de subtramas de sensores de Betaflight. No derivar una calibración MSP de la relación de resistencias ni modificar la lectura de batería.
+- [ ] `MSP_CURRENT_METER_CONFIG(40)`: no implementar mientras el sensor de corriente esté deshabilitado y no exista una calibración ADC real (tipo, escala y offset) que pueda reportarse fielmente. No anunciar un sensor de corriente ADC ficticio.
+
+
+- [ ] `MSP_RX_CONFIG(44)`: auditado; no implementar aún. Betaflight exige provider CRSF (enum 9), maxcheck/midrc/mincheck, límites RX y campos extendidos. El firmware identifica CRSF y tiene umbrales internos de armado/throttle, pero no un modelo de configuración RX con equivalencia semántica para todos esos campos; no inferir defaults de Betaflight.
+- [ ] `MSP_ARMING_CONFIG(61)`: auditado; no implementar aún. Betaflight devuelve auto-disarm delay, kill-switch y small-angle. El firmware no implementa esos tres ajustes; su prearm usa condiciones distintas y motivos propios. No devolver ceros como si fueran una configuración real.
+- [ ] `MSP_FAILSAFE_CONFIG(75)` y `MSP_RXFAIL_CONFIG(77)`: no implementar hasta definir política de failsafe configurable y acciones/canales por pérdida de señal. El firmware actualmente aplica timeout CRSF de 200 ms y desarma por pérdida de enlace, sin tabla RXFAIL ni parámetros equivalentes.
+
+## Rechazados/no implementar como falsos equivalentes
+
+- `MSP_MOTOR_CONFIG(131)`: los campos PWM legacy no describen la salida DShot actual.
+- `MSP_UID(160)`: no fabricar 12 bytes a partir de un identificador RP2040 de 8 bytes.
+- `MSP_BATTERY_STATE(130)`: faltan capacidad nominal y estado semántico fiable; no inferirlos de la lectura instantánea.
+- `MSP_EEPROM_WRITE(250)`: no confirmar una escritura persistente mientras no exista almacenamiento no volátil.
+- `MSP_SET_ACC_TRIM(239)`, `MSP_ACC_CALIBRATION(205)`, `MSP_SET_SENSOR_ALIGNMENT(220)`: no aceptar cambios/calibraciones que el firmware no pueda aplicar realmente.
+
+## Seguridad y arquitectura (no negociar)
+
+- Core 0 nunca debe bloquearse esperando USB/MSP.
+- Core 1 no debe leer estructuras mutables internas de Core 0; usar snapshots SPSC/mailboxes atómicos.
+- Los setters deben validar longitud, rango, estado armado y concurrencia; nunca aplicar configuración crítica directamente desde el callback USB.
+- No escribir flash durante el lazo de vuelo.
+- No activar motores, calibraciones ni cambios de orientación desde consultas de lectura.
+- No cambiar la identidad `RPFC` por `BTFL` ni presentar el firmware como Betaflight completo.
+
+## Próxima verificación de banco
+
+Compilar primero con Pico SDK 2.2.0. Las respuestas de `MSP_FILTER_CONFIG(92)`, `MSP_SENSOR_ALIGNMENT(126)` y `MSP2_COMMON_SERIAL_CONFIG(0x1009)` ya fueron confirmadas por USB; continuar con las consultas nuevas que se implementen en tandas posteriores. `MSP_MOTOR_TELEMETRY(139)` ya respondió correctamente por USB en reposo; la validación dinámica de RPM requiere un banco seguro, sin hélices y con el procedimiento de giro controlado. Después continuar con las consultas aún no probadas, carga MSP sostenida, reconexiones USB y medición de jitter/P99 del lazo.

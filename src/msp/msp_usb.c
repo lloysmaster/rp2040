@@ -1,0 +1,1143 @@
+#include "msp/msp_usb.h"
+
+#include <string.h>
+#include "pico/multicore.h"
+#include "pico/stdlib.h"
+#include "tusb.h"
+#include "msp/msp_protocol.h"
+#include "config/config.h"
+#include "diag/prearm.h"
+
+#define MSP_CMD_API_VERSION  1u
+#define MSP_CMD_MODE_RANGES  34u
+#define MSP_CMD_RX_CONFIG    44u
+#define MSP_CMD_RSSI_CONFIG  50u
+#define MSP_CMD_BATTERY_CONFIG 32u
+#define MSP_CMD_CURRENT_METER_CONFIG 40u
+#define MSP_CMD_FC_VARIANT   2u
+#define MSP_CMD_FC_VERSION   3u
+#define MSP_CMD_BOARD_INFO   4u
+#define MSP_CMD_LOOP_TIME     73u
+#define MSP_CMD_BLACKBOX_CONFIG 80u
+#define MSP_CMD_FILTER_CONFIG 92u
+#define MSP_CMD_PID_ADVANCED  94u
+#define MSP_CMD_ADVANCED_CONFIG 90u
+#define MSP_CMD_MOTOR_CONFIG 131u
+#define MSP_CMD_SIMPLIFIED_TUNING 140u
+#define MSP_CMD_RC_DEADBAND 125u
+#define MSP_CMD_SENSOR_ALIGNMENT 126u
+#define MSP_CMD_MOTOR_TELEMETRY 139u
+#define MSP_CMD_RX_MAP       64u
+#define MSP_CMD_FEATURE_CONFIG 36u
+#define MSP_CMD_ACC_TRIM 240u
+#define MSP_CMD_SENSOR_CONFIG 96u
+#define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
+#define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
+#define MSP2_CMD_GET_TEXT 0x3006u
+#define MSP2_CMD_COMMON_SERIAL_CONFIG 0x1009u
+#define MSP_SENSOR_NOT_AVAILABLE 0xFFu
+#define MSP_CMD_BUILD_INFO   5u
+#define MSP_CMD_NAME        10u
+#define MSP_CMD_STATUS     101u
+#define MSP_CMD_STATUS_EX  150u
+#define MSP_CMD_BOXNAMES   116u
+#define MSP_CMD_BOXIDS     119u
+#define MSP_CMD_ATTITUDE   108u
+#define MSP_CMD_RAW_IMU    102u
+#define MSP_CMD_RC         105u
+#define MSP_CMD_ANALOG     110u
+#define MSP_CMD_PID         112u
+#define MSP_CMD_PIDNAMES    117u
+#define MSP_CMD_RC_TUNING   111u
+#define MSP_CMD_MIXER_CONFIG  42u
+#define MSP_CMD_MOTOR        104u
+#define MSP_CMD_VOLTAGE_METERS 128u
+#define MSP_CMD_CURRENT_METERS 129u
+#define MSP_CMD_SET_PID     202u
+#define MSP_CMD_SET_MOTOR   214u
+#define MSP_SNAPSHOT_QUEUE_SIZE 4u
+#define MSP_SENSOR_ACC   0x0001u
+#define MSP_SENSOR_GYRO  0x0020u
+#define MSP_FLAG_ARMED  0x00000001u
+#define MSP_RATE_LIMIT_NONE 1998u /* CONTROL_RATE_CONFIG_RATE_LIMIT_MAX de Betaflight */
+
+/* Betaflight 4.5.2: ARMING_DISABLE_FLAGS_COUNT = LOG2(ARMING_DISABLED_ARM_SWITCH) + 1 */
+#define MSP_ARMING_DISABLE_FLAGS_COUNT 26u
+#define MSP_ARMING_DISABLED_NO_GYRO        (1u << 0)
+#define MSP_ARMING_DISABLED_RX_FAILSAFE    (1u << 2)
+#define MSP_ARMING_DISABLED_THROTTLE       (1u << 7)
+#define MSP_ARMING_DISABLED_CALIBRATING    (1u << 12)
+#define MSP_ARMING_DISABLED_DSHOT_TELEM    (1u << 20)
+#define MSP_ARMING_DISABLED_MOTOR_PROTOCOL (1u << 24)
+#define MSP_ARMING_DISABLED_ARM_SWITCH     (1u << 25)
+
+static msp_parser_t parser;
+static volatile bool usb_ready;
+
+static uint8_t tx_frame[MSP_V2_HEADER_SIZE + MSP_MAX_PAYLOAD + 1u];
+static msp_snapshot_t snapshot_queue[MSP_SNAPSHOT_QUEUE_SIZE];
+static volatile uint32_t snapshot_write_index;
+static volatile uint32_t snapshot_read_index;
+static msp_snapshot_t latest_snapshot;
+static bool latest_snapshot_valid;
+static uint8_t pid_update_mailbox[9];
+static volatile uint32_t pid_update_pending;
+static uint16_t motor_test_mailbox[4];
+static volatile uint32_t motor_test_pending;
+static volatile bool usb_connected;
+static volatile uint32_t core1_heartbeat_us;
+
+static void send_response(msp_protocol_version_t version,
+                          uint16_t command,
+                          const uint8_t *payload,
+                          uint16_t payload_len,
+                          bool error)
+{
+    uint16_t frame_len;
+
+    if (!tud_cdc_n_connected(0) || payload_len > MSP_MAX_PAYLOAD) return;
+
+    if (version == MSP_PROTOCOL_V1) {
+        tx_frame[0] = '$';
+        tx_frame[1] = 'M';
+        tx_frame[2] = error ? '!' : '>';
+        tx_frame[3] = (uint8_t)payload_len;
+        tx_frame[4] = (uint8_t)command;
+        uint8_t checksum = (uint8_t)(tx_frame[3] ^ tx_frame[4]);
+        if (payload_len != 0u && payload != NULL) {
+            memcpy(&tx_frame[5], payload, payload_len);
+            for (uint16_t i = 0; i < payload_len; ++i) checksum ^= payload[i];
+        }
+        tx_frame[5u + payload_len] = checksum;
+        frame_len = (uint16_t)(6u + payload_len);
+    } else {
+        tx_frame[0] = '$';
+        tx_frame[1] = 'X';
+        tx_frame[2] = error ? '!' : '>';
+        tx_frame[3] = 0u;
+        tx_frame[4] = (uint8_t)command;
+        tx_frame[5] = (uint8_t)(command >> 8);
+        tx_frame[6] = (uint8_t)payload_len;
+        tx_frame[7] = (uint8_t)(payload_len >> 8);
+        if (payload_len != 0u && payload != NULL) {
+            memcpy(&tx_frame[8], payload, payload_len);
+        }
+        tx_frame[8u + payload_len] = msp_crc8_dvb_s2(&tx_frame[3], 5u + payload_len);
+        frame_len = (uint16_t)(9u + payload_len);
+    }
+
+    if (tud_cdc_n_write_available(0) >= frame_len) {
+        tud_cdc_n_write(0, tx_frame, frame_len);
+        tud_cdc_n_write_flush(0);
+    }
+}
+
+void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot)
+{
+    if (snapshot == NULL) return;
+    const uint32_t write_index = __atomic_load_n(&snapshot_write_index, __ATOMIC_RELAXED);
+    const uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_ACQUIRE);
+    if ((uint32_t)(write_index - read_index) >= MSP_SNAPSHOT_QUEUE_SIZE) return;
+    snapshot_queue[write_index % MSP_SNAPSHOT_QUEUE_SIZE] = *snapshot;
+    __atomic_store_n(&snapshot_write_index, write_index + 1u, __ATOMIC_RELEASE);
+}
+
+static void consume_snapshots(void)
+{
+    uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_RELAXED);
+    const uint32_t write_index = __atomic_load_n(&snapshot_write_index, __ATOMIC_ACQUIRE);
+    while (read_index != write_index) {
+        latest_snapshot = snapshot_queue[read_index % MSP_SNAPSHOT_QUEUE_SIZE];
+        latest_snapshot_valid = true;
+        ++read_index;
+    }
+    __atomic_store_n(&snapshot_read_index, read_index, __ATOMIC_RELEASE);
+}
+
+/* Traduce los motivos propios de prearm a los bits de Betaflight 4.5.2.
+ * Solo se informa lo que el firmware realmente evalua; el resto queda en cero. */
+static uint32_t arming_disable_flags(const msp_snapshot_t *s)
+{
+    if (s == NULL || s->armed) return 0u;
+
+    const uint32_t b = s->arming_block_flags;
+    uint32_t flags = 0u;
+    if ((b & PREARM_FLAG_IMU) != 0u)         flags |= MSP_ARMING_DISABLED_NO_GYRO;
+    if ((b & PREARM_FLAG_NO_RC) != 0u)       flags |= MSP_ARMING_DISABLED_RX_FAILSAFE;
+    if ((b & PREARM_FLAG_THROTTLE) != 0u)    flags |= MSP_ARMING_DISABLED_THROTTLE;
+    if ((b & PREARM_FLAG_CAL) != 0u)         flags |= MSP_ARMING_DISABLED_CALIBRATING;
+    if ((b & PREARM_FLAG_ESC_SILENT) != 0u)  flags |= MSP_ARMING_DISABLED_DSHOT_TELEM;
+    if ((b & PREARM_FLAG_DSHOT) != 0u)       flags |= MSP_ARMING_DISABLED_MOTOR_PROTOCOL;
+    if ((b & PREARM_FLAG_SWITCH_HIGH) != 0u) flags |= MSP_ARMING_DISABLED_ARM_SWITCH;
+    return flags;
+}
+
+static uint16_t crsf_to_pwm(uint16_t value)
+{
+    if (value < 172u) value = 172u;
+    if (value > 1811u) value = 1811u;
+    return (uint16_t)(1000u + ((uint32_t)(value - 172u) * 1000u) / 1639u);
+}
+
+static void on_msp_request(void *context,
+                           msp_protocol_version_t version,
+                           uint16_t command,
+                           const uint8_t *payload,
+                           uint16_t payload_len)
+{
+    (void)context;
+
+    static const uint8_t api_version[3] = { 0u, 1u, 46u };
+    /* La webapp oficial solo habilita la interfaz completa para el identificador BTFL.
+     * Esto declara compatibilidad MSP/UI; no implica implementar todo Betaflight. */
+    static const uint8_t fc_variant[4] = { 'B', 'T', 'F', 'L' };
+    static const uint8_t fc_version[3] = { 0u, 1u, 0u };
+    static const uint8_t name[] = "RP2040-FC";
+
+    switch (command) {
+        case MSP_CMD_API_VERSION:
+            send_response(version, command, api_version, sizeof(api_version), false);
+            break;
+        case MSP_CMD_FC_VARIANT:
+            send_response(version, command, fc_variant, sizeof(fc_variant), false);
+            break;
+        case MSP_CMD_FC_VERSION:
+            send_response(version, command, fc_version, sizeof(fc_version), false);
+            break;
+        case MSP_CMD_LOOP_TIME: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Exact nominal control-loop period, in microseconds. */
+            const uint16_t loop_time_us = TARGET_LOOP_US;
+            const uint8_t loop_time[2] = {
+                (uint8_t)loop_time_us, (uint8_t)(loop_time_us >> 8)
+            };
+            send_response(version, command, loop_time, sizeof(loop_time), false);
+            break;
+        }
+        case MSP_CMD_BLACKBOX_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* API 1.46 layout: unsupported, no device/rate/sample/field mask. */
+            static const uint8_t blackbox_config[11] = {0};
+            send_response(version, command, blackbox_config,
+                          sizeof(blackbox_config), false);
+            break;
+        }
+        case MSP_CMD_NAME:
+            send_response(version, command, name, sizeof(name) - 1u, false);
+            break;
+        case MSP_CMD_BUILD_INFO: {
+            uint8_t build_info[26];
+            memcpy(&build_info[0], __DATE__, 11u);
+            memcpy(&build_info[11], __TIME__, 8u);
+            memcpy(&build_info[19], "local00", 7u);
+            send_response(version, command, build_info, sizeof(build_info), false);
+            break;
+        }
+        case MSP_CMD_BOARD_INFO: {
+            /* Static board identity is available before the first Core 0 snapshot. */
+            uint8_t info[80] = {0};
+            uint16_t offset = 0u;
+            uint32_t problems = 0u;
+
+            memcpy(&info[offset], "RPFC", 4u);
+            offset += 4u;
+            info[offset++] = 0u; /* Hardware revision, U16. */
+            info[offset++] = 0u;
+            info[offset++] = 0u; /* Board type: FC. */
+            info[offset++] = 1u; /* Target capability: USB VCP. */
+
+            info[offset++] = 9u;
+            memcpy(&info[offset], "RP2040-FC", 9u);
+            offset += 9u;
+            info[offset++] = 9u;
+            memcpy(&info[offset], "RP2040 FC", 9u);
+            offset += 9u;
+            info[offset++] = 3u;
+            memcpy(&info[offset], "DIY", 3u);
+            offset += 3u;
+
+            offset += 32u; /* No board signature provisioned. */
+            info[offset++] = 254u; /* MCU type supplied by name. */
+            info[offset++] = 0u;   /* Configuration state. */
+            info[offset++] = (uint8_t)MPU_SAMPLE_HZ;
+            info[offset++] = (uint8_t)(MPU_SAMPLE_HZ >> 8);
+
+            if (latest_snapshot_valid && !latest_snapshot.calibration_valid) problems |= 1u;
+            if (latest_snapshot_valid && !latest_snapshot.dshot_ok) problems |= 2u;
+            info[offset++] = (uint8_t)problems;
+            info[offset++] = (uint8_t)(problems >> 8);
+            info[offset++] = (uint8_t)(problems >> 16);
+            info[offset++] = (uint8_t)(problems >> 24);
+            info[offset++] = latest_snapshot_valid && latest_snapshot.imu_detected ? 1u : 0u; /* SPI devices; unknown before first snapshot. */
+            info[offset++] = 0u; /* I2C devices. */
+
+            send_response(version, command, info, offset, false);
+            break;
+        }
+        case MSP_CMD_BOXNAMES: {
+            if (payload_len > 1u || (payload_len == 1u && payload[0] != 0u)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            static const uint8_t box_names[] = "ARM;";
+            send_response(version, command, box_names, sizeof(box_names) - 1u, false);
+            break;
+        }
+        case MSP_CMD_BOXIDS: {
+            if (payload_len > 1u || (payload_len == 1u && payload[0] != 0u)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            static const uint8_t box_ids[] = { 0u }; /* Betaflight permanent ID: ARM */
+            send_response(version, command, box_ids, sizeof(box_ids), false);
+            break;
+        }
+        case MSP_CMD_MODE_RANGES: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* ARM is on AUX1 (RC channel 5). Betaflight steps are 25 us
+             * from 900 us: [36,48] represents 1800..2100 us. */
+            uint16_t arm_pwm = crsf_to_pwm(PREARM_ARM_SWITCH_MIN);
+            uint16_t arm_step = arm_pwm > 900u ? (uint16_t)((arm_pwm - 900u) / 25u) : 0u;
+            if (arm_step > 48u) arm_step = 48u;
+            const uint8_t mode_ranges[4] = { 0u, 0u, (uint8_t)arm_step, 48u };
+            send_response(version, command, mode_ranges, sizeof(mode_ranges), false);
+            break;
+        }
+        case MSP_CMD_RX_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /*
+             * Betaflight 4.5.2 / MSP API 1.46 RX_CONFIG (38 bytes).
+             * Provider 9 = SERIALRX_CRSF. mincheck is derived from the real
+             * PREARM_THROTTLE_MAX after CRSF-to-PWM conversion. The 1000..2000
+             * input range matches crsf_to_pwm(); maxcheck is compatibility-only
+             * because this firmware does not implement Betaflight stick gestures.
+             * The receiver is fixed/read-only, with no SPI, RC smoothing or ELRS UID.
+             */
+            uint8_t rx_config[38] = {
+                9u,                         /* serialrx_provider: CRSF */
+                0x6Cu, 0x07u,               /* maxcheck: 1900 (compatibility only; no stick gestures) */
+                0xDCu, 0x05u,               /* midrc: 1500 */
+                0u, 0u,                     /* mincheck: derived below from PREARM_THROTTLE_MAX */
+                0u,                         /* spektrum_sat_bind */
+                0xE8u, 0x03u,               /* rx_min_usec: 1000 */
+                0xD0u, 0x07u,               /* rx_max_usec: 2000 */
+                0u, 0u,                     /* deprecated RC interpolation */
+                0xE8u, 0x03u,               /* airmode threshold: 1000 */
+                0u,                         /* rx_spi_protocol */
+                0u, 0u, 0u, 0u,             /* rx_spi_id */
+                0u,                         /* rx_spi_rf_channel_count */
+                0u,                         /* fpvCamAngleDegrees */
+                0u,                         /* deprecated rcSmoothingChannels */
+                0u, 0u, 0u, 0u, 0u,         /* RC smoothing disabled */
+                0u,                         /* USB CDC HID type */
+                0u,                         /* rc_smoothing_auto_factor_rpy */
+                0u,                         /* rc_smoothing_mode */
+                0u, 0u, 0u, 0u, 0u, 0u    /* ExpressLRS UID absent */
+            };
+            const uint16_t mincheck = crsf_to_pwm(PREARM_THROTTLE_MAX);
+            rx_config[5] = (uint8_t)mincheck;
+            rx_config[6] = (uint8_t)(mincheck >> 8);
+            send_response(version, command, rx_config, sizeof(rx_config), false);
+            break;
+        }
+        case MSP_CMD_RSSI_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* RSSI comes from CRSF LINK_STATISTICS, not from an AUX channel. */
+            static const uint8_t rssi_config[1] = { 0u };
+            send_response(version, command, rssi_config, sizeof(rssi_config), false);
+            break;
+        }
+        case MSP_CMD_BATTERY_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /*
+             * Betaflight 4.5.2 / MSP API 1.46 BATTERY_CONFIG (13 bytes).
+             * Values are the actual config/config.h thresholds. Warning and
+             * capacity are zero because this firmware has no warning threshold
+             * or nominal-capacity setting. Voltage source 1 = ADC; current
+             * source 0 = NONE (the current ADC is disabled).
+             */
+            static const uint8_t battery_config[13] = {
+                (uint8_t)((BATTERY_CELL_MIN_MV + 50u) / 100u),
+                (uint8_t)((BATTERY_CELL_MAX_MV + 50u) / 100u),
+                0u,                         /* warning cell voltage: not configured */
+                0u, 0u,                     /* nominal capacity: not configured */
+                1u,                         /* voltage meter source: ADC */
+                0u,                         /* current meter source: NONE */
+                (uint8_t)BATTERY_CELL_MIN_MV,
+                (uint8_t)(BATTERY_CELL_MIN_MV >> 8),
+                (uint8_t)BATTERY_CELL_MAX_MV,
+                (uint8_t)(BATTERY_CELL_MAX_MV >> 8),
+                0u, 0u                     /* warning cell voltage U16: not configured */
+            };
+            send_response(version, command, battery_config,
+                          sizeof(battery_config), false);
+            break;
+        }
+        case MSP_CMD_CURRENT_METER_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* No current meter is configured: BATTERY_CURRENT_SENSOR_ENABLED=0. */
+            static const uint8_t current_meter_config[1] = { 0u };
+            send_response(version, command, current_meter_config,
+                          sizeof(current_meter_config), false);
+            break;
+        }
+        case MSP_CMD_RX_MAP: {
+            static const uint8_t rx_map[8] = { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u };
+            send_response(version, command, rx_map, sizeof(rx_map), false);
+            break;
+        }
+        case MSP_CMD_PID_ADVANCED: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / API 1.46 PID_ADVANCED: 61 bytes.
+             * Este firmware no implementa los parámetros avanzados de BF
+             * (iterm relax, TPA, D-min, anti-gravity, etc.). Se anuncian en
+             * cero para indicar que no están activos. motor_output_limit=100
+             * representa que no hay limitación de salida.
+             */
+            static const uint8_t pid_advanced[61] = {
+                [47] = 100u
+            };
+            send_response(version, command, pid_advanced,
+                          sizeof(pid_advanced), false);
+            break;
+        }
+        case MSP_CMD_ADVANCED_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / API 1.46 ADVANCED_CONFIG: 20 bytes.
+             * MPU sample 8 kHz / control loop 2 kHz => PID process denom 4.
+             * PWM legacy rate is unused by DShot. Protocol 6 = DShot300.
+             * digitalIdleOffsetValue is the 5.50% equivalent of DShot 158.
+             * The MPU6500 uses its native 2000 dps range (gyro_high_fsr=0); calibration duration is reported in centiseconds.
+             */
+            const uint16_t idle_offset = (uint16_t)(
+                (((DSHOT_MIN_THROTTLE - 48u) * 10000u) +
+                 ((DSHOT_MAX_THROTTLE - 48u) / 2u)) /
+                (DSHOT_MAX_THROTTLE - 48u));
+            const uint16_t calibration_cs = (uint16_t)(
+                (GYRO_CALIBRATION_LOOP_SAMPLES * 100u) / LOOP_FREQ_HZ);
+            uint8_t advanced_config[20] = {
+                1u, /* gyro_sync_denom: fixed to 1 in API 1.43+ */
+                (uint8_t)(MPU_SAMPLE_HZ / LOOP_FREQ_HZ),
+                0u, /* use_unsynced_pwm */
+                6u, /* PWM_TYPE_DSHOT300 */
+                0u, 0u, /* motor_pwm_rate: not used by DShot */
+                (uint8_t)idle_offset, (uint8_t)(idle_offset >> 8),
+                0u, /* deprecated gyro_use_32khz */
+                0u, /* motor_pwm_inversion */
+                0u, /* gyro_to_use: deprecated */
+                0u, /* gyro_high_fsr: MPU6500 native 2000 dps */
+                0u, /* no equivalent movement-calibration threshold */
+                (uint8_t)calibration_cs, (uint8_t)(calibration_cs >> 8),
+                0u, 0u, /* gyro_offset_yaw */
+                0u, /* checkOverflow */
+                0u, /* debug_mode */
+                0u  /* debug count */
+            };
+            send_response(version, command, advanced_config,
+                          sizeof(advanced_config), false);
+            break;
+        }
+        case MSP_CMD_MOTOR_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / API 1.46 MOTOR_CONFIG: 10 bytes.
+             * The first three values are the legacy PWM compatibility range
+             * used by MSP's external 1000..2000 scale; DShot does not consume
+             * them. Actual DShot limits remain DSHOT_MIN_THROTTLE/MAX_THROTTLE.
+             */
+            const uint8_t motor_config[10] = {
+                0xE8u, 0x03u, /* minthrottle 1000: legacy PWM compatibility */
+                0xD0u, 0x07u, /* maxthrottle 2000: legacy PWM compatibility */
+                0xE8u, 0x03u, /* mincommand 1000: legacy PWM compatibility */
+                4u,
+                (uint8_t)DSHOT_MOTOR_POLE_COUNT,
+                (uint8_t)(DSHOT_BIDIRECTIONAL ? 1u : 0u),
+                0u /* no ESC sensor */
+            };
+            send_response(version, command, motor_config,
+                          sizeof(motor_config), false);
+            break;
+        }
+        case MSP_CMD_SIMPLIFIED_TUNING: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / API 1.46 SIMPLIFIED_TUNING: 53 bytes.
+             * All slider modes are disabled; the multiplier fields are
+             * neutral (100). Filter cutoffs mirror the fixed active chain.
+             */
+            uint8_t simplified_tuning[53] = {
+                0u, 100u, 100u, 100u, 100u, 100u, 0u, 100u, 100u,
+                0u, 0u, 0u, 0u, /* PID reserved U32 */
+                0u, 0u, 0u, 0u, /* PID reserved U32 */
+                0u, 100u, /* D-term slider disabled, multiplier neutral */
+                (uint8_t)PID_D_FILTER_CUTOFF_HZ,
+                (uint8_t)((uint16_t)PID_D_FILTER_CUTOFF_HZ >> 8),
+                0u, 0u, /* D-term LPF2 */
+                0u, 0u, 0u, 0u, /* D-term dynamic LPF */
+                0u, 0u, 0u, 0u, /* D-term reserved U32 */
+                0u, 0u, 0u, 0u, /* D-term reserved U32 */
+                0u, 100u, /* Gyro slider disabled, multiplier neutral */
+                (uint8_t)GYRO_PT1_CUTOFF_HZ,
+                (uint8_t)((uint16_t)GYRO_PT1_CUTOFF_HZ >> 8),
+                (uint8_t)GYRO_LPF2_CUTOFF_HZ,
+                (uint8_t)((uint16_t)GYRO_LPF2_CUTOFF_HZ >> 8),
+                0u, 0u, 0u, 0u, /* Gyro dynamic LPF */
+                0u, 0u, 0u, 0u, /* Gyro reserved U32 */
+                0u, 0u, 0u, 0u  /* Gyro reserved U32 */
+            };
+            send_response(version, command, simplified_tuning,
+                          sizeof(simplified_tuning), false);
+            break;
+        }
+        case MSP_CMD_FILTER_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / MSP API 1.46 FILTER_CONFIG (49 bytes).
+             * Report the actual fixed filter chain:
+             * gyro: RPM notch -> optional static notch (disabled) -> PT1 -> biquad LPF.
+             * D-term: two cascaded PT1 sections configured as a PT2.
+             * No yaw LPF, soft notches, dynamic LPF or dynamic notch are active.
+             */
+            static const uint8_t filter_config[49] = {
+                (uint8_t)GYRO_PT1_CUTOFF_HZ,                 /* gyro_lpf1_static_hz U8 */
+                (uint8_t)PID_D_FILTER_CUTOFF_HZ, 0u,        /* dterm_lpf1_static_hz U16 */
+                0u, 0u,                                      /* yaw_lowpass_hz */
+                0u, 0u, 0u, 0u,                              /* gyro soft notch 1 */
+                0u, 0u, 0u, 0u,                              /* D-term notch */
+                0u, 0u, 0u, 0u,                          /* gyro soft notch 2 */
+                2u,                                         /* dterm_lpf1_type = PT2 */
+                3u,                                         /* gyro_hardware_lpf = EXPERIMENTAL; MPU DLPF_CFG=7 */
+                0u,                                         /* deprecated 32 kHz LPF */
+                (uint8_t)GYRO_PT1_CUTOFF_HZ, 0u,            /* gyro_lpf1_static_hz U16 */
+                (uint8_t)GYRO_LPF2_CUTOFF_HZ, 0u,            /* gyro_lpf2_static_hz U16 */
+                0u,                                         /* gyro_lpf1_type = PT1 */
+                1u,                                         /* gyro_lpf2_type = BIQUAD */
+                0u, 0u,                                     /* dterm_lpf2_static_hz */
+                0u,                                         /* dterm_lpf2_type */
+                0u, 0u, 0u, 0u,                             /* gyro dyn LPF min/max */
+                0u, 0u, 0u, 0u,                             /* D-term dyn LPF min/max */
+                0u, 0u,                                     /* deprecated dyn notch range/width */
+                0u, 0u, 0u, 0u,                             /* dyn notch Q/min Hz */
+#if DSHOT_BIDIRECTIONAL
+                RPM_FILTER_HARMONICS, (uint8_t)RPM_FILTER_MIN_HZ,
+#else
+                0u, 0u,
+#endif
+                0u, 0u, 0u,                                /* dyn notch max Hz, dyn LPF expo */
+                0u                                          /* dyn notch count */
+            };
+            send_response(version, command, filter_config,
+                          sizeof(filter_config), false);
+            break;
+        }
+        case MSP_CMD_RC_DEADBAND: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* No stick/yaw deadband, 3D throttle deadband or position-hold deadband
+             * is configured or applied by this firmware. API 1.46 payload is
+             * deadband U8, yaw_deadband U8, poshold_deadband U8, 3D throttle U16.
+             */
+            static const uint8_t rc_deadband[5] = {0u, 0u, 0u, 0u, 0u};
+            send_response(version, command, rc_deadband, sizeof(rc_deadband), false);
+            break;
+        }
+        case MSP_CMD_SENSOR_ALIGNMENT: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * MPU transforms sensor axes as X'=-Y, Y'=-X, Z'=-Z.
+             * This is exactly Betaflight CW270_DEG_FLIP (enum value 8).
+             * Gyro and accelerometer share the transform; no magnetometer.
+             * One gyro is present/selected: GYRO_1_MASK=1, gyro_to_use=0.
+             * API 1.41+ extends the legacy three alignment bytes to seven.
+             */
+            static const uint8_t sensor_alignment[7] = {
+                8u, 8u, 0u, 1u, 0u, 8u, 0u
+            };
+            send_response(version, command, sensor_alignment,
+                          sizeof(sensor_alignment), false);
+            break;
+        }
+        case MSP_CMD_ACC_TRIM: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* This firmware has no configurable accelerometer trim; neutral trim. */
+            static const uint8_t acc_trim[4] = { 0u, 0u, 0u, 0u };
+            send_response(version, command, acc_trim, sizeof(acc_trim), false);
+            break;
+        }
+        case MSP_CMD_FEATURE_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* No Betaflight feature-bit flags are enabled by this firmware. */
+            static const uint8_t feature_config[4] = { 0u, 0u, 0u, 0u };
+            send_response(version, command, feature_config, sizeof(feature_config), false);
+            break;
+        }
+        case MSP_CMD_SENSOR_CONFIG: {
+            /* API 1.46: ACC, BARO, MAG and RANGEFINDER hardware selectors. */
+            static const uint8_t sensor_config[4] = { 0u, 0u, 0u, 0u };
+            send_response(version, command, sensor_config, sizeof(sensor_config), false);
+            break;
+        }
+        case MSP2_CMD_MOTOR_OUTPUT_REORDERING: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* DShot output indices 0..3 map directly to GPIO MOTOR_BASE_PIN..+3. */
+            static const uint8_t motor_order[5] = { 4u, 0u, 1u, 2u, 3u };
+            send_response(version, command, motor_order, sizeof(motor_order), false);
+            break;
+        }
+        case MSP2_CMD_GET_TEXT: {
+            if (version != MSP_PROTOCOL_V2 || payload == NULL || payload_len != 1u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* Fixed identity/profile labels; no writable text storage is exposed. */
+            static const uint8_t pilot_name[] = "";
+            static const uint8_t craft_name[] = "RP2040-FC";
+            static const uint8_t pid_profile_name[] = "Default";
+            static const uint8_t rate_profile_name[] = "Default";
+            const uint8_t *value = NULL;
+            uint8_t value_len = 0u;
+            switch (payload[0]) {
+                case 1u: /* MSP2TEXT_PILOT_NAME */
+                    value = pilot_name;
+                    value_len = (uint8_t)(sizeof(pilot_name) - 1u);
+                    break;
+                case 2u: /* MSP2TEXT_CRAFT_NAME */
+                    value = craft_name;
+                    value_len = (uint8_t)(sizeof(craft_name) - 1u);
+                    break;
+                case 3u: /* MSP2TEXT_PID_PROFILE_NAME */
+                    value = pid_profile_name;
+                    value_len = (uint8_t)(sizeof(pid_profile_name) - 1u);
+                    break;
+                case 4u: /* MSP2TEXT_RATE_PROFILE_NAME */
+                    value = rate_profile_name;
+                    value_len = (uint8_t)(sizeof(rate_profile_name) - 1u);
+                    break;
+                default:
+                    send_response(version, command, NULL, 0u, true);
+                    break;
+            }
+            if (value != NULL) {
+                uint8_t text_response[2u + 16u];
+                text_response[0] = payload[0];
+                text_response[1] = value_len;
+                if (value_len != 0u) {
+                    memcpy(&text_response[2], value, value_len);
+                }
+                send_response(version, command, text_response,
+                              (uint16_t)(2u + value_len), false);
+            }
+            break;
+        }
+        case MSP2_CMD_COMMON_SERIAL_CONFIG: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 MSP2 common serial config:
+             * count, then identifier, functionMask U32 LE and four baud indexes.
+             * USB CDC is the MSP VCP (identifier 20); UART0 is CRSF RX
+             * (Betaflight's first UART identifier 0). The CRSF 420000 baud
+             * is not represented by these per-function baud indexes.
+             * Uninitialized UART1/GPS is deliberately not advertised.
+             */
+            static const uint8_t serial_config[] = {
+                2u,
+                20u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+                0u,  64u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u
+            };
+            send_response(version, command, serial_config,
+                          sizeof(serial_config), false);
+            break;
+        }
+        case MSP2_CMD_SENSOR_CONFIG_ACTIVE: {
+            if (version != MSP_PROTOCOL_V2) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* Betaflight 4.5.2 API 1.46 uses five active-sensor IDs:
+             * gyro, accelerometer, barometer, magnetometer, rangefinder.
+             * Hardware enum values match gyroHardware_e and accelerationSensor_e.
+             */
+            uint8_t active[5] = {
+                MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE,
+                MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE,
+                MSP_SENSOR_NOT_AVAILABLE
+            };
+            if (latest_snapshot_valid && latest_snapshot.imu_detected) {
+                switch (latest_snapshot.imu_who_am_i) {
+                    case 0x70u: /* MPU6500 */
+                        active[0] = 7u; /* GYRO_MPU6500 */
+                        active[1] = 8u; /* ACC_MPU6500 */
+                        break;
+                    case 0x71u: /* MPU9250 */
+                    case 0x73u: /* MPU9255, grouped as MPU9250 by Betaflight */
+                        active[0] = 8u; /* GYRO_MPU9250 */
+                        active[1] = 9u; /* ACC_MPU9250 */
+                        break;
+                    default:
+                        break;
+                }
+            }
+            send_response(version, command, active, sizeof(active), false);
+            break;
+        }
+        case MSP_CMD_MIXER_CONFIG: {
+            /* Betaflight mixerMode 3 = QUADX; yaw motor direction is not reversed. */
+            static const uint8_t mixer_config[2] = { 3u, 0u };
+            send_response(version, command, mixer_config, sizeof(mixer_config), false);
+            break;
+        }
+        case MSP_CMD_MOTOR: {
+            if (!latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            uint8_t motors[16] = {0}; /* MSP_MOTOR is always eight little-endian U16 values. */
+            for (uint8_t i = 0; i < 4u; ++i) {
+                uint16_t dshot = latest_snapshot.motor_output[i];
+                uint16_t external = 1000u; /* MOTOR_STOP is 1000 in Betaflight's external scale. */
+                if (dshot >= DSHOT_MIN_THROTTLE) {
+                    if (dshot > DSHOT_MAX_THROTTLE) dshot = DSHOT_MAX_THROTTLE;
+                    const uint32_t span =
+                        (uint32_t)(DSHOT_MAX_THROTTLE - DSHOT_MIN_THROTTLE);
+                    external = (uint16_t)(1001u +
+                        ((((uint32_t)(dshot - DSHOT_MIN_THROTTLE) * 999u) +
+                          (span / 2u)) / span));
+                }
+                motors[2u * i] = (uint8_t)external;
+                motors[2u * i + 1u] = (uint8_t)(external >> 8);
+            }
+            send_response(version, command, motors, sizeof(motors), false);
+            break;
+        }
+        case MSP_CMD_MOTOR_TELEMETRY: {
+            if (payload_len != 0u || !latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* API 1.46: motor count, then RPM U32, invalid telemetry U16,
+             * temperature U8, voltage/current/consumption U16 per motor.
+             * Only mechanical RPM is available from bidirectional DShot.
+             * Telemetry validity statistics and extended ESC fields are not
+             * implemented; 10000 matches Betaflight's DShot default when
+             * telemetry statistics are unavailable.
+             */
+            uint8_t telemetry[1u + 4u * 13u] = {0};
+            telemetry[0] = 4u;
+            uint16_t offset = 1u;
+            for (uint8_t motor = 0; motor < 4u; ++motor) {
+                const uint32_t rpm = latest_snapshot.motor_rpm[motor];
+                telemetry[offset++] = (uint8_t)rpm;
+                telemetry[offset++] = (uint8_t)(rpm >> 8);
+                telemetry[offset++] = (uint8_t)(rpm >> 16);
+                telemetry[offset++] = (uint8_t)(rpm >> 24);
+                telemetry[offset++] = 0x10u; /* invalid telemetry: 100.00% */
+                telemetry[offset++] = 0x27u;
+                telemetry[offset++] = 0u; /* ESC temperature unavailable */
+                telemetry[offset++] = 0u; /* ESC voltage unavailable */
+                telemetry[offset++] = 0u;
+                telemetry[offset++] = 0u; /* ESC current unavailable */
+                telemetry[offset++] = 0u;
+                telemetry[offset++] = 0u; /* ESC consumption unavailable */
+                telemetry[offset++] = 0u;
+            }
+            send_response(version, command, telemetry, sizeof(telemetry), false);
+            break;
+        }
+        case MSP_CMD_STATUS:
+        case MSP_CMD_STATUS_EX: {
+            uint8_t status[24] = {0};
+            const uint16_t cycle_time = TARGET_LOOP_US;
+            const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_healthy ? (MSP_SENSOR_GYRO | MSP_SENSOR_ACC) : 0u;
+            const uint32_t flags = latest_snapshot_valid && latest_snapshot.armed ? MSP_FLAG_ARMED : 0u;
+            status[0] = (uint8_t)cycle_time;
+            status[1] = (uint8_t)(cycle_time >> 8);
+            status[4] = (uint8_t)sensors;
+            status[5] = (uint8_t)(sensors >> 8);
+            status[6] = (uint8_t)flags;
+            status[7] = (uint8_t)(flags >> 8);
+            status[8] = (uint8_t)(flags >> 16);
+            status[9] = (uint8_t)(flags >> 24);
+            status[10] = 0u;  /* PID profile index */
+            status[11] = 0u;  /* average CPU load, unavailable */
+            status[12] = 0u;
+            if (command == MSP_CMD_STATUS_EX) {
+                status[13] = 1u; /* one PID profile */
+                status[14] = 0u; /* rate profile index */
+            } else {
+                status[13] = 0u; /* gyro cycle time, not separately measured */
+                status[14] = 0u;
+            }
+            status[15] = 0u;  /* no additional mode-flag bytes */
+            /* Arming-disable flags: cantidad de bits de BF 4.5.2 y mascara U32.
+             * Sin snapshot todavia no se afirma ningun motivo. */
+            const uint32_t disable_flags = latest_snapshot_valid
+                ? arming_disable_flags(&latest_snapshot) : 0u;
+            status[16] = (uint8_t)MSP_ARMING_DISABLE_FLAGS_COUNT;
+            status[17] = (uint8_t)disable_flags;
+            status[18] = (uint8_t)(disable_flags >> 8);
+            status[19] = (uint8_t)(disable_flags >> 16);
+            status[20] = (uint8_t)(disable_flags >> 24);
+            status[21] = 0u;  /* reboot required */
+            status[22] = 0u;  /* CPU temperature unavailable */
+            status[23] = 0u;
+            send_response(version, command, status, sizeof(status), false);
+            break;
+        }
+        case MSP_CMD_RC: {
+            if (!latest_snapshot_valid) { send_response(version, command, NULL, 0u, true); break; }
+            uint8_t channels[MSP_SNAPSHOT_CHANNELS * 2u];
+            for (uint8_t i = 0; i < MSP_SNAPSHOT_CHANNELS; ++i) {
+                const uint16_t pwm = crsf_to_pwm(latest_snapshot.rc_channels[i]);
+                channels[2u * i] = (uint8_t)pwm;
+                channels[2u * i + 1u] = (uint8_t)(pwm >> 8);
+            }
+            send_response(version, command, channels, sizeof(channels), false);
+            break;
+        }
+        case MSP_CMD_RAW_IMU: {
+            if (!latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            uint8_t raw_imu[18];
+            for (uint8_t i = 0; i < 9u; ++i) {
+                const uint16_t value = (uint16_t)latest_snapshot.raw_imu[i];
+                raw_imu[2u * i] = (uint8_t)value;
+                raw_imu[2u * i + 1u] = (uint8_t)(value >> 8);
+            }
+            send_response(version, command, raw_imu, sizeof(raw_imu), false);
+            break;
+        }
+        case MSP_CMD_ATTITUDE: {
+            if (!latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            uint8_t attitude[6];
+            const int16_t roll = latest_snapshot.attitude_roll_decideg;
+            const int16_t pitch = latest_snapshot.attitude_pitch_decideg;
+            const int16_t yaw = latest_snapshot.attitude_yaw_deg;
+            attitude[0] = (uint8_t)roll;
+            attitude[1] = (uint8_t)((uint16_t)roll >> 8);
+            attitude[2] = (uint8_t)pitch;
+            attitude[3] = (uint8_t)((uint16_t)pitch >> 8);
+            attitude[4] = (uint8_t)yaw;
+            attitude[5] = (uint8_t)((uint16_t)yaw >> 8);
+            send_response(version, command, attitude, sizeof(attitude), false);
+            break;
+        }
+        case MSP_CMD_PID: {
+            if (!latest_snapshot_valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            send_response(version, command, latest_snapshot.pid_legacy,
+                          sizeof(latest_snapshot.pid_legacy), false);
+            break;
+        }
+        case MSP_CMD_PIDNAMES: {
+            static const uint8_t pid_names[] = "ROLL;PITCH;YAW;LEVEL;MAG;";
+            send_response(version, command, pid_names, sizeof(pid_names) - 1u, false);
+            break;
+        }
+        case MSP_CMD_SET_MOTOR: {
+            /*
+             * Betaflight sends one external PWM value (1000..2000) per
+             * active motor. Accept trailing slots like Betaflight does, but
+             * consume only this target's four DShot outputs.
+             * Recheck the live safety conditions in Core 0 before applying it.
+             */
+            uint32_t expected = 0u;
+            if (payload == NULL || payload_len < 8u ||
+                !latest_snapshot_valid || latest_snapshot.armed ||
+                !latest_snapshot.dshot_ok ||
+                (latest_snapshot.rc_connected &&
+                 (latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
+                  latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX)) ||
+                !__atomic_compare_exchange_n(&motor_test_pending, &expected, 2u, false,
+                                             __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            bool values_valid = true;
+            for (uint8_t motor = 0; motor < 4u; ++motor) {
+                const uint16_t value = (uint16_t)payload[2u * motor] |
+                    ((uint16_t)payload[2u * motor + 1u] << 8);
+                if (value < 1000u || value > 2000u) {
+                    values_valid = false;
+                    break;
+                }
+                motor_test_mailbox[motor] = value;
+            }
+            if (!values_valid) {
+                __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            __atomic_store_n(&motor_test_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
+        case MSP_CMD_SET_PID: {
+            uint32_t expected = 0u;
+            if (payload == NULL || payload_len != 15u ||
+                payload[9] != 0u || payload[10] != 0u || payload[11] != 0u ||
+                payload[12] != 0u || payload[13] != 0u || payload[14] != 0u ||
+                !latest_snapshot_valid || latest_snapshot.armed ||
+                !__atomic_compare_exchange_n(&pid_update_pending, &expected, 2u, false,
+                                             __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(pid_update_mailbox, payload, sizeof(pid_update_mailbox));
+            __atomic_store_n(&pid_update_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
+        case MSP_CMD_RC_TUNING: {
+            /* Betaflight 4.5.x legacy profile; read-only. */
+            uint8_t tuning[23] = {0};
+            const uint8_t rc_rate = (uint8_t)(RC_RATE * 100.0f + 0.5f);
+            const uint8_t rc_expo = (uint8_t)(RC_EXPO * 100.0f + 0.5f);
+            const uint8_t super_rate = (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f);
+            tuning[0] = rc_rate;
+            tuning[1] = rc_expo;
+            tuning[2] = super_rate;
+            tuning[3] = super_rate;
+            tuning[4] = super_rate;
+            /* El gas es lineal (sin curva): mid 50 / expo 0 es el neutro de
+             * Betaflight. Con mid 0 el Configurator dibuja una curva falsa. */
+            tuning[6] = 50u;
+            tuning[7] = 0u;
+            tuning[10] = rc_expo;
+            tuning[11] = rc_rate;
+            tuning[12] = rc_rate;
+            tuning[13] = rc_expo;
+            tuning[14] = 0u;
+            tuning[15] = 100u;
+            /* Sin limite de tasa: 1998 deg/s es el maximo (= "sin limite") de
+             * Betaflight; 0 se leeria como un limite de 0 deg/s. */
+            tuning[16] = (uint8_t)MSP_RATE_LIMIT_NONE;
+            tuning[17] = (uint8_t)(MSP_RATE_LIMIT_NONE >> 8);
+            tuning[18] = (uint8_t)MSP_RATE_LIMIT_NONE;
+            tuning[19] = (uint8_t)(MSP_RATE_LIMIT_NONE >> 8);
+            tuning[20] = (uint8_t)MSP_RATE_LIMIT_NONE;
+            tuning[21] = (uint8_t)(MSP_RATE_LIMIT_NONE >> 8);
+            tuning[22] = 0u;
+            send_response(version, command, tuning, sizeof(tuning), false);
+            break;
+        }
+        case MSP_CMD_VOLTAGE_METERS: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* Betaflight meter ID 10 = battery voltage meter 1.
+             * Snapshot voltage is already in 0.1 V units, matching this MSP reply.
+             */
+            uint8_t meter[2];
+            const uint16_t voltage = latest_snapshot_valid
+                ? latest_snapshot.voltage_dv : 0u;
+            meter[0] = 10u;
+            meter[1] = (uint8_t)(voltage > 255u ? 255u : voltage);
+            send_response(version, command, meter, sizeof(meter), false);
+            break;
+        }
+        case MSP_CMD_CURRENT_METERS: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* Betaflight meter ID 10 = battery current meter 1.
+             * Current is exported in mA; the snapshot stores 0.1 A units.
+             * The configured current sensor is disabled, so this correctly reads zero.
+             */
+            uint8_t meter[5];
+            const uint32_t consumed = latest_snapshot_valid
+                ? latest_snapshot.capacity_mah : 0u;
+            const uint32_t current_ma = latest_snapshot_valid
+                ? (uint32_t)latest_snapshot.current_da * 100u : 0u;
+            const uint16_t consumed_u16 = (uint16_t)(consumed > 65535u ? 65535u : consumed);
+            const uint16_t current_u16 = (uint16_t)(current_ma > 65535u ? 65535u : current_ma);
+            meter[0] = 10u;
+            meter[1] = (uint8_t)consumed_u16;
+            meter[2] = (uint8_t)(consumed_u16 >> 8);
+            meter[3] = (uint8_t)current_u16;
+            meter[4] = (uint8_t)(current_u16 >> 8);
+            send_response(version, command, meter, sizeof(meter), false);
+            break;
+        }
+        case MSP_CMD_ANALOG: {
+            if (!latest_snapshot_valid) { send_response(version, command, NULL, 0u, true); break; }
+            uint8_t analog[9];
+            const uint16_t consumed = latest_snapshot.capacity_mah > 65535u ? 65535u : (uint16_t)latest_snapshot.capacity_mah;
+            const uint16_t current_ca = latest_snapshot.current_da > 3276u ? 32767u : (uint16_t)(latest_snapshot.current_da * 10u);
+            const uint8_t voltage = latest_snapshot.voltage_dv > 255u ? 255u : (uint8_t)latest_snapshot.voltage_dv;
+            analog[0] = voltage;
+            analog[1] = (uint8_t)consumed;
+            analog[2] = (uint8_t)(consumed >> 8);
+            const uint16_t rssi = (latest_snapshot.rc_connected &&
+                                   latest_snapshot.rc_link_stats_valid)
+                ? (uint16_t)(((uint16_t)latest_snapshot.rc_link_quality * 1023u + 50u) / 100u)
+                : 0u;
+            analog[3] = (uint8_t)rssi;
+            analog[4] = (uint8_t)(rssi >> 8);
+            analog[5] = (uint8_t)current_ca;
+            analog[6] = (uint8_t)(current_ca >> 8);
+            const uint16_t voltage_cv = (uint16_t)(latest_snapshot.voltage_dv * 10u);
+            analog[7] = (uint8_t)voltage_cv;
+            analog[8] = (uint8_t)(voltage_cv >> 8);
+            send_response(version, command, analog, sizeof(analog), false);
+            break;
+        }
+        default:
+            send_response(version, command, NULL, 0u, true);
+            break;
+    }
+}
+
+static void msp_usb_core1(void)
+{
+    msp_parser_init(&parser);
+
+    if (!tusb_init()) {
+        usb_ready = false;
+        for (;;) tight_loop_contents();
+    }
+
+    usb_ready = true;
+    for (;;) {
+        tud_task();
+        __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
+        const bool connected = tud_cdc_n_connected(0);
+        __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
+        if (!connected) {
+            __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+        }
+        consume_snapshots();
+
+        if (tud_cdc_n_available(0) != 0u) {
+            uint8_t rx[64];
+            const uint32_t count = tud_cdc_n_read(0, rx, sizeof(rx));
+            if (count != 0u) {
+                msp_parser_feed(&parser, rx, count, on_msp_request, NULL);
+            }
+        }
+        tight_loop_contents();
+    }
+}
+bool msp_usb_take_motor_test(uint16_t values[4])
+{
+    if (values == NULL ||
+        __atomic_load_n(&motor_test_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    memcpy(values, motor_test_mailbox, sizeof(motor_test_mailbox));
+    __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+    return true;
+}
+
+bool msp_usb_is_connected(void)
+{
+    return __atomic_load_n(&usb_connected, __ATOMIC_ACQUIRE);
+}
+
+uint32_t msp_usb_get_heartbeat_us(void)
+{
+    return __atomic_load_n(&core1_heartbeat_us, __ATOMIC_ACQUIRE);
+}
+
+bool msp_usb_take_pid_update(uint8_t values[9])
+{
+    if (values == NULL) {
+        return false;
+    }
+    if (__atomic_load_n(&pid_update_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    memcpy(values, pid_update_mailbox, 9u);
+    __atomic_store_n(&pid_update_pending, 0u, __ATOMIC_RELEASE);
+    return true;
+}
+void msp_usb_start_core1(void)
+{
+    usb_ready = false;
+    multicore_launch_core1(msp_usb_core1);
+}
+
+bool msp_usb_is_ready(void)
+{
+    return usb_ready;
+}

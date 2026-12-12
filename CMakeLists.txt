@@ -63,7 +63,9 @@ add_executable(rp2040
                       src/hal/gps/gps.c
                       src/hal/battery/battery.c
                       src/telemetry/telemetry.c
-                      src/debug/gyro_debug.c
+                      src/msp/msp_protocol.c
+                      src/msp/msp_usb.c
+                      src/msp/usb_descriptors.c
                       src/diag/prearm.h
                       src/diag/diag_common.h
     )
@@ -75,11 +77,17 @@ pico_set_program_version(rp2040 "0.1")
 
 # Modify the below lines to enable/disable output over UART/USB
 pico_enable_stdio_uart(rp2040 0)
-pico_enable_stdio_usb(rp2040 1)
+pico_enable_stdio_usb(rp2040 0)
 
 # Add the standard library to the build
+target_include_directories(rp2040 PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/src/msp
+)
+
 target_link_libraries(rp2040
         pico_stdlib
+        pico_multicore
+        tinyusb_device
         hardware_spi
         hardware_dma
         hardware_pio

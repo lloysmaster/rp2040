@@ -4,7 +4,6 @@
 #include "math/fixed_point.h"
 #include "config/config.h"
 #include <math.h>
-#include <stdio.h>
 
 static mpu_config_t *g_cfg;
 
@@ -17,6 +16,7 @@ static uint8_t dma_dummy_byte = 0x00;
 
 static float g_gyro_sensitivity = GYRO_SENSITIVITY_LSB_PER_DPS;
 static uint16_t g_gyro_fs_dps = GYRO_FULL_SCALE_DPS;
+static uint8_t g_who_am_i;
 static mpu_calibration_t g_cal;
 static int16_t g_last_gyro_raw[3];
 
@@ -157,14 +157,18 @@ bool mpu_init(mpu_config_t *config) {
     mpu_write(MPU_REG_ACCEL_CONFIG, 0x00);
 
     const uint8_t who = mpu_read_config(MPU_REG_WHO_AM_I);
+    g_who_am_i = who;
     const bool known = who == 0x70 || who == 0x71 || who == 0x73; // 6500/9250/9255
     const bool config_ok =
         mpu_read_config(MPU_REG_CONFIG) == MPU_DLPF_CFG &&
         mpu_read_config(MPU_REG_GYRO_CONFIG) == mpu_gyro_fs_bits(g_gyro_fs_dps) &&
         mpu_read_config(MPU_REG_ACCEL_CONFIG) == 0x00;
-    printf("[MPU] WHO_AM_I=0x%02X (%s), configuracion %s\n", who,
-           known ? "reconocido" : "DESCONOCIDO", config_ok ? "verificada" : "NO COINCIDE");
     return known && config_ok;
+}
+
+uint8_t mpu_get_who_am_i(void)
+{
+    return g_who_am_i;
 }
 
 void mpu_write(uint8_t reg, uint8_t data) {

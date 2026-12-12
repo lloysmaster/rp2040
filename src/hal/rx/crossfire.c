@@ -10,6 +10,7 @@
 #define CRSF_RC_CHANNELS_TYPE 0x16
 #define CRSF_PAYLOAD_SIZE 22 // 22 bytes para 16 canales de 11 bits
 #define CRSF_PID_PAYLOAD_SIZE 18
+#define CRSF_LINK_STATS_TIMEOUT_US 300000u
 
 // Búfer circular alineado a 256 bytes (requerimiento del DMA de la RP2040 para wrap_ring)
 uint8_t __attribute__((aligned(256))) crsf_rx_buffer[256];
@@ -102,8 +103,18 @@ static void decode_rc_channels(uint8_t *payload) {
     crsf_state.channels[14] = (payload[19] >> 2 | payload[20] << 6) & 0x07FF;
     crsf_state.channels[15] = (payload[20] >> 5 | payload[21] << 3) & 0x07FF;
     
-    crsf_state.is_connected = true;
     crsf_state.last_packet_time = time_us_32();
+}
+
+static void decode_link_statistics(const uint8_t *payload)
+{
+    crsf_state.link_rssi1 = payload[0];
+    crsf_state.link_rssi2 = payload[1];
+    crsf_state.link_quality = payload[2] > 100u ? 100u : payload[2];
+    crsf_state.link_snr = (int8_t)payload[3];
+    crsf_state.link_tx_power = payload[6];
+    crsf_state.link_stats_valid = true;
+    crsf_state.last_link_stats_time = time_us_32();
 }
 
 void crsf_init(void) {
@@ -302,14 +313,6 @@ bool crsf_update(void) {
         uart_get_hw(CRSF_UART)->rsr = 0;
     }
 
-    if (crsf_state.is_connected && (time_us_32() - crsf_state.last_packet_time) > CRSF_FAILSAFE_TIMEOUT_US) {
-        crsf_state.is_connected = false;
-        for (int i = 0; i < CRSF_MAX_CHANNELS; ++i) {
-            crsf_state.channels[i] = 0;
-        }
-        crsf_state.channels[RC_CHANNEL_THROTTLE] = 0;
-        crsf_state.channels[RC_CHANNEL_ARM] = 0;
-    }
     
     // Calcular dónde está escribiendo el DMA ahora mismo (dirección relativa al inicio del búfer)
     uint32_t current_dma_write_ptr = (uint32_t)dma_channel_hw_addr(dma_chan)->write_addr;
@@ -362,6 +365,9 @@ bool crsf_update(void) {
                                 new_data_ready = true;
                         } else if (payload_buffer[0] == CRSF_FRAME_PID_SET && (expected_len - 2) == CRSF_PID_PAYLOAD_SIZE) {
                                 decode_pid_cmd(&payload_buffer[1]);
+                        } else if (payload_buffer[0] == CRSF_FRAME_LINK_STATISTICS &&
+                                   (expected_len - 2) == 10u) {
+                                decode_link_statistics(&payload_buffer[1]);
                         }
                         
                     }
@@ -370,7 +376,23 @@ bool crsf_update(void) {
                 break;
         }
     }
-    
+
+    /*
+     * The ESP32 receiver keeps sending RC_CHANNELS during its ESP-NOW failsafe.
+     * Fresh RC frames alone therefore do not prove that the transmitter link is
+     * alive. Require recent LINK_STATISTICS with nonzero uplink link quality.
+     */
+    const uint32_t now = time_us_32();
+    const bool rc_fresh =
+        (uint32_t)(now - crsf_state.last_packet_time) <= CRSF_FAILSAFE_TIMEOUT_US;
+    const bool link_stats_fresh = crsf_state.link_stats_valid &&
+        (uint32_t)(now - crsf_state.last_link_stats_time) <= CRSF_LINK_STATS_TIMEOUT_US;
+    crsf_state.is_connected = rc_fresh && link_stats_fresh &&
+                              (crsf_state.link_quality > 0u);
+    if (!crsf_state.is_connected) {
+        memset(crsf_state.channels, 0, sizeof(crsf_state.channels));
+    }
+
     return new_data_ready;
 }
 
