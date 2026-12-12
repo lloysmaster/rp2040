@@ -44,15 +44,17 @@ static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
     msp_motor_output[motor] = dshot_set_throttle(motor, throttle) ? throttle : 0u;
 }
 
-/* Betaflight MSP_SET_MOTOR uses the external 1000..2000 scale.
- * 1000 is MOTOR_STOP; values above it map linearly to the legal DShot range.
+/* Match Betaflight's DShot external conversion:
+ * 1000 = MOTOR_STOP; 1001..2000 maps to DSHOT_MIN..DSHOT_MAX.
  */
 static uint16_t msp_motor_test_to_dshot(uint16_t external)
 {
     if (external <= 1000u) return 0u;
+    if (external > 2000u) external = 2000u;
+
     const uint32_t span = (uint32_t)(DSHOT_MAX_THROTTLE - DSHOT_MIN_THROTTLE);
     return (uint16_t)(DSHOT_MIN_THROTTLE +
-        ((((uint32_t)(external - 1000u) * span) + 500u) / 1000u));
+        ((((uint32_t)(external - 1001u) * span) + 499u) / 999u));
 }
 
 static int16_t msp_clamp_i16(int64_t value)
