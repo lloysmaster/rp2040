@@ -182,6 +182,21 @@ Se enviaron 20 consultas MSPv1, tres consultas MSPv2 sin payload y cuatro varian
 | LOOP_TIME | 73 | 2 bytes `F4 01` = 500 us |
 | BOXIDS | 119 | 1 byte: ID ARM = 0 |
 
+### Cierre de las seis respuestas inicialmente pendientes
+
+Se repitieron las seis consultas en una tanda separada. Esta vez se recibieron las seis respuestas; todas tienen framing MSPv1, longitud declarada y XOR correctos. Los payloads coinciden byte por byte con los handlers de `src/msp/msp_usb.c`.
+
+| Comando | Respuesta recibida | Decodificación |
+|---|---|---|
+| BLACKBOX_CONFIG (80) | `24 4D 3E 0B 50 00 00 00 00 00 00 00 00 00 00 00 5B` | 11 bytes cero; Blackbox no configurado/no soportado. XOR `5B`. |
+| SENSOR_CONFIG (96) | `24 4D 3E 04 60 00 00 00 00 64` | 4 selectores genéricos en cero. XOR `64`. |
+| BOXNAMES (116) | `24 4D 3E 04 74 41 52 4D 3B 15` | ASCII `ARM;`; único modo anunciado. XOR `15`. |
+| PIDNAMES (117) | `24 4D 3E 19 75 52 4F 4C 4C 3B 50 49 54 43 48 3B 59 41 57 3B 4C 45 56 45 4C 3B 4D 41 47 3B 5E` | ASCII `ROLL;PITCH;YAW;LEVEL;MAG;`. XOR `5E`. |
+| RC_DEADBAND (125) | `24 4D 3E 05 7D 00 00 00 00 00 78` | 5 bytes cero; sin deadband configurado. XOR `78`. |
+| ACC_TRIM (240) | `24 4D 3E 04 F0 00 00 00 00 F4` | 4 bytes cero; trims pitch/roll neutros. XOR `F4`. |
+
+Con esta repetición quedan recibidas y validadas las 27 respuestas de la primera tanda agrupada: 20 consultas MSPv1 y 7 consultas MSPv2/GET_TEXT en total. La primera captura había entregado 21/27; la repetición cerró las seis MSPv1 que faltaban. Esto valida trama y correspondencia del payload con el handler, no la funcionalidad física de subsistemas que no están implementados (por ejemplo Blackbox o trim editable).
+
 ### MSPv1 sin respuesta recibida
 
 No se recibió respuesta para estos seis comandos: `BLACKBOX_CONFIG(80)`, `SENSOR_CONFIG(96)`, `BOXNAMES(116)`, `PIDNAMES(117)`, `RC_DEADBAND(125)` y `ACC_TRIM(240)`.
