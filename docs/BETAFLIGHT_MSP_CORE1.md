@@ -38,7 +38,9 @@
 | MOTOR_TELEMETRY | 139 | RPM mecánicas cacheadas de DShot bidireccional; campos extendidos ESC no disponibles; estadísticas de validez no implementadas (invalidPct 10000) |
 | MODE_RANGES | 34 | Un modo ARM en AUX1 (canal RC 5), rango Betaflight 1800..2100 us |
 | RX_CONFIG | 44 | 38 bytes API 1.46; proveedor CRSF (9), solo lectura; rango 1000..2000 us y mincheck derivado del umbral real de prearm; maxcheck solo compatibilidad |
-| BATTERY_CONFIG | 32 | 13 bytes API 1.46; límites reales 3,4–4,2 V/celda; fuente de tensión ADC; sin capacidad nominal ni umbral de aviso configurados |\n| CURRENT_METER_CONFIG | 40 | Un byte con cantidad de sensores 0; el sensor ADC de corriente está deshabilitado |\n| RSSI_CONFIG | 50 | RSSI recibido desde CRSF LINK_STATISTICS; ningún canal AUX asignado (0) |
+| BATTERY_CONFIG | 32 | 13 bytes API 1.46; límites reales 3,4–4,2 V/celda; fuente de tensión ADC; sin capacidad nominal ni umbral de aviso configurados |
+| CURRENT_METER_CONFIG | 40 | Un byte con cantidad de sensores 0; el sensor ADC de corriente está deshabilitado |
+| RSSI_CONFIG | 50 | RSSI recibido desde CRSF LINK_STATISTICS; ningún canal AUX asignado (0) |
 | RX_MAP | 64 | Mapeo AETR directo de ocho canales |
 | RC_DEADBAND | 125 | 5 bytes en cero: el firmware no aplica deadband de sticks/yaw, poshold ni throttle 3D |
 | SENSOR_ALIGNMENT | 126 | 7 bytes API 1.41+: gyro/ACC `CW270_DEG_FLIP` (8), sin MAG; un gyro detectado/seleccionado; respuesta USB confirmada |
@@ -58,9 +60,8 @@
 - `MSP_ARMING_CONFIG(61)`: los campos Betaflight de auto-disarm, kill-switch y small-angle no corresponden al prearm actual. El firmware tiene motivos de inhibición propios (`NO_RC`, `IMU`, `CAL`, `DSHOT`, switch alto y throttle bajo), pero aún no los exporta como modelo MSP de configuración.
 - `MSP_FAILSAFE_CONFIG(75)` y `MSP_RXFAIL_CONFIG(77)` siguen sin implementarse: el failsafe real es una pérdida de enlace detectada por `LINK_STATISTICS`/LQ o por timeout de tramas, que bloquea el armado y provoca desarme; no existe una tabla Betaflight editable de acciones, tiempos o valores failsafe por canal.
 - `MSP_PID_CONTROLLER(59)`: no se anuncia como Betaflight. Betaflight 4.5.2 usa `PID_CONTROLLER_BETAFLIGHT = 1`, pero el lazo RP2040 es un controlador propio con derivada sobre medición, filtros PT2, anti-windup y feedforward propios. Responder 1 sería una identificación falsa; MSP no define un ID estándar para este controlador personalizado.
-- `MSP_BATTERY_CONFIG(32)`: no implementado. La configuración actual define cantidad de celdas y límites mínimo/máximo, pero no capacidad nominal ni tensión de advertencia por celda; tampoco hay un objeto de configuración completo con las fuentes de medidores equivalentes a Betaflight.
 - `MSP_VOLTAGE_METER_CONFIG(56)`: no implementado. Los valores nominales R1/R2 y constantes del ADC no constituyen una calibración Betaflight validada (`vbatscale`, `vbatresdivval`, `vbatresdivmultiplier`). No convertir el divisor en parámetros MSP supuestos ni tocar la lectura existente.
-- `MSP_CURRENT_METER_CONFIG(40)`: no implementado. El sensor de corriente está deshabilitado y no existe una calibración ADC real de tipo/escala/offset que pueda exponerse como configuración de sensor.
+- `MSP_CURRENT_METER_CONFIG(40)` anuncia cero sensores: el ADC de corriente está deshabilitado y no existe calibración de escala/offset.
 
 ## Escala PID legacy
 
@@ -118,7 +119,7 @@ No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el f
 
 ## Pruebas de PC
 
-`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
 
 ```
 gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
@@ -131,15 +132,16 @@ No sustituye las pruebas de banco: no hay USB, tiempos ni Core 0 reales.
 
 1. Compilar esta revisión con Pico SDK 2.2.0 y toolchain GCC 14.2; la integración nueva aún no fue compilada ni probada en placa.
 2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 34, 44, 50, 73, 80, 92, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 125, 128, 129 y 139.
-3. `MSP_MOTOR_TELEMETRY(139)`: consulta USB confirmada. Respuesta de 53 bytes, cuatro entradas de 13 bytes; RPM U32 en cero en esta prueba, `invalidPct=10000` y temperatura/voltaje/corriente/consumo ESC en cero. Falta validar RPM con motores girando de forma segura y la transición a cero tras perder telemetría durante más de 100 ms.
-4. `MSP_FILTER_CONFIG(92)`, `MSP_SENSOR_ALIGNMENT(126)` y `MSP2_COMMON_SERIAL_CONFIG(0x1009)` ya fueron consultados y sus respuestas concatenadas fueron confirmadas como correctas por USB.
-5. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas), `0x3006` (nombres fijos) y `0x1009` (VCP + UART0/CRSF).
-6. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
-7. Con la placa quieta y sin hélices, consultar `STATUS(101)` y comprobar la máscara de inhibición (bytes 17–20): `RX_FAILSAFE` sin enlace ESP-NOW (LQ=0), `CALIBRATING` mientras calibra, `ARM_SWITCH` si se arranca con el switch alto y `THROTTLE` con switch alto y gas arriba; debe pasar a cero al quedar listo y permanecer en cero armado.
-8. Mantener el flujo CRSF activo y desconectar el emisor ESP-NOW: medir el retardo (aprox. 500–600 ms por `LINK_TIMEOUT_MS` del receptor), comprobar que `LINK_STATISTICS` con LQ=0 invalida `rc_connected`, activa `RX_FAILSAFE` y desarma; reconectar y comprobar que no arma hasta recuperar LQ y cumplir prearm.
-9. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
-10. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
-11. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
-12. No volar hasta verificar el comportamiento de banco y failsafe.
+3. Consultar `BATTERY_CONFIG(32)` y `CURRENT_METER_CONFIG(40)`: límites 3400/4200 mV, fuente ADC, capacidad/aviso en cero y cero sensores de corriente.
+4. `MSP_MOTOR_TELEMETRY(139)`: consulta USB confirmada. Respuesta de 53 bytes, cuatro entradas de 13 bytes; RPM U32 en cero en esta prueba, `invalidPct=10000` y temperatura/voltaje/corriente/consumo ESC en cero. Falta validar RPM con motores girando de forma segura y la transición a cero tras perder telemetría durante más de 100 ms.
+5. `MSP_FILTER_CONFIG(92)`, `MSP_SENSOR_ALIGNMENT(126)` y `MSP2_COMMON_SERIAL_CONFIG(0x1009)` ya fueron consultados y sus respuestas concatenadas fueron confirmadas como correctas por USB.
+6. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas), `0x3006` (nombres fijos) y `0x1009` (VCP + UART0/CRSF).
+7. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
+8. Con la placa quieta y sin hélices, consultar `STATUS(101)` y comprobar la máscara de inhibición (bytes 17–20): `RX_FAILSAFE` sin enlace ESP-NOW (LQ=0), `CALIBRATING` mientras calibra, `ARM_SWITCH` si se arranca con el switch alto y `THROTTLE` con switch alto y gas arriba; debe pasar a cero al quedar listo y permanecer en cero armado.
+9. Mantener el flujo CRSF activo y desconectar el emisor ESP-NOW: medir el retardo (aprox. 500–600 ms por `LINK_TIMEOUT_MS` del receptor), comprobar que `LINK_STATISTICS` con LQ=0 invalida `rc_connected`, activa `RX_FAILSAFE` y desarma; reconectar y comprobar que no arma hasta recuperar LQ y cumplir prearm.
+10. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
+11. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
+12. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
+13. No volar hasta verificar el comportamiento de banco y failsafe.
 
 No se ha ejecutado una compilación local en este entorno. La integración requiere que el usuario compile y pruebe esta revisión.
