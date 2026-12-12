@@ -57,7 +57,7 @@ Estos puntos no se resuelven agregando un handler que devuelva ceros. Requieren 
 - [ ] Si se desea GPS/navegación: completar parser, estado, fix, satélites, posición, configuración y failsafe de navegación antes de anunciar comandos GPS.
 - [ ] Si se desea VTX: implementar driver/protocolo y tabla de bandas/canales/potencias antes de exponer VTX MSP.
 - [ ] Si se desea beeper: definir hardware o backend real (GPIO/buzzer o ESC beeper) y su configuración; no anunciar un beeper configurable inexistente.
-- [ ] Si se desea telemetría ESC MSP: exponer medidas reales por motor (RPM, temperatura, voltaje/corriente y contadores), no confundir órdenes DShot con RPM confirmadas.
+- [ ] Si se desea ampliar la telemetría ESC MSP: completar temperatura, voltaje, corriente y estadísticas/contadores de paquetes si el hardware/firmware los proporciona. Las RPM mecánicas ya se exponen desde DShot bidireccional; no confundir órdenes DShot con RPM confirmadas.
 
 ### Hardware y mediciones
 - [ ] Definir identidad de placa/MCU y estrategia de número de serie. RP2040 ofrece un ID de placa de 8 bytes; `MSP_UID(160)` espera el formato de 12 bytes histórico, por lo que no truncar, repetir ni fabricar bytes.
