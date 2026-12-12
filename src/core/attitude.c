@@ -328,7 +328,7 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
     float sin_pitch = 2.0f * (qw_n * qy_n - qz_n * qx_n);
     if (sin_pitch > 1.0f) sin_pitch = 1.0f;
     if (sin_pitch < -1.0f) sin_pitch = -1.0f;
-    angle_pitch = asinf(sin_pitch);
+    angle_pitch = -asinf(sin_pitch);
 
     /* q es mundo->cuerpo; se invierte yaw para conservar el signo previo. */
     angle_yaw = -atan2f(2.0f * (qw_n * qz_n + qx_n * qy_n),
