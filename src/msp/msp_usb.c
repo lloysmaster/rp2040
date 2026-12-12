@@ -761,12 +761,14 @@ static void on_msp_request(void *context,
             uint8_t motors[16] = {0}; /* MSP_MOTOR is always eight little-endian U16 values. */
             for (uint8_t i = 0; i < 4u; ++i) {
                 uint16_t dshot = latest_snapshot.motor_output[i];
-                uint16_t external = 0u;
-                if (dshot != 0u) {
-                    if (dshot < 48u) dshot = 48u; /* DShot command range has no thrust. */
-                    if (dshot > 2047u) dshot = 2047u;
-                    external = (uint16_t)(1000u +
-                        (((uint32_t)(dshot - 48u) * 1000u) / 1999u));
+                uint16_t external = 1000u; /* MOTOR_STOP is 1000 in Betaflight's external scale. */
+                if (dshot >= DSHOT_MIN_THROTTLE) {
+                    if (dshot > DSHOT_MAX_THROTTLE) dshot = DSHOT_MAX_THROTTLE;
+                    const uint32_t span =
+                        (uint32_t)(DSHOT_MAX_THROTTLE - DSHOT_MIN_THROTTLE);
+                    external = (uint16_t)(1001u +
+                        ((((uint32_t)(dshot - DSHOT_MIN_THROTTLE) * 999u) +
+                          (span / 2u)) / span));
                 }
                 motors[2u * i] = (uint8_t)external;
                 motors[2u * i + 1u] = (uint8_t)(external >> 8);
