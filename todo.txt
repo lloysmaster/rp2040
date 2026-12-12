@@ -73,7 +73,7 @@ No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capac
 - [ ] `MSP_ADVANCED_CONFIG(90)`: requiere mapear denominadores PID, protocolo DShot, idle, inversión y parámetros avanzados sin falsear campos.
 - [x] `MSP_FILTER_CONFIG(92)`: implementado como lectura de 49 bytes API 1.46. Mapea gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz y RPM notch (3 armónicos, mínimo 80 Hz); campos de filtros no activos a cero. `MSP_SET_FILTER_CONFIG(93)` sigue sin implementar.
 - [ ] `MSP_PID_ADVANCED(94)`: no hay equivalencia directa para gran parte de sus parámetros Betaflight.
-- [ ] `MSP2_COMMON_SERIAL_CONFIG`: evaluar una respuesta exacta para USB CDC, UART0/CRSF y UART1/GPS; requiere codificar identificadores de puerto, funciones y baudios según el esquema MSPv2.
+- [x] `MSP2_COMMON_SERIAL_CONFIG(0x1009)`: lectura implementada con VCP ID 20/FUNCTION_MSP y UART0 ID 0/FUNCTION_RX_SERIAL. Los baud indexes son AUTO porque el esquema no tiene un campo de baud para RX_SERIAL; no representar 420000 como 400000. UART1/GPS no se anuncia porque no está inicializado. `MSP2_COMMON_SET_SERIAL_CONFIG` sigue sin implementar.
 - [ ] `MSP2_GYRO_SENSOR_ACTIVE`: confirmar disponibilidad en el API objetivo (no asumir que pertenece a API 1.46).
 - [x] `MSP_MOTOR_TELEMETRY(139)`: RPM mecánicas cacheadas por motor mediante snapshot SPSC; consulta USB confirmada (cuatro entradas, RPM cero en la prueba de reposo, `invalidPct=10000` y campos ESC extendidos en cero). Pendiente validar RPM durante giro y pérdida/recuperación de telemetría.
 - [x] `MSP_RC_DEADBAND(125)`: implementado con cinco campos en cero; el código de entrada y control no aplica deadband ni modos 3D/position-hold.
