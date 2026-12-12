@@ -117,7 +117,7 @@ No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el f
 
 ## Pruebas de PC
 
-`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RC_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
 
 ```
 gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
@@ -128,17 +128,17 @@ No sustituye las pruebas de banco: no hay USB, tiempos ni Core 0 reales.
 
 ## Pruebas de banco pendientes
 
-1. Compilar esta revisión con Pico SDK 2.2.0 (compilación de PC con toolchain GCC 14.2 y SDK 2.2.0 verificada; falta la prueba en placa).
+1. Compilar esta revisión con Pico SDK 2.2.0 y toolchain GCC 14.2; la integración nueva aún no fue compilada ni probada en placa.
 2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 34, 44, 50, 73, 80, 92, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 125, 128, 129 y 139.
 3. `MSP_MOTOR_TELEMETRY(139)`: consulta USB confirmada. Respuesta de 53 bytes, cuatro entradas de 13 bytes; RPM U32 en cero en esta prueba, `invalidPct=10000` y temperatura/voltaje/corriente/consumo ESC en cero. Falta validar RPM con motores girando de forma segura y la transición a cero tras perder telemetría durante más de 100 ms.
 4. `MSP_FILTER_CONFIG(92)`, `MSP_SENSOR_ALIGNMENT(126)` y `MSP2_COMMON_SERIAL_CONFIG(0x1009)` ya fueron consultados y sus respuestas concatenadas fueron confirmadas como correctas por USB.
 5. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas), `0x3006` (nombres fijos) y `0x1009` (VCP + UART0/CRSF).
-5. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
+6. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
 6. Con la placa quieta y sin hélices, consultar `STATUS(101)` y comprobar la máscara de inhibición (bytes 17–20): `RX_FAILSAFE` sin enlace ESP-NOW (LQ=0), `CALIBRATING` mientras calibra, `ARM_SWITCH` si se arranca con el switch alto y `THROTTLE` con switch alto y gas arriba; debe pasar a cero al quedar listo y permanecer en cero armado.
 7. Mantener el flujo CRSF activo y desconectar el emisor ESP-NOW: comprobar que `LINK_STATISTICS` con LQ=0 invalida `rc_connected`, activa `RX_FAILSAFE` y desarma; reconectar y comprobar que no arma hasta recuperar LQ y cumplir prearm.
-7. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
-8. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
-9. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
-10. No volar hasta verificar el comportamiento de banco y failsafe.
+8. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
+9. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
+10. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
+11. No volar hasta verificar el comportamiento de banco y failsafe.
 
 No se ha ejecutado una compilación local en este entorno. La integración requiere que el usuario compile y pruebe esta revisión.
