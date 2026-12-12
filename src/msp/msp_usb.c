@@ -908,8 +908,9 @@ static void on_msp_request(void *context,
         }
         case MSP_CMD_SET_MOTOR: {
             /*
-             * Betaflight Motors tab sends one external PWM value (1000..2000)
-             * per runtime motor. This target has exactly four DShot outputs.
+             * Betaflight sends one external PWM value (1000..2000) per
+             * active motor. Accept trailing slots like Betaflight does, but
+             * consume only this target's four DShot outputs.
              * Recheck the live safety conditions in Core 0 before applying it.
              */
             uint32_t expected = 0u;
