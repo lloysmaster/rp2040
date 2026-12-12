@@ -11,6 +11,8 @@
 #define MSP_CMD_FC_VARIANT   2u
 #define MSP_CMD_FC_VERSION   3u
 #define MSP_CMD_BOARD_INFO   4u
+#define MSP_CMD_LOOP_TIME     73u
+#define MSP_CMD_BLACKBOX_CONFIG 80u
 #define MSP_CMD_RX_MAP       64u
 #define MSP_CMD_FEATURE_CONFIG 36u
 #define MSP_CMD_ACC_TRIM 240u
@@ -151,6 +153,30 @@ static void on_msp_request(void *context,
         case MSP_CMD_FC_VERSION:
             send_response(version, command, fc_version, sizeof(fc_version), false);
             break;
+        case MSP_CMD_LOOP_TIME: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Exact nominal control-loop period, in microseconds. */
+            const uint16_t loop_time_us = TARGET_LOOP_US;
+            const uint8_t loop_time[2] = {
+                (uint8_t)loop_time_us, (uint8_t)(loop_time_us >> 8)
+            };
+            send_response(version, command, loop_time, sizeof(loop_time), false);
+            break;
+        }
+        case MSP_CMD_BLACKBOX_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* API 1.46 layout: unsupported, no device/rate/sample/field mask. */
+            static const uint8_t blackbox_config[11] = {0};
+            send_response(version, command, blackbox_config,
+                          sizeof(blackbox_config), false);
+            break;
+        }
         case MSP_CMD_NAME:
             send_response(version, command, name, sizeof(name) - 1u, false);
             break;
