@@ -17,6 +17,7 @@
 | FC_VERSION | 3 | Versión provisional 0.1.0 |
 | LOOP_TIME | 73 | Periodo nominal del lazo en microsegundos (`TARGET_LOOP_US`, actualmente 500 us) |
 | BLACKBOX_CONFIG | 80 | 11 bytes API 1.46; declara Blackbox no soportado y sin dispositivo/configuración |
+| FILTER_CONFIG | 92 | 49 bytes API 1.46; lectura de filtros reales: gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz y RPM notch (3 armónicos, mínimo 80 Hz); sin setters |
 | NAME | 10 | `RP2040-FC` |
 | BOARD_INFO | 4 | Identidad estática disponible incluso antes del primer snapshot; flags dinámicos de calibración/DShot e IMU se informan cuando hay snapshot |
 | BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
@@ -72,6 +73,7 @@ Los cambios son volátiles y se pierden al reiniciar.
 
 - La variante `RPFC` es propia. Esto no equivale a ejecutar Betaflight ni garantiza que todas las páginas del Configurator acepten el firmware.
 - No están implementados calibración/configuración de sensores, OSD, Blackbox, GPS, modos Betaflight ni persistencia de parámetros.
+- `MSP_FILTER_CONFIG` (92) es solo lectura: informa los cortes y tipos de la cadena real del gyro/D-term y los parámetros del filtro RPM. Los campos de yaw LPF, notches estáticos, LPF dinámicos y notch dinámico se informan en cero porque no están activos en la configuración actual. `MSP_SET_FILTER_CONFIG` (93) no está implementado.
 - `MSP_MOTOR` refleja los últimos valores de throttle solicitados a DShot por Core 0; el valor 0 representa motor detenido y los valores activos se convierten desde el rango DShot de throttle 48–2047 a la escala externa MSP 1000–2000. No es una medición física de RPM ni confirma que el ESC haya ejecutado la orden.
 - `MSP_MOTOR_TELEMETRY` (139) publica el último RPM mecánico válido decodificado por DShot bidireccional mediante el snapshot Core 0→Core 1. Temperatura, voltaje, corriente y consumo ESC no están disponibles. `invalidPct=10000` indica que no se implementan estadísticas de validez, siguiendo el valor por defecto de Betaflight cuando estas estadísticas no están compiladas; no debe interpretarse como una medición estadística real de pérdida. La trama de consulta fue verificada por USB: cuatro entradas, RPM cero en reposo y campos ESC extendidos en cero.
 - `MSP_MOTOR_CONFIG` (131) se deja sin implementar: los campos PWM legacy no describen fielmente los límites DShot de este firmware y no se inventan equivalencias.
@@ -83,7 +85,7 @@ Los cambios son volátiles y se pierden al reiniciar.
 ## Pruebas de banco pendientes
 
 1. Compilar esta revisión con Pico SDK 2.2.0.
-2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 73, 80, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 125, 128, 129 y 139.
+2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 73, 80, 92, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 125, 128, 129 y 139.
 3. `MSP_MOTOR_TELEMETRY(139)`: consulta USB confirmada. Respuesta de 53 bytes, cuatro entradas de 13 bytes; RPM U32 en cero en esta prueba, `invalidPct=10000` y temperatura/voltaje/corriente/consumo ESC en cero. Falta validar RPM con motores girando de forma segura y la transición a cero tras perder telemetría durante más de 100 ms.
 4. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas) y `0x3006` (nombres fijos).
 5. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
