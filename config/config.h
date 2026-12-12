@@ -300,8 +300,27 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 #define PID_KD_MAX  90.0f
 #define PID_KFF_MAX 5.0f
 
-// Por debajo de este valor CRSF de gas no se acumula el termino I
+// Proteccion en tierra: por debajo de este valor CRSF no se acumula el termino I.
+// Se conserva independiente de I-term Relax y se puede desactivar con 0.
+#ifndef THROTTLE_I_RESET
 #define THROTTLE_I_RESET 250u
+#endif
+
+// Airmode: 1 = conserva autoridad PID a throttle minimo elevando el conjunto
+// de motores cuando hace falta; 0 = permite recortar las correcciones al minimo.
+#ifndef AIRMODE_ENABLED
+#define AIRMODE_ENABLED 1
+#endif
+
+// I-term Relax basado en setpoint: 0 = OFF, 1 = Roll/Pitch, 2 = Roll/Pitch/Yaw.
+// Se inhibe la acumulacion de I mientras el setpoint cambia mas rapido que el
+// umbral indicado (rad/s). No borra el integrador ya acumulado.
+#ifndef ITERM_RELAX_MODE
+#define ITERM_RELAX_MODE 1
+#endif
+#ifndef ITERM_RELAX_SETPOINT_RATE_RAD_S
+#define ITERM_RELAX_SETPOINT_RATE_RAD_S 5.0f
+#endif
 
 // Filtros internos del PID
 #define PID_D_FILTER_CUTOFF_HZ  100.0f  // termino D (PT2)
