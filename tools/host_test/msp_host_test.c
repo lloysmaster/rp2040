@@ -114,6 +114,12 @@ static void test_parser_basic(void)
     const uint8_t *p = reply_v1(1u, &len, &err);
     CHECK(!err && len == 3 && p[0] == 0 && p[1] == 1 && p[2] == 46, "API 1.46");
 
+    /* La webapp oficial exige FC_VARIANT="BTFL" para habilitar la UI completa. */
+    CHECK(request_v1(2u, NULL, 0u), "FC_VARIANT sin respuesta");
+    const uint8_t *variant = reply_v1(2u, &len, &err);
+    CHECK(!err && len == 4u && memcmp(variant, "BTFL", 4u) == 0,
+          "FC_VARIANT debe anunciar BTFL para la UI oficial");
+
     /* checksum malo: no responde */
     uint8_t f[16]; const uint16_t n = build_v1(f, 1u, NULL, 0u);
     f[n - 1] ^= 0x55u;
