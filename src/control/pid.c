@@ -31,6 +31,8 @@ static void pid_clear_state(pid_t *pid) {
     pid->prev_setpoint = 0.0f;
     pid->ff_filtered = 0.0f;
     pid->ff_primed = false;
+    pid->iterm_prev_setpoint = 0.0f;
+    pid->iterm_setpoint_primed = false;
 }
 
 void pid_init(pid_t *pid, float kp, float ki, float kd, float max_output, float max_i_term) {
@@ -56,6 +58,15 @@ void pid_set_ff(pid_t *pid, float kff, float max_ff_term) {
     pid->ff_primed = false;
 }
 
+void pid_set_iterm_relax(pid_t *pid, bool enabled, float setpoint_rate_rad_s) {
+    if (pid == NULL) return;
+    pid->iterm_relax_enabled = enabled && isfinite(setpoint_rate_rad_s) &&
+                               setpoint_rate_rad_s > 0.0f;
+    pid->iterm_relax_rate = setpoint_rate_rad_s;
+    pid->iterm_prev_setpoint = 0.0f;
+    pid->iterm_setpoint_primed = false;
+}
+
 void pid_reset(pid_t *pid) {
     if (pid == NULL) return;
     pid_clear_state(pid);
@@ -75,8 +86,21 @@ float pid_update_fixed(pid_t *pid, float setpoint, float measurement,
     // 1. Término Proporcional
     float p_term = pid->kp * error;
 
-    // 2. Término Integral con anti-windup acotado a la salida
-    pid->integral += error * dt_s;
+    // 2. Término Integral. I-term Relax congela la acumulacion mientras el
+    // setpoint se mueve rapidamente; no elimina la integral ya existente.
+    bool integrate = true;
+    if (pid->iterm_relax_enabled) {
+        if (!pid->iterm_setpoint_primed) {
+            pid->iterm_prev_setpoint = setpoint;
+            pid->iterm_setpoint_primed = true;
+        } else {
+            const float setpoint_rate =
+                fabsf(setpoint - pid->iterm_prev_setpoint) / dt_s;
+            if (setpoint_rate > pid->iterm_relax_rate) integrate = false;
+            pid->iterm_prev_setpoint = setpoint;
+        }
+    }
+    if (integrate) pid->integral += error * dt_s;
     float i_term = pid->ki * pid->integral;
 
     if (i_term > pid->max_i_term) {
