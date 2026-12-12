@@ -431,14 +431,14 @@ static void on_msp_request(void *context,
              * MPU sample 8 kHz / control loop 2 kHz => PID process denom 4.
              * PWM legacy rate is unused by DShot. Protocol 6 = DShot300.
              * digitalIdleOffsetValue is the 5.50% equivalent of DShot 158.
-             * The MPU6500 uses its native 2000 dps range (gyro_high_fsr=0).
+             * The MPU6500 uses its native 2000 dps range (gyro_high_fsr=0); calibration duration is reported in centiseconds.
              */
             const uint16_t idle_offset = (uint16_t)(
                 (((DSHOT_MIN_THROTTLE - 48u) * 10000u) +
                  ((DSHOT_MAX_THROTTLE - 48u) / 2u)) /
                 (DSHOT_MAX_THROTTLE - 48u));
             const uint16_t calibration_ms = (uint16_t)(
-                (GYRO_CALIBRATION_LOOP_SAMPLES * 1000u) / LOOP_FREQ_HZ);
+                (GYRO_CALIBRATION_LOOP_SAMPLES * 100u) / LOOP_FREQ_HZ);
             uint8_t advanced_config[20] = {
                 1u, /* gyro_sync_denom: fixed to 1 in API 1.43+ */
                 (uint8_t)(MPU_SAMPLE_HZ / LOOP_FREQ_HZ),
