@@ -20,6 +20,10 @@
 #define MSP_CMD_LOOP_TIME     73u
 #define MSP_CMD_BLACKBOX_CONFIG 80u
 #define MSP_CMD_FILTER_CONFIG 92u
+#define MSP_CMD_PID_ADVANCED  94u
+#define MSP_CMD_ADVANCED_CONFIG 90u
+#define MSP_CMD_MOTOR_CONFIG 131u
+#define MSP_CMD_SIMPLIFIED_TUNING 140u
 #define MSP_CMD_RC_DEADBAND 125u
 #define MSP_CMD_SENSOR_ALIGNMENT 126u
 #define MSP_CMD_MOTOR_TELEMETRY 139u
@@ -394,6 +398,127 @@ static void on_msp_request(void *context,
         case MSP_CMD_RX_MAP: {
             static const uint8_t rx_map[8] = { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u };
             send_response(version, command, rx_map, sizeof(rx_map), false);
+            break;
+        }
+        case MSP_CMD_PID_ADVANCED: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / API 1.46 PID_ADVANCED: 61 bytes.
+             * Este firmware no implementa los parámetros avanzados de BF
+             * (iterm relax, TPA, D-min, anti-gravity, etc.). Se anuncian en
+             * cero para indicar que no están activos. motor_output_limit=100
+             * representa que no hay limitación de salida.
+             */
+            static const uint8_t pid_advanced[61] = {
+                [47] = 100u
+            };
+            send_response(version, command, pid_advanced,
+                          sizeof(pid_advanced), false);
+            break;
+        }
+        case MSP_CMD_ADVANCED_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / API 1.46 ADVANCED_CONFIG: 20 bytes.
+             * MPU sample 8 kHz / control loop 2 kHz => PID process denom 4.
+             * PWM legacy rate is unused by DShot. Protocol 6 = DShot300.
+             * digitalIdleOffsetValue is the 5.50% equivalent of DShot 158.
+             * The MPU6500 uses its native 2000 dps range (gyro_high_fsr=0).
+             */
+            const uint16_t idle_offset = (uint16_t)(
+                (((DSHOT_MIN_THROTTLE - 48u) * 10000u) +
+                 ((DSHOT_MAX_THROTTLE - 48u) / 2u)) /
+                (DSHOT_MAX_THROTTLE - 48u));
+            const uint16_t calibration_ms = (uint16_t)(
+                (GYRO_CALIBRATION_LOOP_SAMPLES * 1000u) / LOOP_FREQ_HZ);
+            uint8_t advanced_config[20] = {
+                1u, /* gyro_sync_denom: fixed to 1 in API 1.43+ */
+                (uint8_t)(MPU_SAMPLE_HZ / LOOP_FREQ_HZ),
+                0u, /* use_unsynced_pwm */
+                6u, /* PWM_TYPE_DSHOT300 */
+                0u, 0u, /* motor_pwm_rate: not used by DShot */
+                (uint8_t)idle_offset, (uint8_t)(idle_offset >> 8),
+                0u, /* deprecated gyro_use_32khz */
+                0u, /* motor_pwm_inversion */
+                0u, /* gyro_to_use: deprecated */
+                0u, /* gyro_high_fsr: MPU6500 native 2000 dps */
+                0u, /* no equivalent movement-calibration threshold */
+                (uint8_t)calibration_ms, (uint8_t)(calibration_ms >> 8),
+                0u, 0u, /* gyro_offset_yaw */
+                0u, /* checkOverflow */
+                0u, /* debug_mode */
+                0u  /* debug count */
+            };
+            send_response(version, command, advanced_config,
+                          sizeof(advanced_config), false);
+            break;
+        }
+        case MSP_CMD_MOTOR_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / API 1.46 MOTOR_CONFIG: 10 bytes.
+             * The first three values are the legacy PWM compatibility range
+             * used by MSP's external 1000..2000 scale; DShot does not consume
+             * them. Actual DShot limits remain DSHOT_MIN_THROTTLE/MAX_THROTTLE.
+             */
+            const uint8_t motor_config[10] = {
+                0xE8u, 0x03u, /* minthrottle 1000: legacy PWM compatibility */
+                0xD0u, 0x07u, /* maxthrottle 2000: legacy PWM compatibility */
+                0xE8u, 0x03u, /* mincommand 1000: legacy PWM compatibility */
+                4u,
+                (uint8_t)DSHOT_MOTOR_POLE_COUNT,
+                (uint8_t)(DSHOT_BIDIRECTIONAL ? 1u : 0u),
+                0u /* no ESC sensor */
+            };
+            send_response(version, command, motor_config,
+                          sizeof(motor_config), false);
+            break;
+        }
+        case MSP_CMD_SIMPLIFIED_TUNING: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / API 1.46 SIMPLIFIED_TUNING: 53 bytes.
+             * All slider modes are disabled; the multiplier fields are
+             * neutral (100). Filter cutoffs mirror the fixed active chain.
+             */
+            uint8_t simplified_tuning[53] = {
+                0u, 100u, 100u, 100u, 100u, 100u, 0u, 100u, 100u,
+                0u, 0u, 0u, 0u, /* PID reserved U32 */
+                0u, 0u, 0u, 0u, /* PID reserved U32 */
+                0u, 100u, /* D-term slider disabled, multiplier neutral */
+                (uint8_t)PID_D_FILTER_CUTOFF_HZ,
+                (uint8_t)((uint16_t)PID_D_FILTER_CUTOFF_HZ >> 8),
+                0u, 0u, /* D-term LPF2 */
+                0u, 0u, 0u, 0u, /* D-term dynamic LPF */
+                0u, 0u, 0u, 0u, /* D-term reserved U32 */
+                0u, 0u, 0u, 0u, /* D-term reserved U32 */
+                0u, 100u, /* Gyro slider disabled, multiplier neutral */
+                (uint8_t)GYRO_PT1_CUTOFF_HZ,
+                (uint8_t)((uint16_t)GYRO_PT1_CUTOFF_HZ >> 8),
+                (uint8_t)GYRO_LPF2_CUTOFF_HZ,
+                (uint8_t)((uint16_t)GYRO_LPF2_CUTOFF_HZ >> 8),
+                0u, 0u, 0u, 0u, /* Gyro dynamic LPF */
+                0u, 0u, 0u, 0u, /* Gyro reserved U32 */
+                0u, 0u, 0u, 0u  /* Gyro reserved U32 */
+            };
+            send_response(version, command, simplified_tuning,
+                          sizeof(simplified_tuning), false);
             break;
         }
         case MSP_CMD_FILTER_CONFIG: {
