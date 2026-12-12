@@ -13,6 +13,7 @@
 #define MSP_CMD_BOARD_INFO   4u
 #define MSP_CMD_LOOP_TIME     73u
 #define MSP_CMD_BLACKBOX_CONFIG 80u
+#define MSP_CMD_RC_DEADBAND 125u
 #define MSP_CMD_RX_MAP       64u
 #define MSP_CMD_FEATURE_CONFIG 36u
 #define MSP_CMD_ACC_TRIM 240u
@@ -250,6 +251,19 @@ static void on_msp_request(void *context,
         case MSP_CMD_RX_MAP: {
             static const uint8_t rx_map[8] = { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u };
             send_response(version, command, rx_map, sizeof(rx_map), false);
+            break;
+        }
+        case MSP_CMD_RC_DEADBAND: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* No stick/yaw deadband, 3D throttle deadband or position-hold deadband
+             * is configured or applied by this firmware. API 1.46 payload is
+             * deadband U8, yaw_deadband U8, poshold_deadband U8, 3D throttle U16.
+             */
+            static const uint8_t rc_deadband[5] = {0u, 0u, 0u, 0u, 0u};
+            send_response(version, command, rc_deadband, sizeof(rc_deadband), false);
             break;
         }
         case MSP_CMD_ACC_TRIM: {
