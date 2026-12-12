@@ -19,12 +19,13 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 - 33 comandos implementados en total: 30 MSPv1 y 3 MSPv2.
 - 2 comandos de escritura/acción: `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
 - Pruebas confirmadas por hardware/USB hasta ahora: API/identidad y estado básico, sensores activos MSPv2, motor output reordering, GET_TEXT, voltage/current meters, FEATURE_CONFIG y ACC_TRIM.
-- `LOOP_TIME` (73) y `BLACKBOX_CONFIG` (80) se acaban de añadir en esta revisión y quedan pendientes de compilación y prueba física.
+- `LOOP_TIME` (73), `BLACKBOX_CONFIG` (80) y `RC_DEADBAND` (125) ya fueron probados por USB y respondieron correctamente.
+- `MOTOR_TELEMETRY` (139) acaba de integrarse; queda pendiente de compilación y prueba física.
 - No se afirma compatibilidad completa con Betaflight ni que todas las páginas del Configurator estén disponibles.
 
 ## Comandos implementados
 
-### MSPv1 (28)
+### MSPv1 (30)
 `API_VERSION(1)`, `FC_VARIANT(2)`, `FC_VERSION(3)`, `BOARD_INFO(4)`,
 `BUILD_INFO(5)`, `NAME(10)`, `FEATURE_CONFIG(36)`, `MIXER_CONFIG(42)`,
 `RX_MAP(64)`, `LOOP_TIME(73)`, `BLACKBOX_CONFIG(80)`, `RC_DEADBAND(125)`,
@@ -97,8 +98,4 @@ No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capac
 
 ## Próxima verificación de banco
 
-Compilar primero con Pico SDK 2.2.0. Sin hélices y con motores deshabilitados, enviar en una misma tanda las consultas:
-- `MSP_LOOP_TIME(73)`: payload esperado `F4 01` (500 us, little-endian).
-- `MSP_BLACKBOX_CONFIG(80)`: payload esperado de 11 bytes cero, indicando no soportado.
-- `MSP_RC_DEADBAND(125)`: payload esperado de cinco bytes cero.
-Después continuar con pruebas de carga MSP sostenida, reconexiones USB y medición de jitter/P99 del lazo.
+Compilar primero con Pico SDK 2.2.0. Sin hélices y con motores deshabilitados, enviar en una misma tanda las consultas MSP nuevas aún no probadas, incluida `MSP_MOTOR_TELEMETRY(139)`. Después continuar con pruebas de carga MSP sostenida, reconexiones USB y medición de jitter/P99 del lazo.
