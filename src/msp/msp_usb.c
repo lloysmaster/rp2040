@@ -13,6 +13,7 @@
 #define MSP_CMD_BOARD_INFO   4u
 #define MSP_CMD_RX_MAP       64u
 #define MSP_CMD_FEATURE_CONFIG 36u
+#define MSP_CMD_ACC_TRIM 240u
 #define MSP_CMD_SENSOR_CONFIG 96u
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
@@ -223,6 +224,17 @@ static void on_msp_request(void *context,
         case MSP_CMD_RX_MAP: {
             static const uint8_t rx_map[8] = { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u };
             send_response(version, command, rx_map, sizeof(rx_map), false);
+            break;
+        }
+        case MSP_CMD_ACC_TRIM: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* This firmware has no configurable accelerometer trim; neutral trim. */
+            static const uint8_t acc_trim[4] = { 0u, 0u, 0u, 0u };
+            send_response(version, command, acc_trim, sizeof(acc_trim), false);
             break;
         }
         case MSP_CMD_FEATURE_CONFIG: {
