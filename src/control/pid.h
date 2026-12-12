@@ -27,6 +27,7 @@ typedef struct {
     // I-term Relax: congela la integracion durante movimientos rapidos del setpoint.
     float iterm_prev_setpoint;
     float iterm_relax_rate;
+    float iterm_relax_hold_s;
     bool  iterm_relax_enabled;
     bool  iterm_setpoint_primed;
 } pid_t;
