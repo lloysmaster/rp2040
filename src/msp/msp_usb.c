@@ -13,6 +13,7 @@
 #define MSP_CMD_BOARD_INFO   4u
 #define MSP_CMD_LOOP_TIME     73u
 #define MSP_CMD_BLACKBOX_CONFIG 80u
+#define MSP_CMD_FILTER_CONFIG 92u
 #define MSP_CMD_RC_DEADBAND 125u
 #define MSP_CMD_MOTOR_TELEMETRY 139u
 #define MSP_CMD_RX_MAP       64u
@@ -252,6 +253,51 @@ static void on_msp_request(void *context,
         case MSP_CMD_RX_MAP: {
             static const uint8_t rx_map[8] = { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u };
             send_response(version, command, rx_map, sizeof(rx_map), false);
+            break;
+        }
+        case MSP_CMD_FILTER_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 / MSP API 1.46 FILTER_CONFIG (49 bytes).
+             * Report the actual fixed filter chain:
+             * gyro: RPM notch -> optional static notch (disabled) -> PT1 -> biquad LPF.
+             * D-term: two cascaded PT1 sections configured as a PT2.
+             * No yaw LPF, soft notches, dynamic LPF or dynamic notch are active.
+             */
+            static const uint8_t filter_config[49] = {
+                (uint8_t)GYRO_PT1_CUTOFF_HZ,                 /* gyro_lpf1_static_hz U8 */
+                (uint8_t)PID_D_FILTER_CUTOFF_HZ, 0u,        /* dterm_lpf1_static_hz U16 */
+                0u, 0u,                                      /* yaw_lowpass_hz */
+                0u, 0u, 0u, 0u,                              /* gyro soft notch 1 */
+                0u, 0u, 0u, 0u,                              /* D-term notch */
+                0u, 0u,                                      /* gyro soft notch 2 */
+                2u,                                         /* dterm_lpf1_type = PT2 */
+                0u,                                         /* gyro_hardware_lpf = NORMAL */
+                0u,                                         /* deprecated 32 kHz LPF */
+                (uint8_t)GYRO_PT1_CUTOFF_HZ, 0u,            /* gyro_lpf1_static_hz U16 */
+                (uint8_t)GYRO_LPF2_CUTOFF_HZ, 0u,            /* gyro_lpf2_static_hz U16 */
+                0u,                                         /* gyro_lpf1_type = PT1 */
+                1u,                                         /* gyro_lpf2_type = BIQUAD */
+                0u, 0u,                                     /* dterm_lpf2_static_hz */
+                0u,                                         /* dterm_lpf2_type */
+                0u, 0u, 0u, 0u,                             /* gyro dyn LPF min/max */
+                0u, 0u, 0u, 0u,                             /* D-term dyn LPF min/max */
+                0u, 0u,                                     /* deprecated dyn notch range/width */
+                0u, 0u, 0u, 0u,                             /* dyn notch Q/min Hz */
+#if DSHOT_BIDIRECTIONAL
+                RPM_FILTER_HARMONICS, (uint8_t)RPM_FILTER_MIN_HZ,
+#else
+                0u, 0u,
+#endif
+                0u, 0u,                                     /* dyn notch max Hz, dyn LPF expo */
+                0u                                          /* dyn notch count */
+            };
+            send_response(version, command, filter_config,
+                          sizeof(filter_config), false);
             break;
         }
         case MSP_CMD_RC_DEADBAND: {
