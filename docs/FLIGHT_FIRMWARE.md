@@ -1,0 +1,214 @@
+# Arquitectura y funcionamiento del firmware
+
+## 1. Resumen
+
+Firmware propio para quadcopter Quad-X sobre Raspberry Pi Pico (RP2040), escrito en C con Pico SDK. El modo de vuelo activo en el arranque es **Acro**: los sticks definen velocidades angulares y el controlador PID intenta seguirlas usando el giroscopio.
+
+La configuración activa está centralizada en `config/config.h`. Esta guía describe los valores y rutas de ejecución de la rama `feature/betaflight-msp-core1`.
+
+## 2. Arquitectura de ejecución
+
+- **Core 0 — vuelo:** IMU/DRDY, SPI + DMA, promedio de muestras, calibración, estimador de actitud, filtros, PID, mixer, CRSF, DShot, failsafe y publicación de snapshots.
+- **Core 1 — USB/MSP:** propietario de TinyUSB; ejecuta el servicio USB CDC, parser MSP y respuestas del Configurator.
+- **Core 0 → Core 1:** cola SPSC acotada con snapshots coherentes. Core 0 no espera a USB ni entrega punteros a estructuras mutables. Si la cola está llena, descarta la nueva publicación.
+
+Esta separación evita que el tráfico USB o una consulta MSP bloquee el lazo de vuelo.
+
+## 3. Sensores y cadencia
+
+### MPU6500
+
+- Bus SPI1 con DMA; DRDY marca la disponibilidad de muestras.
+- Giroscopio configurado a **±2000 °/s** y salida del sensor a **8 kHz** (`MPU_DLPF_CFG = 0x07`).
+- El acelerómetro usa su configuración DLPF independiente.
+- Se acumulan cuatro muestras del sensor y se promedian para alimentar el control a **2 kHz**.
+- Los datos que pasan al procesamiento del gyro se representan en Q16.16.
+- La calibración de sesgo se realiza en el bucle principal; se requiere calibración válida para permitir el armado.
+
+### Lazo y estimador
+
+- Frecuencia nominal del control: **2 kHz** (500 µs por iteración).
+- El `dt` usado por PID y filtros se mide entre muestras; el periodo nominal es respaldo ante primera muestra o pausa anormal.
+- El estimador complementario de actitud corre a **500 Hz**, usando el promedio de cuatro ciclos de control.
+
+## 4. Cadena de filtros
+
+### Giroscopio
+
+Con `DSHOT_BIDIRECTIONAL = 1`, la ruta efectiva por eje es:
+
+```
+MPU6500 (8 kHz)
+  → promedio/decimación 4:1
+  → RPM dynamic notches (hasta 4 motores × 3 armónicos)
+  → notch estático (opcional; desactivado por defecto)
+  → PT1 low-pass 100 Hz
+  → biquad low-pass 220 Hz
+  → PID
+```
+
+Configuración relevante:
+
+| Parámetro | Valor | Observación |
+|---|---:|---|
+| `MPU_SAMPLE_HZ` | 8000 Hz | Frecuencia de adquisición del sensor. |
+| `LOOP_FREQ_HZ` | 2000 Hz | Frecuencia de control y filtros. |
+| `RPM_FILTER_HARMONICS` | 3 | Fundamental + segundo + tercer armónico por motor. |
+| `RPM_FILTER_MIN_HZ` | 80 Hz | Por debajo de este valor se desactiva el notch correspondiente. |
+| `RPM_FILTER_Q_H1/H2/H3` | 3 / 4 / 5 | Q por armónico. |
+| `GYRO_STATIC_NOTCH_HZ` | 0 | 0 desactiva el notch estático. |
+| `GYRO_PT1_CUTOFF_HZ` | 100 Hz | Primer pasa-bajos del gyro. |
+| `GYRO_LPF2_CUTOFF_HZ` | 220 Hz | Segundo pasa-bajos del gyro (biquad). |
+
+El filtro RPM recibe la frecuencia mecánica estimada de cada motor a partir de eRPM de DShot bidireccional. Los coeficientes se actualizan de forma incremental y los notches dejan de aplicarse cuando falta telemetría más allá del tiempo de retención configurado. La frecuencia máxima admitida se limita a una fracción de la frecuencia de control.
+
+Con DShot unidireccional no existe telemetría eRPM y, por tanto, no se aplica el filtro RPM. En la configuración actual el modo bidireccional está habilitado.
+
+No hay un notch dinámico adicional implementado en la ruta actual.
+
+### Término D y feedforward
+
+- El término D se calcula sobre la medición, no sobre el error, para evitar derivative kick.
+- El D-term pasa por **dos PT1 en cascada**, que forman un PT2, con corte configurado en **100 Hz**.
+- La derivada del setpoint usada por feedforward pasa por un PT1 de **40 Hz**.
+- El término integral tiene límites y anti-windup.
+
+## 5. Control PID y rates
+
+Hay un controlador por eje: roll, pitch y yaw. La curva de sticks utiliza parámetros tipo Betaflight definidos en `config/config.h`:
+
+- `RC_RATE = 1.00`
+- `RC_EXPO = 0.20`
+- `RC_SUPER_RATE = 0.70`
+- `RC_BASE_RATE_DPS = 200`
+
+El máximo teórico resultante es aproximadamente 667 °/s. Las ganancias PID iniciales, límites de salida, feedforward y límites de actualización por radio también se definen en `config/config.h`. Los cambios de PID recibidos por CRSF o MSP son volátiles: no se guardan en flash y se pierden al reiniciar.
+
+## 6. Mixer Quad-X
+
+El mixer combina throttle, roll, pitch y yaw para cuatro motores:
+
+| Motor | Posición |
+|---|---|
+| M1 | Atrás-derecha |
+| M2 | Adelante-derecha |
+| M3 | Atrás-izquierda |
+| M4 | Adelante-izquierda |
+
+La asignación corresponde a Quad-X. La dirección de yaw se configura mediante `MIXER_YAW_CW_DIAGONAL_M1_M4`.
+
+La gestión de saturación respeta este orden:
+
+1. Roll y pitch tienen prioridad. Si la amplitud combinada no cabe en el rango disponible, ambos componentes se escalan proporcionalmente.
+2. Yaw se limita al margen que queda después de roll/pitch.
+3. Se desplaza el conjunto de salidas para encajarlo en el rango DShot. No se recorta cada motor de forma independiente, preservando la mezcla de roll/pitch.
+
+Rango activo: `DSHOT_MIN_THROTTLE = 158` a `DSHOT_MAX_THROTTLE = 2047`.
+
+## 7. Receptor y failsafe
+
+- CRSF por UART0 a **420000 baudios**, RX/TX según el pinout de abajo.
+- Recepción por DMA y parser de tramas CRSF.
+- Se decodifican los 16 canales empaquetados de 11 bits.
+- El armado requiere enlace válido, calibración IMU válida, estado de sensores/ESC correcto, switch de armado y throttle bajo.
+- La pérdida de enlace inhibe el armado y provoca desarme.
+- La conexión RC también utiliza estadísticas de enlace (`LINK_STATISTICS`), no solo la llegada continua de paquetes de canales.
+
+El proyecto incluye sketches ESP32 en `working examples/` para el puente ESP-NOW ↔ CRSF. El receptor a bordo reenvía los canales a la FC y devuelve telemetría.
+
+## 8. DShot y telemetría de ESC
+
+- Cuatro salidas DShot generadas por PIO, en GP18–GP21.
+- DShot bidireccional habilitado en la configuración actual.
+- La telemetría eRPM alimenta el filtro RPM y el chequeo de respuesta de motores durante el armado.
+- El firmware verifica que los cuatro motores respondan y giren de forma sostenida; si un motor no cumple los criterios configurados, aborta el armado.
+
+La configuración de polos del motor debe corresponder al motor instalado (`DSHOT_MOTOR_POLE_COUNT`), porque afecta la conversión de eRPM a frecuencia mecánica.
+
+## 9. Batería y telemetría
+
+- Tensión de batería medida por ADC en GP26, con divisor resistivo.
+- El sensor de corriente en GP27 está deshabilitado por defecto (`BATTERY_CURRENT_SENSOR_ENABLED = 0`); no se debe interpretar la corriente reportada como una medición real.
+- Batería actual configurada como 3S.
+- La telemetría CRSF incluye batería y modo de vuelo. El estimador de actitud y GPS tienen periodos configurados, pero la inicialización/actualización GPS está actualmente comentada en `main.c`.
+
+## 10. USB y Betaflight Configurator
+
+USB CDC/MSP se ejecuta en Core 1. La implementación cubre un subconjunto de MSP v1/v2 y presenta datos reales disponibles a través de snapshots de Core 0.
+
+El firmware utiliza el identificador de variante que necesita la interfaz web de Betaflight Configurator para habilitar sus vistas. Esto no convierte al firmware en Betaflight ni garantiza soporte de todas sus páginas, ajustes o comandos.
+
+Consultar [BETAFLIGHT_MSP_CORE1.md](BETAFLIGHT_MSP_CORE1.md) para la lista exacta de comandos, los campos que son solo lectura, las limitaciones y las pruebas registradas.
+
+## 11. Hardware y conexiones
+
+| Función | Pin RP2040 | Detalle |
+|---|---|---|
+| MPU6500 SPI1 SCK | GP10 | Reloj SPI |
+| MPU6500 SPI1 MOSI | GP11 | Datos hacia IMU |
+| MPU6500 SPI1 MISO | GP12 | Datos desde IMU |
+| MPU6500 CS | GP13 | Chip select |
+| MPU6500 DRDY | GP14 | Interrupción de muestra lista |
+| CRSF UART0 TX | GP0 | Hacia RX del dispositivo receptor |
+| CRSF UART0 RX | GP1 | Desde TX del dispositivo receptor |
+| Motores DShot | GP18–GP21 | M1 a M4, en ese orden |
+| Tensión de batería | GP26 / ADC0 | Divisor resistivo |
+| Corriente | GP27 / ADC1 | Opcional; deshabilitado |
+
+Los pines y parámetros se definen en `config/config.h`. Verificar niveles lógicos, masas comunes, divisor de tensión y compatibilidad eléctrica antes de conectar la batería.
+
+## 12. Compilación y carga
+
+### Requisitos
+
+- CMake 3.13 o superior.
+- Toolchain ARM `arm-none-eabi-gcc`.
+- Raspberry Pi Pico SDK **2.2.0**.
+- Placa objetivo configurada como `pico`.
+
+### Compilar
+
+Desde la raíz del repositorio:
+
+```bash
+mkdir build
+cd build
+cmake ..
+make -j4
+```
+
+Se genera `build/rp2040.uf2`.
+
+### Cargar
+
+1. Desconectar la alimentación del dron.
+2. Mantener presionado BOOTSEL mientras se conecta la Pico por USB.
+3. Copiar `build/rp2040.uf2` a la unidad de almacenamiento que aparece.
+4. Antes de cualquier prueba de banco, retirar las hélices.
+
+## 13. Estructura relevante
+
+```
+config/config.h       Parámetros de hardware, control y filtros
+src/main.c            Bucle principal, armado, DShot y snapshots
+src/core/             Control de actitud y rates
+src/control/          PID, mixer, filtros gyro y RPM
+src/hal/mpu/          Driver MPU6500 (SPI + DMA)
+src/hal/rx/           CRSF
+src/hal/esc/          DShot por PIO y telemetría
+src/hal/battery/      Medición de batería
+src/msp/              USB CDC y protocolo MSP
+src/telemetry/        Planificación de telemetría CRSF
+working examples/     Sketches ESP32 emisor/receptor
+docs/                 Documentación técnica
+```
+
+## 14. Limitaciones conocidas
+
+- Firmware en desarrollo; no se declara listo para vuelo.
+- Compatibilidad MSP parcial, no equivalencia funcional con Betaflight.
+- Sin persistencia de parámetros PID/configuración en flash.
+- Blackbox y OSD no implementados.
+- GPS no está habilitado en el ciclo principal actual.
+- Sensor de corriente deshabilitado por defecto.
+- El filtro RPM requiere DShot bidireccional y telemetría eRPM válida.
