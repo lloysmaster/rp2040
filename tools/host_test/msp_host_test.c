@@ -201,7 +201,10 @@ static void test_rx_configuration(void)
     CHECK(p[0] == 9u, "RX provider=%u, esperado CRSF(9)", p[0]);
     CHECK((uint16_t)(p[1] | ((uint16_t)p[2] << 8)) == 1900u, "RX maxcheck");
     CHECK((uint16_t)(p[3] | ((uint16_t)p[4] << 8)) == 1500u, "RX midrc");
-    CHECK((uint16_t)(p[5] | ((uint16_t)p[6] << 8)) == 1100u, "RX mincheck");
+    const uint16_t expected_mincheck = crsf_to_pwm(PREARM_THROTTLE_MAX);
+    CHECK((uint16_t)(p[5] | ((uint16_t)p[6] << 8)) == expected_mincheck,
+          "RX mincheck=%u, esperado %u",
+          (uint16_t)(p[5] | ((uint16_t)p[6] << 8)), expected_mincheck);
 
     CHECK(request_v1(50u, NULL, 0u), "RSSI_CONFIG sin respuesta");
     p = reply_v1(50u, &len, &err);
