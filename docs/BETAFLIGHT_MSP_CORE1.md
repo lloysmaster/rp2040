@@ -159,6 +159,78 @@ Las siguientes son las respuestas exactas recibidas y decodificadas:
 
 Los checksums de las tramas anteriores coinciden con el cálculo MSP v1. En `ANALOG`, la tensión de 18,8 V también coincide con `VOLTAGE_METERS`; esta validación confirma la codificación y consistencia de MSP, no la exactitud metrológica del ADC.
 
+## Resultado de la primera tanda de consultas agrupadas
+
+Se enviaron 20 consultas MSPv1, tres consultas MSPv2 sin payload y cuatro variantes de `GET_TEXT`. Se recibieron **21 de 27 respuestas**. Todas las respuestas recibidas tienen longitud/framing y checksum o CRC correctos; no se detectaron tramas corruptas.
+
+### MSPv1 recibidos y validados
+
+| Comando | ID | Resultado |
+|---|---:|---|
+| API_VERSION | 1 | 3 bytes: API 1.46 |
+| FC_VARIANT | 2 | 4 bytes: `RPFC` |
+| FC_VERSION | 3 | 3 bytes: versión 0.1.0 |
+| BOARD_INFO | 4 | 74 bytes; identidad RPFC/RP2040-FC, firma vacía, MCU type 254, sample rate 8000, problemas 0, un dispositivo SPI y cero I2C |
+| BUILD_INFO | 5 | 26 bytes; fecha/hora de compilación y revisión `local00` |
+| NAME | 10 | 9 bytes: `RP2040-FC` |
+| MODE_RANGES | 34 | 4 bytes: ARM en AUX1, pasos 36–48 (1800–2100 us) |
+| FEATURE_CONFIG | 36 | 4 bytes en cero |
+| MIXER_CONFIG | 42 | 2 bytes: Quad-X (3), yaw no invertido |
+| RX_CONFIG | 44 | 38 bytes; CRSF, maxcheck 1900, midrc 1500, mincheck 1001, rango 1000–2000 us |
+| RSSI_CONFIG | 50 | 1 byte en cero; sin canal AUX de RSSI |
+| RX_MAP | 64 | 8 bytes: mapeo directo 0,1,2,3,4,5,6,7 |
+| LOOP_TIME | 73 | 2 bytes `F4 01` = 500 us |
+| BOXIDS | 119 | 1 byte: ID ARM = 0 |
+
+### MSPv1 sin respuesta recibida
+
+No se recibió respuesta para estos seis comandos: `BLACKBOX_CONFIG(80)`, `SENSOR_CONFIG(96)`, `BOXNAMES(116)`, `PIDNAMES(117)`, `RC_DEADBAND(125)` y `ACC_TRIM(240)`.
+
+Los handlers existen en el código de esta rama. Por tanto, se clasifican como **sin respuesta / pendientes de validación**, no como fallidos ni como no implementados. La captura no permite distinguir si la pérdida ocurrió durante el envío concatenado, el procesamiento o la captura de salida.
+
+### MSPv2 recibidos y validados
+
+- `COMMON_SERIAL_CONFIG(0x1009)`: payload de 20 bytes; dos puertos, VCP ID 20 con función MSP y UART0 ID 0 con función RX_SERIAL.
+- `SENSOR_CONFIG_ACTIVE(0x300A)`: payload `07 08 FF FF FF`; gyro MPU6500, ACC MPU6500, BARO/MAG/RANGEFINDER no disponibles.
+- `MOTOR_OUTPUT_REORDERING(0x3001)`: payload `04 00 01 02 03`; cuatro salidas, orden directo 0,1,2,3.
+
+### MSPv2 GET_TEXT recibidos y validados
+
+- Selección 1 (pilot): payload `01 00`; nombre vacío.
+- Selección 2 (craft): payload `02 09 52 50 32 30 34 30 2D 46 43`; `RP2040-FC`.
+- Selección 3 (PID profile): payload `03 07 44 65 66 61 75 6C 74`; `Default`.
+- Selección 4 (rate profile): payload `04 07 44 65 66 61 75 6C 74`; `Default`.
+
+### Respuestas exactas capturadas
+
+Las siguientes tramas se conservaron tal como fueron recibidas. Cada respuesta MSPv1 tiene XOR correcto y cada respuesta MSPv2 tiene CRC8 DVB-S2 correcto.
+
+```
+24 4D 3E 03 01 00 01 2E 2D
+24 4D 3E 04 02 52 50 46 43 01
+24 4D 3E 03 03 00 01 00 01
+24 4D 3E 4A 04 52 50 46 43 00 00 00 01 09 52 50 32 30 34 30 2D 46 43 09 52 50 32 30 34 30 20 46 43 03 44 49 59 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 FE 00 40 1F 00 00 00 00 01 00 B2
+24 4D 3E 1A 05 44 65 63 20 31 31 20 32 30 32 36 32 33 3A 32 35 3A 34 39 6C 6F 63 61 6C 30 30 3D
+24 4D 3E 09 0A 52 50 32 30 34 30 2D 46 43 2F
+24 4D 3E 04 22 00 00 24 30 32
+24 4D 3E 04 24 00 00 00 00 20
+24 4D 3E 02 2A 03 00 2B
+24 4D 3E 26 2C 09 6C 07 DC 05 E9 03 00 E8 03 D0 07 00 00 E8 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 8C
+24 4D 3E 01 32 00 33
+24 4D 3E 08 40 00 01 02 03 04 05 06 07 48
+24 4D 3E 02 49 F4 01 BE
+24 4D 3E 01 77 00 76
+
+24 58 3E 00 09 10 14 00 02 14 01 00 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00 00 99
+24 58 3E 00 0A 30 05 00 07 08 FF FF FF 03
+24 58 3E 00 01 30 05 00 04 00 01 02 03 93
+
+24 58 3E 00 06 30 02 00 01 00 8B
+24 58 3E 00 06 30 0B 00 02 09 52 50 32 30 34 30 2D 46 43 B0
+24 58 3E 00 06 30 09 00 03 07 44 65 66 61 75 6C 74 29
+24 58 3E 00 06 30 09 00 04 07 44 65 66 61 75 6C 74 AC
+```
+
 ## Pruebas de banco pendientes
 
 La próxima ronda se hará por tandas, no mediante consultas sueltas. Se mantiene el alcance en MSP/Configurator: no se incluyen pruebas de vuelo, receptor/RX, DShot ni ESC.
