@@ -6,6 +6,7 @@
 #include "tusb.h"
 #include "msp/msp_protocol.h"
 #include "config/config.h"
+#include "diag/prearm.h"
 
 #define MSP_CMD_API_VERSION  1u
 #define MSP_CMD_FC_VARIANT   2u
@@ -48,6 +49,17 @@
 #define MSP_SENSOR_ACC   0x0001u
 #define MSP_SENSOR_GYRO  0x0020u
 #define MSP_FLAG_ARMED  0x00000001u
+#define MSP_RATE_LIMIT_NONE 1998u /* CONTROL_RATE_CONFIG_RATE_LIMIT_MAX de Betaflight */
+
+/* Betaflight 4.5.2: ARMING_DISABLE_FLAGS_COUNT = LOG2(ARMING_DISABLED_ARM_SWITCH) + 1 */
+#define MSP_ARMING_DISABLE_FLAGS_COUNT 26u
+#define MSP_ARMING_DISABLED_NO_GYRO        (1u << 0)
+#define MSP_ARMING_DISABLED_RX_FAILSAFE    (1u << 2)
+#define MSP_ARMING_DISABLED_THROTTLE       (1u << 7)
+#define MSP_ARMING_DISABLED_CALIBRATING    (1u << 12)
+#define MSP_ARMING_DISABLED_DSHOT_TELEM    (1u << 20)
+#define MSP_ARMING_DISABLED_MOTOR_PROTOCOL (1u << 24)
+#define MSP_ARMING_DISABLED_ARM_SWITCH     (1u << 25)
 
 static msp_parser_t parser;
 static volatile bool usb_ready;
@@ -126,6 +138,24 @@ static void consume_snapshots(void)
         ++read_index;
     }
     __atomic_store_n(&snapshot_read_index, read_index, __ATOMIC_RELEASE);
+}
+
+/* Traduce los motivos propios de prearm a los bits de Betaflight 4.5.2.
+ * Solo se informa lo que el firmware realmente evalua; el resto queda en cero. */
+static uint32_t arming_disable_flags(const msp_snapshot_t *s)
+{
+    if (s == NULL || s->armed) return 0u;
+
+    const uint32_t b = s->arming_block_flags;
+    uint32_t flags = 0u;
+    if ((b & PREARM_FLAG_IMU) != 0u)         flags |= MSP_ARMING_DISABLED_NO_GYRO;
+    if ((b & PREARM_FLAG_NO_RC) != 0u)       flags |= MSP_ARMING_DISABLED_RX_FAILSAFE;
+    if ((b & PREARM_FLAG_THROTTLE) != 0u)    flags |= MSP_ARMING_DISABLED_THROTTLE;
+    if ((b & PREARM_FLAG_CAL) != 0u)         flags |= MSP_ARMING_DISABLED_CALIBRATING;
+    if ((b & PREARM_FLAG_ESC_SILENT) != 0u)  flags |= MSP_ARMING_DISABLED_DSHOT_TELEM;
+    if ((b & PREARM_FLAG_DSHOT) != 0u)       flags |= MSP_ARMING_DISABLED_MOTOR_PROTOCOL;
+    if ((b & PREARM_FLAG_SWITCH_HIGH) != 0u) flags |= MSP_ARMING_DISABLED_ARM_SWITCH;
+    return flags;
 }
 
 static uint16_t crsf_to_pwm(uint16_t value)
@@ -563,11 +593,15 @@ static void on_msp_request(void *context,
                 status[14] = 0u;
             }
             status[15] = 0u;  /* no additional mode-flag bytes */
-            status[16] = 0u;  /* arming-disable flag count not exported */
-            status[17] = 0u;
-            status[18] = 0u;
-            status[19] = 0u;
-            status[20] = 0u;  /* arming-disable flags */
+            /* Arming-disable flags: cantidad de bits de BF 4.5.2 y mascara U32.
+             * Sin snapshot todavia no se afirma ningun motivo. */
+            const uint32_t disable_flags = latest_snapshot_valid
+                ? arming_disable_flags(&latest_snapshot) : 0u;
+            status[16] = (uint8_t)MSP_ARMING_DISABLE_FLAGS_COUNT;
+            status[17] = (uint8_t)disable_flags;
+            status[18] = (uint8_t)(disable_flags >> 8);
+            status[19] = (uint8_t)(disable_flags >> 16);
+            status[20] = (uint8_t)(disable_flags >> 24);
             status[21] = 0u;  /* reboot required */
             status[22] = 0u;  /* CPU temperature unavailable */
             status[23] = 0u;
@@ -658,12 +692,24 @@ static void on_msp_request(void *context,
             tuning[2] = super_rate;
             tuning[3] = super_rate;
             tuning[4] = super_rate;
+            /* El gas es lineal (sin curva): mid 50 / expo 0 es el neutro de
+             * Betaflight. Con mid 0 el Configurator dibuja una curva falsa. */
+            tuning[6] = 50u;
+            tuning[7] = 0u;
             tuning[10] = rc_expo;
             tuning[11] = rc_rate;
             tuning[12] = rc_rate;
             tuning[13] = rc_expo;
             tuning[14] = 0u;
             tuning[15] = 100u;
+            /* Sin limite de tasa: 1998 deg/s es el maximo (= "sin limite") de
+             * Betaflight; 0 se leeria como un limite de 0 deg/s. */
+            tuning[16] = (uint8_t)MSP_RATE_LIMIT_NONE;
+            tuning[17] = (uint8_t)(MSP_RATE_LIMIT_NONE >> 8);
+            tuning[18] = (uint8_t)MSP_RATE_LIMIT_NONE;
+            tuning[19] = (uint8_t)(MSP_RATE_LIMIT_NONE >> 8);
+            tuning[20] = (uint8_t)MSP_RATE_LIMIT_NONE;
+            tuning[21] = (uint8_t)(MSP_RATE_LIMIT_NONE >> 8);
             tuning[22] = 0u;
             send_response(version, command, tuning, sizeof(tuning), false);
             break;

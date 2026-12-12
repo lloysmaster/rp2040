@@ -1,0 +1,219 @@
+/*
+ * Pruebas de PC para MSP: parser, CRC y handlers reales de msp_usb.c
+ * (con TinyUSB reemplazado por stubs). No corre en el RP2040.
+ *
+ *   gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
+ *       tools/host_test/msp_host_test.c src/msp/msp_protocol.c -o msp_host_test
+ *   ./msp_host_test
+ */
+#include <stdio.h>
+#include <string.h>
+
+/* Se incluye el .c para alcanzar on_msp_request() y consume_snapshots(). */
+#include "src/msp/msp_usb.c"
+
+uint8_t  host_tx[4096];
+uint32_t host_tx_len;
+uint32_t tud_cdc_n_write(uint8_t itf, const void *buf, uint32_t n)
+{
+    (void)itf;
+    memcpy(&host_tx[host_tx_len], buf, n);
+    host_tx_len += n;
+    return n;
+}
+
+static int failures;
+#define CHECK(cond, ...) do { if (!(cond)) { ++failures; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static uint16_t build_v1(uint8_t *f, uint8_t cmd, const uint8_t *p, uint8_t len)
+{
+    f[0] = '$'; f[1] = 'M'; f[2] = '<'; f[3] = len; f[4] = cmd;
+    uint8_t ck = (uint8_t)(len ^ cmd);
+    for (uint8_t i = 0; i < len; ++i) { f[5 + i] = p[i]; ck ^= p[i]; }
+    f[5 + len] = ck;
+    return (uint16_t)(6u + len);
+}
+
+static uint16_t build_v2(uint8_t *f, uint16_t cmd, const uint8_t *p, uint16_t len)
+{
+    f[0] = '$'; f[1] = 'X'; f[2] = '<'; f[3] = 0;
+    f[4] = (uint8_t)cmd; f[5] = (uint8_t)(cmd >> 8);
+    f[6] = (uint8_t)len; f[7] = (uint8_t)(len >> 8);
+    if (len) memcpy(&f[8], p, len);
+    f[8 + len] = msp_crc8_dvb_s2(&f[3], 5u + len);
+    return (uint16_t)(9u + len);
+}
+
+/* Envia una consulta por el parser real y deja la respuesta en host_tx. */
+static bool request_v1(uint8_t cmd, const uint8_t *p, uint8_t len)
+{
+    uint8_t f[64];
+    const uint16_t n = build_v1(f, cmd, p, len);
+    host_tx_len = 0;
+    msp_parser_feed(&parser, f, n, on_msp_request, NULL);
+    return host_tx_len != 0;
+}
+
+/* Valida la trama de respuesta v1 y devuelve el payload. */
+static const uint8_t *reply_v1(uint8_t cmd, uint8_t *len_out, bool *error)
+{
+    CHECK(host_tx_len >= 6, "respuesta corta (%u)", host_tx_len);
+    CHECK(host_tx[0] == '$' && host_tx[1] == 'M', "cabecera");
+    *error = host_tx[2] == '!';
+    const uint8_t len = host_tx[3];
+    CHECK(host_tx[4] == cmd, "cmd %u != %u", host_tx[4], cmd);
+    CHECK(host_tx_len == (uint32_t)(6u + len), "largo total");
+    uint8_t ck = 0;
+    for (uint32_t i = 3; i < 5u + len; ++i) ck ^= host_tx[i];
+    CHECK(ck == host_tx[5u + len], "checksum de respuesta");
+    *len_out = len;
+    return &host_tx[5];
+}
+
+static void publish(bool armed, uint32_t block)
+{
+    msp_snapshot_t s;
+    memset(&s, 0, sizeof(s));
+    s.armed = armed;
+    s.arming_block_flags = block;
+    s.imu_healthy = true;
+    msp_usb_publish_snapshot(&s);
+    consume_snapshots();
+}
+
+static uint32_t status_disable_flags(uint8_t cmd, uint8_t *count_out)
+{
+    uint8_t len; bool err;
+    CHECK(request_v1(cmd, NULL, 0), "sin respuesta a STATUS");
+    const uint8_t *p = reply_v1(cmd, &len, &err);
+    CHECK(!err && len == 24, "STATUS len=%u err=%d", len, err);
+    *count_out = p[16];
+    return (uint32_t)p[17] | ((uint32_t)p[18] << 8) | ((uint32_t)p[19] << 16) | ((uint32_t)p[20] << 24);
+}
+
+static void test_parser_resync(void)
+{
+    /* "$M" + "$" (direccion invalida pero inicio de trama nueva) + "M<..." */
+    uint8_t good[16];
+    const uint16_t n = build_v1(good, 1u, NULL, 0u);   /* API_VERSION */
+    uint8_t stream[32] = { '$', 'M' };
+    memcpy(&stream[2], good, n);                        /* good[0] == '$' */
+    host_tx_len = 0;
+    msp_parser_init(&parser);
+    msp_parser_feed(&parser, stream, (size_t)(2u + n), on_msp_request, NULL);
+    CHECK(host_tx_len == 9u, "trama tras '$M' basura perdida (tx=%u)", host_tx_len);
+    CHECK(parser.frames_ok == 1u, "frames_ok=%u", parser.frames_ok);
+    CHECK(parser.frames_bad == 1u, "frames_bad=%u", parser.frames_bad);
+}
+
+static void test_parser_basic(void)
+{
+    msp_parser_init(&parser);
+    uint8_t len; bool err;
+    CHECK(request_v1(1u, NULL, 0u), "API_VERSION sin respuesta");
+    const uint8_t *p = reply_v1(1u, &len, &err);
+    CHECK(!err && len == 3 && p[0] == 0 && p[1] == 1 && p[2] == 46, "API 1.46");
+
+    /* checksum malo: no responde */
+    uint8_t f[16]; const uint16_t n = build_v1(f, 1u, NULL, 0u);
+    f[n - 1] ^= 0x55u;
+    host_tx_len = 0;
+    msp_parser_feed(&parser, f, n, on_msp_request, NULL);
+    CHECK(host_tx_len == 0u, "respondio con checksum malo");
+
+    /* MSPv2: SENSOR_CONFIG_ACTIVE */
+    uint8_t f2[16];
+    const uint16_t n2 = build_v2(f2, 0x300Au, NULL, 0u);
+    host_tx_len = 0;
+    msp_parser_feed(&parser, f2, n2, on_msp_request, NULL);
+    CHECK(host_tx_len == 9u + 5u, "v2 sensor config active len=%u", host_tx_len);
+    CHECK(host_tx[0] == '$' && host_tx[1] == 'X' && host_tx[2] == '>', "v2 cabecera");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 5u) == host_tx[13], "crc v2");
+
+    /* payload sobredimensionado: se descarta sin respuesta */
+    uint8_t big[8] = { '$', 'M', '<', 255u, 1u };
+    host_tx_len = 0;
+    msp_parser_feed(&parser, big, 5, on_msp_request, NULL);
+    CHECK(host_tx_len == 0u && parser.frames_oversize >= 1u, "oversize no contado");
+}
+
+static void test_arming_flags(void)
+{
+    uint8_t count;
+    msp_parser_init(&parser);
+    memset(&latest_snapshot, 0, sizeof(latest_snapshot));
+    latest_snapshot_valid = false;
+    snapshot_read_index = snapshot_write_index = 0;
+
+    /* Sin snapshot: ningun motivo, pero la cantidad de bits ya es la de BF 4.5.2 */
+    CHECK(status_disable_flags(101u, &count) == 0u && count == 26u, "sin snapshot count=%u", count);
+
+    struct { uint32_t in; uint32_t out; const char *name; } t[] = {
+        { 0u,                       0u,           "ninguno" },
+        { PREARM_FLAG_IMU,          1u << 0,      "NO_GYRO" },
+        { PREARM_FLAG_NO_RC,        1u << 2,      "RX_FAILSAFE" },
+        { PREARM_FLAG_THROTTLE,     1u << 7,      "THROTTLE" },
+        { PREARM_FLAG_CAL,          1u << 12,     "CALIBRATING" },
+        { PREARM_FLAG_ESC_SILENT,   1u << 20,     "DSHOT_TELEM" },
+        { PREARM_FLAG_DSHOT,        1u << 24,     "MOTOR_PROTOCOL" },
+        { PREARM_FLAG_SWITCH_HIGH,  1u << 25,     "ARM_SWITCH" },
+        { PREARM_FLAG_NO_RC | PREARM_FLAG_CAL | PREARM_FLAG_SWITCH_HIGH,
+          (1u << 2) | (1u << 12) | (1u << 25), "combinado" },
+    };
+    for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); ++i) {
+        publish(false, t[i].in);
+        for (int k = 0; k < 2; ++k) {
+            const uint8_t cmd = k ? 150u : 101u;   /* STATUS y STATUS_EX */
+            const uint32_t got = status_disable_flags(cmd, &count);
+            CHECK(got == t[i].out && count == 26u, "%s cmd=%u: got 0x%08x esperado 0x%08x",
+                  t[i].name, cmd, got, t[i].out);
+        }
+    }
+    /* Armado: nunca hay inhibiciones aunque el snapshot traiga bits */
+    publish(true, PREARM_FLAG_NO_RC | PREARM_FLAG_THROTTLE);
+    CHECK(status_disable_flags(101u, &count) == 0u, "armado debe dar 0");
+    uint8_t len; bool err;
+    const uint8_t *p = reply_v1(101u, &len, &err);
+    CHECK((p[6] & 1u) == 1u, "bit ARM no activo");
+}
+
+static void test_prearm_equivalence(void)
+{
+    /* prearm_flags() es nulo si y solo si prearm_check() devuelve NONE. */
+    for (unsigned m = 0; m < 128u; ++m) {
+        prearm_in_t in = {
+            .rc_connected = m & 1u, .imu_ok = m & 2u, .cal_ok = m & 4u,
+            .dshot_ok = m & 8u, .arm_switch = m & 16u, .throttle_low = m & 32u,
+            .switch_seen_low = m & 64u
+        };
+        const bool none = prearm_check(&in) == PREARM_NONE;
+        CHECK(none == (prearm_flags(&in) == 0u), "m=0x%02x check=%d flags=0x%x", m, (int)prearm_check(&in), prearm_flags(&in));
+    }
+}
+
+static void test_rc_tuning(void)
+{
+    uint8_t len; bool err;
+    publish(false, 0u);
+    CHECK(request_v1(111u, NULL, 0u), "RC_TUNING sin respuesta");
+    const uint8_t *p = reply_v1(111u, &len, &err);
+    CHECK(!err && len == 23u, "RC_TUNING len=%u", len);
+    CHECK(p[6] == 50u && p[7] == 0u, "thrMid/thrExpo = %u/%u", p[6], p[7]);
+    for (int axis = 0; axis < 3; ++axis) {
+        const uint16_t lim = (uint16_t)(p[16 + 2 * axis] | (p[17 + 2 * axis] << 8));
+        CHECK(lim == 1998u, "rate_limit[%d]=%u", axis, lim);
+    }
+    CHECK(p[22] == 0u, "rates_type");
+}
+
+int main(void)
+{
+    test_parser_basic();
+    test_parser_resync();
+    test_arming_flags();
+    test_prearm_equivalence();
+    test_rc_tuning();
+    if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
+    printf("%d fallo(s)\n", failures);
+    return 1;
+}

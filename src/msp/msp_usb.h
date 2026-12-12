@@ -18,6 +18,7 @@ typedef struct {
     bool calibration_valid;
     bool rc_connected;
     bool dshot_ok;
+    uint32_t arming_block_flags; /* PREARM_FLAG_* (diag/prearm.h); 0 si esta armado */
     uint8_t pid_legacy[15];
     int16_t attitude_roll_decideg;
     int16_t attitude_pitch_decideg;

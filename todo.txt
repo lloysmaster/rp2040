@@ -17,7 +17,9 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 ## Estado y progreso
 
 - 36 comandos implementados en total: 32 MSPv1 y 4 MSPv2.
-- 2 comandos de escritura/acción: `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
+- `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
+- `MSP_STATUS`/`MSP_STATUS_EX` exportan los motivos de inhibición de armado (7 bits de Betaflight 4.5.2, ver docs). Revisión contra el código fuente de Betaflight 4.5.2: layouts de los 36 comandos verificados; corregidos `RC_TUNING` (gas neutro y límites de tasa) y el parser.
+- Pruebas de PC en `tools/host_test/` (parser, CRC, STATUS, RC_TUNING).
 - Pruebas confirmadas por hardware/USB hasta ahora: API/identidad y estado básico, sensores activos MSPv2, motor output reordering, GET_TEXT, voltage/current meters, FEATURE_CONFIG, ACC_TRIM, MOTOR_TELEMETRY, FILTER_CONFIG, SENSOR_ALIGNMENT y COMMON_SERIAL_CONFIG.
 - `LOOP_TIME` (73), `BLACKBOX_CONFIG` (80), `RC_DEADBAND` (125), `FILTER_CONFIG` (92), `SENSOR_ALIGNMENT` (126) y `MSP2_COMMON_SERIAL_CONFIG` (0x1009) ya fueron probados por USB y respondieron correctamente.
 - `MOTOR_TELEMETRY` (139) integrado y probado por USB: respuesta de 53 bytes con cuatro entradas; RPM U32 en cero en la consulta realizada, `invalidPct=10000` y campos ESC extendidos en cero. Falta probar RPM no nulas con giro seguro y pérdida/recuperación de telemetría.
@@ -25,7 +27,7 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Comandos implementados
 
-### MSPv1 (31)
+### MSPv1 (32)
 `API_VERSION(1)`, `FC_VARIANT(2)`, `FC_VERSION(3)`, `BOARD_INFO(4)`,
 `BUILD_INFO(5)`, `NAME(10)`, `FEATURE_CONFIG(36)`, `MIXER_CONFIG(42)`,
 `RX_MAP(64)`, `LOOP_TIME(73)`, `BLACKBOX_CONFIG(80)`, `RC_DEADBAND(125)`, `SENSOR_ALIGNMENT(126)`,
@@ -50,7 +52,7 @@ Estos puntos no se resuelven agregando un handler que devuelva ceros. Requieren 
 - [ ] Configuración real de nombre de craft/pilot y perfiles; después se podrán añadir `MSP_SET_NAME(11)` y `MSP2_SET_TEXT` si corresponde.
 - [ ] Configuración de rates completa y escritura segura; actualmente `MSP_RC_TUNING(111)` es una vista derivada de solo lectura y `MSP_SET_RC_TUNING(204)` no está implementado.
 - [ ] Modelo de configuración RX explícito (provider, serial protocol, failsafe, min/max/mid, channel count y mapping configurable). El firmware usa CRSF y constantes propias; no tiene todos los campos semánticos de `MSP_RX_CONFIG(44)`.
-- [ ] Modelo de armado/failsafe configurable y motivos de inhibición exportables; necesario antes de exponer configuración completa de `MSP_ARMING_CONFIG(61)`, `MSP_FAILSAFE_CONFIG(75)`, `MSP_RXFAIL_CONFIG(77)` o flags de inhibición fiables. El prearm actual sí calcula motivos (`NO_RC`, `IMU`, `CAL`, `DSHOT`, switch alto y throttle), pero no tiene `auto_disarm_delay`, kill-switch ni `small_angle` configurables como los campos de Betaflight.
+- [ ] Modelo de armado/failsafe configurable (los motivos de inhibición ya se exportan en `STATUS`/`STATUS_EX`, solo lectura); necesario antes de exponer configuración completa de `MSP_ARMING_CONFIG(61)`, `MSP_FAILSAFE_CONFIG(75)`, `MSP_RXFAIL_CONFIG(77)` o flags de inhibición fiables. El prearm actual sí calcula motivos (`NO_RC`, `IMU`, `CAL`, `DSHOT`, switch alto y throttle), pero no tiene `auto_disarm_delay`, kill-switch ni `small_angle` configurables como los campos de Betaflight.
 - [ ] Configuración de motor/ESC representada nativamente en DShot (idle, límites, protocolo, telemetría, polos y capacidades). No mapear límites PWM ficticios a `MSP_MOTOR_CONFIG(131)`.
 - [ ] Configuración y estado de sensores (alineación, calibración, offsets y selección) con un modelo único. No habilitar setters de alineación/calibración hasta que Core 0 pueda aplicarlos de forma atómica y segura.
 - [ ] Si se desea Blackbox: implementar logger, backend de almacenamiento, formato y política de escritura; recién entonces ampliar `BLACKBOX_CONFIG(80)` y comandos de dataflash/SD.

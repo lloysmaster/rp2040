@@ -21,8 +21,8 @@
 | NAME | 10 | `RP2040-FC` |
 | BOARD_INFO | 4 | Identidad estática disponible incluso antes del primer snapshot; flags dinámicos de calibración/DShot e IMU se informan cuando hay snapshot |
 | BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
-| STATUS | 101 | 24 bytes API 1.46: ciclo nominal, sensores, ARM y campos no medidos a cero |
-| STATUS_EX | 150 | 24 bytes API 1.46; un perfil PID y un perfil de rates |
+| STATUS | 101 | 24 bytes API 1.46: ciclo nominal, sensores, ARM y motivos de inhibición de armado (ver «Motivos de inhibición»); carga/temperatura a cero |
+| STATUS_EX | 150 | 24 bytes API 1.46; un perfil PID y un perfil de rates; mismos motivos de inhibición que STATUS |
 | RAW_IMU | 102 | Acelerómetro 512 cuentas/g, gyro grados/s, mag cero |
 | RC | 105 | 16 canales CRSF convertidos a 1000–2000 us |
 | ATTITUDE | 108 | Roll/pitch en décimas de grado; yaw en grados |
@@ -31,7 +31,7 @@
 | CURRENT_METERS | 129 | Medidor de batería ID 10; consumo en mAh y corriente en mA; corriente cero mientras el sensor siga deshabilitado |
 | PID | 112 | 15 bytes: ROLL/PITCH/YAW y LEVEL/MAG en cero; conversión legacy propia |
 | PIDNAMES | 117 | Nombres de las cinco entradas PID legacy |
-| RC_TUNING | 111 | Rates legacy Betaflight 4.5.x, 23 bytes; solo lectura, derivados de `config.h` |
+| RC_TUNING | 111 | Rates legacy Betaflight 4.5.x, 23 bytes; solo lectura, derivados de `config.h`; gas lineal (mid 50, expo 0) y sin límite de tasa (1998) |
 | MIXER_CONFIG | 42 | Quad-X (mixerMode 3), sin inversión de dirección yaw; solo lectura |
 | MOTOR | 104 | 8 valores U16; cuatro motores DShot convertidos a escala externa 1000–2000, cuatro canales restantes en cero |
 | MOTOR_TELEMETRY | 139 | RPM mecánicas cacheadas de DShot bidireccional; campos extendidos ESC no disponibles; estadísticas de validez no implementadas (invalidPct 10000) |
@@ -72,14 +72,30 @@ Los cambios son volátiles y se pierden al reiniciar.
 
 ## Rates RC (solo lectura)
 
-`MSP_RC_TUNING` devuelve el perfil legacy de Betaflight 4.5.x (23 bytes, API 1.43+). Se deriva de `RC_RATE`, `RC_EXPO` y `RC_SUPER_RATE`; roll, pitch y yaw comparten los valores actuales. `rates_type` se anuncia como BETAFLIGHT legacy. Los campos de curva de gas y TPA no están implementados y se informan como neutros; el throttle limit se anuncia desactivado. `MSP_SET_RC_TUNING` (204) no está implementado y debe ser rechazado. La equivalencia presupone la base de 200 deg/s usada por el algoritmo actual (`RC_BASE_RATE_DPS`). La respuesta de SET_PID confirma que la petición entró en el buzón, no que Core 0 haya terminado de aplicarla. Core 0 vuelve a comprobar armado y descarta una petición si el estado ya cambió.
+`MSP_RC_TUNING` devuelve el perfil legacy de Betaflight 4.5.x (23 bytes, API 1.43+). Se deriva de `RC_RATE`, `RC_EXPO` y `RC_SUPER_RATE`; roll, pitch y yaw comparten los valores actuales. `rates_type` se anuncia como BETAFLIGHT legacy. El gas es lineal: la curva se informa con los neutros de Betaflight (`thrMid8=50`, `thrExpo8=0`); TPA se informa en cero y el throttle limit se anuncia desactivado. Los límites de tasa por eje se informan como 1998 deg/s (el máximo de Betaflight, equivalente a «sin límite»): un 0 se leería como un límite de 0 deg/s. `MSP_SET_RC_TUNING` (204) no está implementado y debe ser rechazado. La equivalencia presupone la base de 200 deg/s usada por el algoritmo actual (`RC_BASE_RATE_DPS`). La respuesta de SET_PID confirma que la petición entró en el buzón, no que Core 0 haya terminado de aplicarla. Core 0 vuelve a comprobar armado y descarta una petición si el estado ya cambió.
 
 ## Actitud e IMU
 
 - El estimador complementario corre a 500 Hz, promediando cuatro ciclos del lazo de 2 kHz. Esto añade cálculo en Core 0, pero no trabajo USB.
 - `MSP_ATTITUDE` usa los ángulos publicados por Core 0.
 - `MSP_RAW_IMU` usa los valores Q16.16 del último ciclo de control convertidos a 512 cuentas/g y grados/s. El magnetómetro se informa como cero porque no hay hardware magnético.
-- `MSP_STATUS`/`MSP_STATUS_EX`: ACC bit 0 y GYRO bit 5 solo cuando la IMU está operativa; el único flag de modo es ARM, anunciado mediante BOXNAMES/BOXIDS. Carga, temperatura y flags de inhibición no medidos se informan en cero. STATUS_EX anuncia un perfil PID y uno de rates.
+- `MSP_STATUS`/`MSP_STATUS_EX`: ACC bit 0 y GYRO bit 5 solo cuando la IMU está operativa; el único flag de modo es ARM, anunciado mediante BOXNAMES/BOXIDS. Carga y temperatura no medidas se informan en cero. Los motivos de inhibición de armado se exportan como se describe abajo. STATUS_EX anuncia un perfil PID y uno de rates.
+
+## Motivos de inhibición de armado
+
+`MSP_STATUS` y `MSP_STATUS_EX` anuncian `ARMING_DISABLE_FLAGS_COUNT = 26` (Betaflight 4.5.2) y una máscara U32 con los motivos que el firmware realmente evalúa. Core 0 calcula `prearm_flags()` (`src/diag/prearm.h`, mismas condiciones que `prearm_check()`, pero todas a la vez) y las publica en el snapshot; Core 1 solo las traduce. Es cero si y solo si el armado no está bloqueado, y siempre cero estando armado o antes del primer snapshot.
+
+| Motivo del firmware | Bit Betaflight |
+|---|---|
+| IMU sin datos (`PREARM_IMU`) | `NO_GYRO` (0) |
+| Sin enlace CRSF (`PREARM_NO_RC`) | `RX_FAILSAFE` (2) |
+| Gas no está abajo con el switch alto (`PREARM_THROTTLE`) | `THROTTLE` (7) |
+| Calibración de sensores rechazada (`PREARM_CAL`) | `CALIBRATING` (12) |
+| ESC sin respuesta DShot bidireccional (`motor_check_silent`) | `DSHOT_TELEM` (20) |
+| `dshot_init()` falló (`PREARM_DSHOT`) | `MOTOR_PROTOCOL` (24) |
+| Switch alto sin haberlo visto bajo (`PREARM_SWITCH_HIGH`) | `ARM_SWITCH` (25) |
+
+No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el firmware no evalúa esas condiciones. Un fallo de arranque de motor tras armar (`motor_failed`) desarma pero no es una inhibición previa y no se exporta.
 
 ## Limitaciones
 
@@ -95,17 +111,29 @@ Los cambios son volátiles y se pierden al reiniciar.
 - Solo hay un CDC, dedicado a MSP; no mezclar logs con este canal. `MSP2_COMMON_SERIAL_CONFIG` informa el VCP como puerto 20 con función MSP y UART0 como primer UART Betaflight (ID 0) con función RX_SERIAL. Los índices de baudrate de esta respuesta no codifican la velocidad CRSF de 420000 baud; no se anuncia UART1/GPS porque no está inicializado. `MSP2_COMMON_SET_SERIAL_CONFIG` no está implementado.
 - Los VID/PID actuales son de desarrollo y deben sustituirse por identificadores legítimos antes de distribuir hardware.
 
+## Pruebas de PC
+
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RC_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+
+```
+gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
+    tools/host_test/msp_host_test.c src/msp/msp_protocol.c -o msp_host_test && ./msp_host_test
+```
+
+No sustituye las pruebas de banco: no hay USB, tiempos ni Core 0 reales.
+
 ## Pruebas de banco pendientes
 
-1. Compilar esta revisión con Pico SDK 2.2.0.
+1. Compilar esta revisión con Pico SDK 2.2.0 (compilación de PC con toolchain GCC 14.2 y SDK 2.2.0 verificada; falta la prueba en placa).
 2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 73, 80, 92, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 125, 128, 129 y 139.
 3. `MSP_MOTOR_TELEMETRY(139)`: consulta USB confirmada. Respuesta de 53 bytes, cuatro entradas de 13 bytes; RPM U32 en cero en esta prueba, `invalidPct=10000` y temperatura/voltaje/corriente/consumo ESC en cero. Falta validar RPM con motores girando de forma segura y la transición a cero tras perder telemetría durante más de 100 ms.
 4. `MSP_FILTER_CONFIG(92)`, `MSP_SENSOR_ALIGNMENT(126)` y `MSP2_COMMON_SERIAL_CONFIG(0x1009)` ya fueron consultados y sus respuestas concatenadas fueron confirmadas como correctas por USB.
 5. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas), `0x3006` (nombres fijos) y `0x1009` (VCP + UART0/CRSF).
 5. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
-6. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
-7. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
-8. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
-9. No volar hasta verificar el comportamiento de banco y failsafe.
+6. Con la placa quieta y sin hélices, consultar `STATUS(101)` y comprobar la máscara de inhibición (bytes 17–20): `RX_FAILSAFE` sin radio, `CALIBRATING` mientras calibra, `ARM_SWITCH` si se arranca con el switch alto y `THROTTLE` con switch alto y gas arriba; debe pasar a cero al quedar listo y permanecer en cero armado.
+7. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
+8. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
+9. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
+10. No volar hasta verificar el comportamiento de banco y failsafe.
 
 No se ha ejecutado una compilación local en este entorno. La integración requiere que el usuario compile y pruebe esta revisión.

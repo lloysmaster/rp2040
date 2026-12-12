@@ -41,6 +41,33 @@ static inline prearm_reason_t prearm_check(const prearm_in_t *in) {
     return PREARM_NONE;
 }
 
+// Todos los motivos que bloquean el armado a la vez (prearm_check solo
+// devuelve el primero). Es la fuente de los "arming disable flags" de MSP.
+// Nulo si y solo si prearm_check() devuelve PREARM_NONE.
+typedef enum {
+    PREARM_FLAG_NO_RC       = 1u << 0,
+    PREARM_FLAG_IMU         = 1u << 1,
+    PREARM_FLAG_CAL         = 1u << 2,
+    PREARM_FLAG_DSHOT       = 1u << 3,
+    PREARM_FLAG_SWITCH_HIGH = 1u << 4,
+    PREARM_FLAG_THROTTLE    = 1u << 5,
+    // No sale de prearm_check: lo agrega main.c cuando un ESC no responde.
+    PREARM_FLAG_ESC_SILENT  = 1u << 6
+} prearm_flag_t;
+
+static inline uint32_t prearm_flags(const prearm_in_t *in) {
+    uint32_t flags = 0u;
+    if (!in->rc_connected) flags |= PREARM_FLAG_NO_RC;
+    if (!in->imu_ok)       flags |= PREARM_FLAG_IMU;
+    if (!in->cal_ok)       flags |= PREARM_FLAG_CAL;
+    if (!in->dshot_ok)     flags |= PREARM_FLAG_DSHOT;
+    if (in->arm_switch) {
+        if (!in->switch_seen_low) flags |= PREARM_FLAG_SWITCH_HIGH;
+        if (!in->throttle_low)    flags |= PREARM_FLAG_THROTTLE;
+    }
+    return flags;
+}
+
 // Maximo 15 caracteres: es el limite del campo de modo de vuelo de CRSF.
 static inline const char *prearm_text(prearm_reason_t r, bool armed) {
     if (armed) return "ARMED";

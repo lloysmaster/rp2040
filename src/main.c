@@ -458,6 +458,13 @@ int main() {
             msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
             msp_snapshot.rc_connected = rc_data->is_connected;
             msp_snapshot.dshot_ok = dshot_ok;
+            // Motivos que impiden armar ahora (los mismos que usa el armado real).
+            // Armado no hay nada que inhibir. Es solo lectura para MSP.
+            uint32_t arming_block = esc_armed ? 0u : prearm_flags(&pin);
+#if DSHOT_BIDIRECTIONAL
+            if (!esc_armed && esc_silent != 0) arming_block |= PREARM_FLAG_ESC_SILENT;
+#endif
+            msp_snapshot.arming_block_flags = arming_block;
             float roll_rad = 0.0f, pitch_rad = 0.0f, yaw_rad = 0.0f;
             attitude_get_angles(&roll_rad, &pitch_rad, &yaw_rad);
             msp_snapshot.attitude_roll_decideg = (int16_t)(roll_rad * 572.95779513f);

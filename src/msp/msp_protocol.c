@@ -68,6 +68,11 @@ static void parser_consume_byte(msp_parser_t *parser,
     if (parser->used == 3u && parser->frame[2] != MSP_REQUEST_DIRECTION) {
         ++parser->frames_bad;
         parser_reset(parser);
+        /* Igual que con el marcador: si este byte inicia una trama nueva
+         * ("$M$M<...") no hay que perderla. */
+        if (byte == MSP_START) {
+            parser->frame[parser->used++] = byte;
+        }
         return;
     }
 
