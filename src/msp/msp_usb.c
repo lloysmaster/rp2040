@@ -12,6 +12,8 @@
 #define MSP_CMD_MODE_RANGES  34u
 #define MSP_CMD_RX_CONFIG    44u
 #define MSP_CMD_RSSI_CONFIG  50u
+#define MSP_CMD_BATTERY_CONFIG 32u
+#define MSP_CMD_CURRENT_METER_CONFIG 40u
 #define MSP_CMD_FC_VARIANT   2u
 #define MSP_CMD_FC_VERSION   3u
 #define MSP_CMD_BOARD_INFO   4u
@@ -347,6 +349,46 @@ static void on_msp_request(void *context,
             /* RSSI comes from CRSF LINK_STATISTICS, not from an AUX channel. */
             static const uint8_t rssi_config[1] = { 0u };
             send_response(version, command, rssi_config, sizeof(rssi_config), false);
+            break;
+        }
+        case MSP_CMD_BATTERY_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /*
+             * Betaflight 4.5.2 / MSP API 1.46 BATTERY_CONFIG (13 bytes).
+             * Values are the actual config/config.h thresholds. Warning and
+             * capacity are zero because this firmware has no warning threshold
+             * or nominal-capacity setting. Voltage source 1 = ADC; current
+             * source 0 = NONE (the current ADC is disabled).
+             */
+            static const uint8_t battery_config[13] = {
+                (uint8_t)((BATTERY_CELL_MIN_MV + 50u) / 100u),
+                (uint8_t)((BATTERY_CELL_MAX_MV + 50u) / 100u),
+                0u,                         /* warning cell voltage: not configured */
+                0u, 0u,                     /* nominal capacity: not configured */
+                1u,                         /* voltage meter source: ADC */
+                0u,                         /* current meter source: NONE */
+                (uint8_t)BATTERY_CELL_MIN_MV,
+                (uint8_t)(BATTERY_CELL_MIN_MV >> 8),
+                (uint8_t)BATTERY_CELL_MAX_MV,
+                (uint8_t)(BATTERY_CELL_MAX_MV >> 8),
+                0u, 0u                     /* warning cell voltage U16: not configured */
+            };
+            send_response(version, command, battery_config,
+                          sizeof(battery_config), false);
+            break;
+        }
+        case MSP_CMD_CURRENT_METER_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* No current meter is configured: BATTERY_CURRENT_SENSOR_ENABLED=0. */
+            static const uint8_t current_meter_config[1] = { 0u };
+            send_response(version, command, current_meter_config,
+                          sizeof(current_meter_config), false);
             break;
         }
         case MSP_CMD_RX_MAP: {
