@@ -18,6 +18,7 @@
 #include "msp/msp_usb.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
+#define MSP_MOTOR_TEST_TIMEOUT_US 1000000u
 #if DSHOT_BIDIRECTIONAL
 #define RPM_TO_HZ (1.0f / 60.0f)
 #endif
@@ -41,6 +42,17 @@ static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
 {
     if (motor >= 4u) return;
     msp_motor_output[motor] = dshot_set_throttle(motor, throttle) ? throttle : 0u;
+}
+
+/* Betaflight MSP_SET_MOTOR uses the external 1000..2000 scale.
+ * 1000 is MOTOR_STOP; values above it map linearly to the legal DShot range.
+ */
+static uint16_t msp_motor_test_to_dshot(uint16_t external)
+{
+    if (external <= 1000u) return 0u;
+    const uint32_t span = (uint32_t)(DSHOT_MAX_THROTTLE - DSHOT_MIN_THROTTLE);
+    return (uint16_t)(DSHOT_MIN_THROTTLE +
+        ((((uint32_t)(external - 1000u) * span) + 500u) / 1000u));
 }
 
 static int16_t msp_clamp_i16(int64_t value)
@@ -116,6 +128,9 @@ int main() {
     static attitude_cmd_t last_attitude_cmd = {0};
     static mixer_output_t last_motor_cmd = {0};
     uint16_t esc_throttle[4] = {0, 0, 0, 0};
+    bool msp_motor_test_active = false;
+    uint16_t msp_motor_test_values[4] = {1000u, 1000u, 1000u, 1000u};
+    uint32_t msp_motor_test_last_us = 0u;
 
     bool imu_fault = false;
 
@@ -306,6 +321,34 @@ int main() {
         esc_silent = motor_check_silent(&mcheck, time_us_32());
 #endif
 
+        // MSP motor test is only a disarmed output override. Core 1 never
+        // touches DShot; Core 0 validates the live receiver/sensor state and
+        // applies each accepted request on the normal control-cycle boundary.
+        uint16_t motor_test_request[4];
+        if (msp_usb_take_motor_test(motor_test_request)) {
+            if (!esc_armed && pin.rc_connected && pin.imu_ok && pin.cal_ok &&
+                pin.dshot_ok && !pin.arm_switch && pin.throttle_low &&
+                !imu_fault) {
+                for (uint8_t motor = 0; motor < 4u; ++motor) {
+                    msp_motor_test_values[motor] = motor_test_request[motor];
+                }
+                msp_motor_test_active = true;
+                msp_motor_test_last_us = time_us_32();
+                beep_step = 0u;
+            } else {
+                msp_motor_test_active = false;
+            }
+        }
+
+        if (msp_motor_test_active &&
+            (!msp_usb_is_connected() || esc_armed || !pin.rc_connected ||
+             !pin.imu_ok || !pin.cal_ok || !pin.dshot_ok ||
+             pin.arm_switch || !pin.throttle_low || imu_fault ||
+             (uint32_t)(time_us_32() - msp_motor_test_last_us) >
+                 MSP_MOTOR_TEST_TIMEOUT_US)) {
+            msp_motor_test_active = false;
+        }
+
         // 3. Salida a los motores. DShot se envia UNA vez por ciclo de control:
         // el bucle despierta a 8 kHz y reenviar en cada despertar cortaria la
         // trama (y, en bidireccional, la respuesta del ESC). Con falla de IMU
@@ -357,9 +400,14 @@ int main() {
                         
                         }
                     }
+                    if (msp_motor_test_active) {
+                        for (uint8_t i = 0; i < 4u; ++i) {
+                            msp_dshot_set_throttle(i,
+                                msp_motor_test_to_dshot(msp_motor_test_values[i]));
+                        }
                     // Pitido de calibración: el comando se repite 10 ciclos y
                     // después se sigue con throttle cero.
-                    if (beep_step != 0 && !esc_armed) {
+                    } else if (beep_step != 0 && !esc_armed) {
                         const uint32_t t = time_us_32() - beep_t0;
                         if (beep_frames < CAL_BEEP_FRAMES) {
                             ++beep_frames;
