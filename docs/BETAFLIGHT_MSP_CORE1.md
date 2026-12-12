@@ -54,6 +54,10 @@
 - `MSP_RX_CONFIG(44)`: CRSF está fijado como transporte y el firmware no mantiene un objeto RX configurable con todos los campos requeridos por Betaflight (umbrales, límites de pulso, interpolación y opciones extendidas). No se responde con defaults inventados.
 - `MSP_ARMING_CONFIG(61)`: los campos Betaflight de auto-disarm, kill-switch y small-angle no corresponden al prearm actual. El firmware tiene motivos de inhibición propios (`NO_RC`, `IMU`, `CAL`, `DSHOT`, switch alto y throttle bajo), pero aún no los exporta como modelo MSP de configuración.
 - `MSP_FAILSAFE_CONFIG(75)` y `MSP_RXFAIL_CONFIG(77)`: actualmente hay timeout CRSF fijo de 200 ms y desarme al perder enlace; no hay configuración MSP de acciones, tiempos ni valores failsafe por canal.
+- `MSP_PID_CONTROLLER(59)`: no se anuncia como Betaflight. Betaflight 4.5.2 usa `PID_CONTROLLER_BETAFLIGHT = 1`, pero el lazo RP2040 es un controlador propio con derivada sobre medición, filtros PT2, anti-windup y feedforward propios. Responder 1 sería una identificación falsa; MSP no define un ID estándar para este controlador personalizado.
+- `MSP_BATTERY_CONFIG(32)`: no implementado. La configuración actual define cantidad de celdas y límites mínimo/máximo, pero no capacidad nominal ni tensión de advertencia por celda; tampoco hay un objeto de configuración completo con las fuentes de medidores equivalentes a Betaflight.
+- `MSP_VOLTAGE_METER_CONFIG(56)`: no implementado. Los valores nominales R1/R2 y constantes del ADC no constituyen una calibración Betaflight validada (`vbatscale`, `vbatresdivval`, `vbatresdivmultiplier`). No convertir el divisor en parámetros MSP supuestos ni tocar la lectura existente.
+- `MSP_CURRENT_METER_CONFIG(40)`: no implementado. El sensor de corriente está deshabilitado y no existe una calibración ADC real de tipo/escala/offset que pueda exponerse como configuración de sensor.
 
 ## Escala PID legacy
 
