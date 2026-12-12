@@ -35,6 +35,7 @@ void gpio_callback(uint gpio, uint32_t events) {
 
 static uint16_t msp_motor_output[4];
 static uint32_t msp_motor_rpm[4];
+static uint16_t msp_motor_rpm_age[4];
 
 static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
 {
@@ -221,7 +222,14 @@ int main() {
                 for (int m = 0; m < 4; ++m) {
                     uint32_t rpm;
                     const bool ok = dshot_get_rpm((uint8_t)m, &rpm);
-                    if (ok) msp_motor_rpm[m] = rpm;
+                    if (ok) {
+                        msp_motor_rpm[m] = rpm;
+                        msp_motor_rpm_age[m] = 0u;
+                    } else if (msp_motor_rpm_age[m] < (MOTOR_CHECK_ALIVE_US / TARGET_LOOP_US)) {
+                        ++msp_motor_rpm_age[m];
+                    } else {
+                        msp_motor_rpm[m] = 0u;
+                    }
                     attitude_set_motor_hz((uint8_t)m, ok, ok ? (float)rpm * RPM_TO_HZ : 0.0f);
                     motor_check_reply(&mcheck, m, ok, ok ? rpm : 0, sample_us);
                 }
