@@ -294,7 +294,7 @@ static void on_msp_request(void *context,
 #else
                 0u, 0u,
 #endif
-                0u, 0u,                                     /* dyn notch max Hz, dyn LPF expo */
+                0u, 0u, 0u,                                /* dyn notch max Hz, dyn LPF expo */
                 0u                                          /* dyn notch count */
             };
             send_response(version, command, filter_config,
