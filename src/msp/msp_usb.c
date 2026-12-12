@@ -23,6 +23,7 @@
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
 #define MSP2_CMD_GET_TEXT 0x3006u
+#define MSP2_CMD_COMMON_SERIAL_CONFIG 0x1009u
 #define MSP_SENSOR_NOT_AVAILABLE 0xFFu
 #define MSP_CMD_BUILD_INFO   5u
 #define MSP_CMD_NAME        10u
@@ -396,6 +397,29 @@ static void on_msp_request(void *context,
                 send_response(version, command, text_response,
                               (uint16_t)(2u + value_len), false);
             }
+            break;
+        }
+        case MSP2_CMD_COMMON_SERIAL_CONFIG: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Betaflight 4.5.2 MSP2 common serial config:
+             * count, then identifier, functionMask U32 LE and four baud indexes.
+             * USB CDC is the MSP VCP (identifier 20); UART0 is CRSF RX
+             * (Betaflight's first UART identifier 0). The CRSF 420000 baud
+             * is not represented by these per-function baud indexes.
+             * Uninitialized UART1/GPS is deliberately not advertised.
+             */
+            static const uint8_t serial_config[] = {
+                2u,
+                20u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+                0u,  64u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u
+            };
+            send_response(version, command, serial_config,
+                          sizeof(serial_config), false);
             break;
         }
         case MSP2_CMD_SENSOR_CONFIG_ACTIVE: {
