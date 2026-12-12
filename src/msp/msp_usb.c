@@ -54,6 +54,7 @@
 #define MSP_CMD_VOLTAGE_METERS 128u
 #define MSP_CMD_CURRENT_METERS 129u
 #define MSP_CMD_SET_PID     202u
+#define MSP_CMD_SET_MOTOR   214u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_ACC   0x0001u
 #define MSP_SENSOR_GYRO  0x0020u
@@ -81,6 +82,9 @@ static msp_snapshot_t latest_snapshot;
 static bool latest_snapshot_valid;
 static uint8_t pid_update_mailbox[9];
 static volatile uint32_t pid_update_pending;
+static uint16_t motor_test_mailbox[4];
+static volatile uint32_t motor_test_pending;
+static volatile bool usb_connected;
 
 static void send_response(msp_protocol_version_t version,
                           uint16_t command,
@@ -901,6 +905,43 @@ static void on_msp_request(void *context,
             send_response(version, command, pid_names, sizeof(pid_names) - 1u, false);
             break;
         }
+        case MSP_CMD_SET_MOTOR: {
+            /*
+             * Betaflight Motors tab sends one external PWM value (1000..2000)
+             * per runtime motor. This target has exactly four DShot outputs.
+             * Recheck the live safety conditions in Core 0 before applying it.
+             */
+            uint32_t expected = 0u;
+            if (payload == NULL || payload_len != 8u ||
+                !latest_snapshot_valid || latest_snapshot.armed ||
+                !latest_snapshot.rc_connected || !latest_snapshot.imu_healthy ||
+                !latest_snapshot.calibration_valid || !latest_snapshot.dshot_ok ||
+                latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
+                latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX ||
+                !__atomic_compare_exchange_n(&motor_test_pending, &expected, 2u, false,
+                                             __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            for (uint8_t motor = 0; motor < 4u; ++motor) {
+                const uint16_t value = (uint16_t)payload[2u * motor] |
+                    ((uint16_t)payload[2u * motor + 1u] << 8);
+                if (value < 1000u || value > 2000u) {
+                    __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+                    expected = 0u;
+                    send_response(version, command, NULL, 0u, true);
+                    break;
+                }
+                motor_test_mailbox[motor] = value;
+            }
+            if (expected == 0u) {
+                break;
+            }
+            __atomic_store_n(&motor_test_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
         case MSP_CMD_SET_PID: {
             uint32_t expected = 0u;
             if (payload == NULL || payload_len != 15u ||
@@ -1033,6 +1074,11 @@ static void msp_usb_core1(void)
     usb_ready = true;
     for (;;) {
         tud_task();
+        const bool connected = tud_cdc_n_connected(0);
+        __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
+        if (!connected) {
+            __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+        }
         consume_snapshots();
 
         if (tud_cdc_n_available(0) != 0u) {
@@ -1045,6 +1091,22 @@ static void msp_usb_core1(void)
         tight_loop_contents();
     }
 }
+bool msp_usb_take_motor_test(uint16_t values[4])
+{
+    if (values == NULL ||
+        __atomic_load_n(&motor_test_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    memcpy(values, motor_test_mailbox, sizeof(motor_test_mailbox));
+    __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+    return true;
+}
+
+bool msp_usb_is_connected(void)
+{
+    return __atomic_load_n(&usb_connected, __ATOMIC_ACQUIRE);
+}
+
 bool msp_usb_take_pid_update(uint8_t values[9])
 {
     if (values == NULL) {
