@@ -85,6 +85,7 @@ static volatile uint32_t pid_update_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
 static volatile bool usb_connected;
+static volatile uint32_t core1_heartbeat_us;
 
 static void send_response(msp_protocol_version_t version,
                           uint16_t command,
@@ -1076,6 +1077,7 @@ static void msp_usb_core1(void)
     usb_ready = true;
     for (;;) {
         tud_task();
+        __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
         const bool connected = tud_cdc_n_connected(0);
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
         if (!connected) {
@@ -1107,6 +1109,11 @@ bool msp_usb_take_motor_test(uint16_t values[4])
 bool msp_usb_is_connected(void)
 {
     return __atomic_load_n(&usb_connected, __ATOMIC_ACQUIRE);
+}
+
+uint32_t msp_usb_get_heartbeat_us(void)
+{
+    return __atomic_load_n(&core1_heartbeat_us, __ATOMIC_ACQUIRE);
 }
 
 bool msp_usb_take_pid_update(uint8_t values[9])
