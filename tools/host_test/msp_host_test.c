@@ -279,6 +279,69 @@ static void test_rc_tuning(void)
     CHECK(p[22] == 0u, "rates_type");
 }
 
+static void test_pid_tuning_read_commands(void)
+{
+    uint8_t len; bool err;
+    const uint8_t *p;
+    msp_parser_init(&parser);
+
+    CHECK(request_v1(94u, NULL, 0u), "PID_ADVANCED sin respuesta");
+    p = reply_v1(94u, &len, &err);
+    CHECK(!err && len == 61u, "PID_ADVANCED len=%u", len);
+    CHECK(p[47] == 100u, "PID_ADVANCED motor_output_limit=%u", p[47]);
+
+    CHECK(request_v1(90u, NULL, 0u), "ADVANCED_CONFIG sin respuesta");
+    p = reply_v1(90u, &len, &err);
+    CHECK(!err && len == 20u, "ADVANCED_CONFIG len=%u", len);
+    CHECK(p[0] == 1u, "ADVANCED_CONFIG gyro_sync_denom");
+    CHECK(p[1] == (uint8_t)(MPU_SAMPLE_HZ / LOOP_FREQ_HZ),
+          "ADVANCED_CONFIG pid_process_denom=%u", p[1]);
+    CHECK(p[3] == 6u, "ADVANCED_CONFIG protocol debe ser DShot300");
+    CHECK((uint16_t)(p[6] | ((uint16_t)p[7] << 8)) ==
+          (uint16_t)((((DSHOT_MIN_THROTTLE - 48u) * 10000u) +
+                      ((DSHOT_MAX_THROTTLE - 48u) / 2u)) /
+                     (DSHOT_MAX_THROTTLE - 48u)),
+          "ADVANCED_CONFIG digital idle");
+    CHECK((uint16_t)(p[13] | ((uint16_t)p[14] << 8)) ==
+          (uint16_t)((GYRO_CALIBRATION_LOOP_SAMPLES * 1000u) / LOOP_FREQ_HZ),
+          "ADVANCED_CONFIG calibration duration");
+
+    CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG sin respuesta");
+    p = reply_v1(131u, &len, &err);
+    CHECK(!err && len == 10u, "MOTOR_CONFIG len=%u", len);
+    CHECK((uint16_t)(p[0] | ((uint16_t)p[1] << 8)) == 1000u,
+          "MOTOR_CONFIG minthrottle legacy");
+    CHECK((uint16_t)(p[2] | ((uint16_t)p[3] << 8)) == 2000u,
+          "MOTOR_CONFIG maxthrottle legacy");
+    CHECK((uint16_t)(p[4] | ((uint16_t)p[5] << 8)) == 1000u,
+          "MOTOR_CONFIG mincommand legacy");
+    CHECK(p[6] == 4u && p[7] == DSHOT_MOTOR_POLE_COUNT,
+          "MOTOR_CONFIG motor count/poles");
+    CHECK(p[8] == (DSHOT_BIDIRECTIONAL ? 1u : 0u) && p[9] == 0u,
+          "MOTOR_CONFIG telemetry/ESC sensor");
+
+    CHECK(request_v1(140u, NULL, 0u), "SIMPLIFIED_TUNING sin respuesta");
+    p = reply_v1(140u, &len, &err);
+    CHECK(!err && len == 53u, "SIMPLIFIED_TUNING len=%u", len);
+    CHECK(p[0] == 0u && p[1] == 100u && p[17] == 0u && p[18] == 100u &&
+          p[35] == 0u && p[36] == 100u,
+          "SIMPLIFIED_TUNING slider modes/multipliers");
+    CHECK((uint16_t)(p[19] | ((uint16_t)p[20] << 8)) ==
+          (uint16_t)PID_D_FILTER_CUTOFF_HZ,
+          "SIMPLIFIED_TUNING D-term cutoff");
+    CHECK((uint16_t)(p[37] | ((uint16_t)p[38] << 8)) ==
+          (uint16_t)GYRO_PT1_CUTOFF_HZ,
+          "SIMPLIFIED_TUNING gyro LPF1");
+    CHECK((uint16_t)(p[39] | ((uint16_t)p[40] << 8)) ==
+          (uint16_t)GYRO_LPF2_CUTOFF_HZ,
+          "SIMPLIFIED_TUNING gyro LPF2");
+
+    const uint8_t bad_payload = 0u;
+    CHECK(request_v1(140u, &bad_payload, 1u), "SIMPLIFIED_TUNING payload inválido sin respuesta");
+    (void)reply_v1(140u, &len, &err);
+    CHECK(err && len == 0u, "SIMPLIFIED_TUNING debe rechazar payload");
+}
+
 int main(void)
 {
     test_parser_basic();
@@ -289,6 +352,7 @@ int main(void)
     test_battery_configuration();
     test_analog_rssi();
     test_rc_tuning();
+    test_pid_tuning_read_commands();
     if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
     printf("%d fallo(s)\n", failures);
     return 1;
