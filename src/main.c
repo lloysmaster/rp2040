@@ -325,9 +325,8 @@ int main() {
         // applies each accepted request on the normal control-cycle boundary.
         uint16_t motor_test_request[4];
         if (msp_usb_take_motor_test(motor_test_request)) {
-            if (!esc_armed && pin.rc_connected && pin.imu_ok && pin.cal_ok &&
-                pin.dshot_ok && !pin.arm_switch && pin.throttle_low &&
-                !imu_fault) {
+            if (!esc_armed && pin.dshot_ok &&
+                (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low))) {
                 for (uint8_t motor = 0; motor < 4u; ++motor) {
                     msp_motor_test_values[motor] = motor_test_request[motor];
                 }
@@ -343,8 +342,8 @@ int main() {
             (!msp_usb_is_connected() || core1_heartbeat == 0u ||
              (uint32_t)(time_us_32() - core1_heartbeat) >
                  MSP_CORE1_HEARTBEAT_TIMEOUT_US ||
-             esc_armed || !pin.rc_connected || !pin.imu_ok || !pin.cal_ok ||
-             !pin.dshot_ok || pin.arm_switch || !pin.throttle_low || imu_fault)) {
+             esc_armed || !pin.dshot_ok ||
+             (pin.rc_connected && (pin.arm_switch || !pin.throttle_low)))) {
             msp_motor_test_active = false;
         }
 
@@ -364,7 +363,7 @@ int main() {
                 }
             }
 
-            if (!rc_data->is_connected || imu_fault) {
+            if ((!rc_data->is_connected || imu_fault) && !msp_motor_test_active) {
                 if (esc_armed) {
                     resync_imu = true;
                     if (dshot_disarm()) {
