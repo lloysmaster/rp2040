@@ -383,6 +383,14 @@ static void test_msp_set_motor(void)
           values[0], values[1], values[2], values[3]);
     CHECK(!msp_usb_take_motor_test(values), "SET_MOTOR mailbox no se consumió");
 
+    const uint8_t short_payload[6] = {
+        0xE8u, 0x03u, 0xE8u, 0x03u, 0xE8u, 0x03u
+    };
+    CHECK(request_v1(214u, short_payload, sizeof(short_payload)),
+          "SET_MOTOR corto sin respuesta");
+    (void)reply_v1(214u, &len, &err);
+    CHECK(err, "SET_MOTOR debe rechazar payload más corto que cuatro motores");
+
     payload[0] = 0xE7u; payload[1] = 0x03u; /* 999: fuera de rango */
     CHECK(request_v1(214u, payload, sizeof(payload)), "SET_MOTOR inválido sin respuesta");
     (void)reply_v1(214u, &len, &err);
