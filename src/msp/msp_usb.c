@@ -12,6 +12,7 @@
 #define MSP_CMD_FC_VERSION   3u
 #define MSP_CMD_BOARD_INFO   4u
 #define MSP_CMD_RX_MAP       64u
+#define MSP_CMD_FEATURE_CONFIG 36u
 #define MSP_CMD_SENSOR_CONFIG 96u
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
@@ -222,6 +223,17 @@ static void on_msp_request(void *context,
         case MSP_CMD_RX_MAP: {
             static const uint8_t rx_map[8] = { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u };
             send_response(version, command, rx_map, sizeof(rx_map), false);
+            break;
+        }
+        case MSP_CMD_FEATURE_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /* No Betaflight feature-bit flags are enabled by this firmware. */
+            static const uint8_t feature_config[4] = { 0u, 0u, 0u, 0u };
+            send_response(version, command, feature_config, sizeof(feature_config), false);
             break;
         }
         case MSP_CMD_SENSOR_CONFIG: {
