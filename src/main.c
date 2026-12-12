@@ -457,6 +457,8 @@ int main() {
             msp_snapshot.imu_healthy = imu_detected && !imu_fault;
             msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
             msp_snapshot.rc_connected = rc_data->is_connected;
+            msp_snapshot.rc_link_stats_valid = rc_data->link_stats_valid;
+            msp_snapshot.rc_link_quality = rc_data->link_quality;
             msp_snapshot.dshot_ok = dshot_ok;
             // Motivos que impiden armar ahora (los mismos que usa el armado real).
             // Armado no hay nada que inhibir. Es solo lectura para MSP.

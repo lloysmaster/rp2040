@@ -9,6 +9,9 @@
 #include "diag/prearm.h"
 
 #define MSP_CMD_API_VERSION  1u
+#define MSP_CMD_MODE_RANGES  34u
+#define MSP_CMD_RX_CONFIG    44u
+#define MSP_CMD_RSSI_CONFIG  50u
 #define MSP_CMD_FC_VARIANT   2u
 #define MSP_CMD_FC_VERSION   3u
 #define MSP_CMD_BOARD_INFO   4u
@@ -280,6 +283,61 @@ static void on_msp_request(void *context,
             }
             static const uint8_t box_ids[] = { 0u }; /* Betaflight permanent ID: ARM */
             send_response(version, command, box_ids, sizeof(box_ids), false);
+            break;
+        }
+        case MSP_CMD_MODE_RANGES: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* ARM is on AUX1 (RC channel 5). Betaflight steps are 25 us
+             * from 900 us: [36,48] represents 1800..2100 us. */
+            static const uint8_t mode_ranges[4] = { 0u, 0u, 36u, 48u };
+            send_response(version, command, mode_ranges, sizeof(mode_ranges), false);
+            break;
+        }
+        case MSP_CMD_RX_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /*
+             * Betaflight 4.5.2 / MSP API 1.46 RX_CONFIG (38 bytes).
+             * Provider 9 = SERIALRX_CRSF. The receiver is fixed, read-only,
+             * and has no SPI binding, RC smoothing or ExpressLRS UID.
+             */
+            static const uint8_t rx_config[38] = {
+                9u,                         /* serialrx_provider: CRSF */
+                0x6Cu, 0x07u,               /* maxcheck: 1900 */
+                0xDCu, 0x05u,               /* midrc: 1500 */
+                0x4Cu, 0x04u,               /* mincheck: 1100 */
+                0u,                         /* spektrum_sat_bind */
+                0x75u, 0x03u,               /* rx_min_usec: 885 */
+                0x43u, 0x08u,               /* rx_max_usec: 2115 */
+                0u, 0u,                     /* deprecated RC interpolation */
+                0xE8u, 0x03u,               /* airmode threshold: 1000 */
+                0u,                         /* rx_spi_protocol */
+                0u, 0u, 0u, 0u,             /* rx_spi_id */
+                0u,                         /* rx_spi_rf_channel_count */
+                0u,                         /* fpvCamAngleDegrees */
+                0u,                         /* deprecated rcSmoothingChannels */
+                0u, 0u, 0u, 0u, 0u,         /* RC smoothing disabled */
+                0u,                         /* USB CDC HID type */
+                0u,                         /* rc_smoothing_auto_factor_rpy */
+                0u,                         /* rc_smoothing_mode */
+                0u, 0u, 0u, 0u, 0u, 0u    /* ExpressLRS UID absent */
+            };
+            send_response(version, command, rx_config, sizeof(rx_config), false);
+            break;
+        }
+        case MSP_CMD_RSSI_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* RSSI comes from CRSF LINK_STATISTICS, not from an AUX channel. */
+            static const uint8_t rssi_config[1] = { 0u };
+            send_response(version, command, rssi_config, sizeof(rssi_config), false);
             break;
         }
         case MSP_CMD_RX_MAP: {
@@ -765,8 +823,12 @@ static void on_msp_request(void *context,
             analog[0] = voltage;
             analog[1] = (uint8_t)consumed;
             analog[2] = (uint8_t)(consumed >> 8);
-            analog[3] = 0u;
-            analog[4] = 0u;
+            const uint16_t rssi = (latest_snapshot.rc_connected &&
+                                   latest_snapshot.rc_link_stats_valid)
+                ? (uint16_t)(((uint16_t)latest_snapshot.rc_link_quality * 1023u + 50u) / 100u)
+                : 0u;
+            analog[3] = (uint8_t)rssi;
+            analog[4] = (uint8_t)(rssi >> 8);
             analog[5] = (uint8_t)current_ca;
             analog[6] = (uint8_t)(current_ca >> 8);
             const uint16_t voltage_cv = (uint16_t)(latest_snapshot.voltage_dv * 10u);

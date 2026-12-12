@@ -191,6 +191,47 @@ static void test_prearm_equivalence(void)
     }
 }
 
+static void test_rx_configuration(void)
+{
+    uint8_t len; bool err;
+    msp_parser_init(&parser);
+    CHECK(request_v1(44u, NULL, 0u), "RX_CONFIG sin respuesta");
+    const uint8_t *p = reply_v1(44u, &len, &err);
+    CHECK(!err && len == 38u, "RX_CONFIG len=%u", len);
+    CHECK(p[0] == 9u, "RX provider=%u, esperado CRSF(9)", p[0]);
+    CHECK((uint16_t)(p[1] | ((uint16_t)p[2] << 8)) == 1900u, "RX maxcheck");
+    CHECK((uint16_t)(p[3] | ((uint16_t)p[4] << 8)) == 1500u, "RX midrc");
+    CHECK((uint16_t)(p[5] | ((uint16_t)p[6] << 8)) == 1100u, "RX mincheck");
+
+    CHECK(request_v1(50u, NULL, 0u), "RSSI_CONFIG sin respuesta");
+    p = reply_v1(50u, &len, &err);
+    CHECK(!err && len == 1u && p[0] == 0u, "RSSI_CONFIG");
+
+    CHECK(request_v1(34u, NULL, 0u), "MODE_RANGES sin respuesta");
+    p = reply_v1(34u, &len, &err);
+    CHECK(!err && len == 4u, "MODE_RANGES len=%u", len);
+    CHECK(p[0] == 0u && p[1] == 0u && p[2] == 36u && p[3] == 48u,
+          "ARM debe estar en AUX1, 1800..2100 us");
+
+    const uint8_t bad_payload = 1u;
+    CHECK(request_v1(44u, &bad_payload, 1u), "RX_CONFIG inválido sin respuesta");
+    (void)reply_v1(44u, &len, &err);
+    CHECK(err && len == 0u, "RX_CONFIG debe rechazar payload");
+}
+
+static void test_analog_rssi(void)
+{
+    uint8_t len; bool err;
+    publish(false, 0u);
+    latest_snapshot.rc_connected = true;
+    latest_snapshot.rc_link_stats_valid = true;
+    latest_snapshot.rc_link_quality = 75u;
+    CHECK(request_v1(110u, NULL, 0u), "ANALOG sin respuesta");
+    const uint8_t *p = reply_v1(110u, &len, &err);
+    const uint16_t rssi = (uint16_t)(p[3] | ((uint16_t)p[4] << 8));
+    CHECK(!err && len == 9u && rssi == 767u, "ANALOG RSSI=%u, esperado 767", rssi);
+}
+
 static void test_rc_tuning(void)
 {
     uint8_t len; bool err;
@@ -212,6 +253,8 @@ int main(void)
     test_parser_resync();
     test_arming_flags();
     test_prearm_equivalence();
+    test_rx_configuration();
+    test_analog_rssi();
     test_rc_tuning();
     if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
     printf("%d fallo(s)\n", failures);

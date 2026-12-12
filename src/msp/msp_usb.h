@@ -17,6 +17,8 @@ typedef struct {
     bool imu_healthy;
     bool calibration_valid;
     bool rc_connected;
+    bool rc_link_stats_valid;
+    uint8_t rc_link_quality; /* CRSF uplink LQ, 0..100 */
     bool dshot_ok;
     uint32_t arming_block_flags; /* PREARM_FLAG_* (diag/prearm.h); 0 si esta armado */
     uint8_t pid_legacy[15];
