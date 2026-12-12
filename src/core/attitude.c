@@ -79,6 +79,13 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) 
     }
         // pid_init puso kff en 0: se vuelve a aplicar el feedforward de ese eje
     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
+#if ITERM_RELAX_MODE == 1
+    pid_set_iterm_relax(axis_pid[axis], axis < 2u, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#elif ITERM_RELAX_MODE == 2
+    pid_set_iterm_relax(axis_pid[axis], true, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#else
+    pid_set_iterm_relax(axis_pid[axis], false, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#endif
     return PID_STATUS_OK;
 }
 bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff) {
@@ -191,6 +198,13 @@ void attitude_init(void) {
     pid_init(&yaw_pid, YAW_KP, YAW_KI, YAW_KD, YAW_MAX_OUTPUT, YAW_MAX_I);
     for (int i = 0; i < 3; ++i) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
+#if ITERM_RELAX_MODE == 1
+        pid_set_iterm_relax(axis_pid[i], i < 2, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#elif ITERM_RELAX_MODE == 2
+        pid_set_iterm_relax(axis_pid[i], true, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#else
+        pid_set_iterm_relax(axis_pid[i], false, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#endif
     }
     for (int i = 0; i < 3; ++i) {
         pt1_init(&gyro_pt1[i], GYRO_PT1_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
