@@ -286,6 +286,7 @@ int main(void)
     test_arming_flags();
     test_prearm_equivalence();
     test_rx_configuration();
+    test_battery_configuration();
     test_analog_rssi();
     test_rc_tuning();
     if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
