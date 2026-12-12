@@ -197,12 +197,6 @@ Se repitieron las seis consultas en una tanda separada. Esta vez se recibieron l
 
 Con esta repetición quedan recibidas y validadas las 27 respuestas de la primera tanda agrupada: 20 consultas MSPv1 y 7 consultas MSPv2/GET_TEXT en total. La primera captura había entregado 21/27; la repetición cerró las seis MSPv1 que faltaban. Esto valida trama y correspondencia del payload con el handler, no la funcionalidad física de subsistemas que no están implementados (por ejemplo Blackbox o trim editable).
 
-### MSPv1 sin respuesta recibida
-
-No se recibió respuesta para estos seis comandos: `BLACKBOX_CONFIG(80)`, `SENSOR_CONFIG(96)`, `BOXNAMES(116)`, `PIDNAMES(117)`, `RC_DEADBAND(125)` y `ACC_TRIM(240)`.
-
-Los handlers existen en el código de esta rama. Por tanto, se clasifican como **sin respuesta / pendientes de validación**, no como fallidos ni como no implementados. La captura no permite distinguir si la pérdida ocurrió durante el envío concatenado, el procesamiento o la captura de salida.
-
 ### MSPv2 recibidos y validados
 
 - `COMMON_SERIAL_CONFIG(0x1009)`: payload de 20 bytes; dos puertos, VCP ID 20 con función MSP y UART0 ID 0 con función RX_SERIAL.
@@ -245,6 +239,35 @@ Las siguientes tramas se conservaron tal como fueron recibidas. Cada respuesta M
 24 58 3E 00 06 30 09 00 03 07 44 65 66 61 75 6C 74 29
 24 58 3E 00 06 30 09 00 04 07 44 65 66 61 75 6C 74 AC
 ```
+
+## Resultado de la tanda B — estado y telemetría
+
+Se enviaron las 11 consultas únicas previstas. En la captura inicial, `VOLTAGE_METERS(128)` apareció dos veces y faltó `CURRENT_METERS(129)`; en la captura complementaria se recibió `CURRENT_METERS(129)` y se repitió `FILTER_CONFIG(92)`. Por tanto, quedaron cubiertos los 11 comandos distintos.
+
+**Resultado: 10 respuestas validadas a nivel de trama y payload; 1 respuesta incompleta (RC).** No se declara fallo del handler para RC porque la captura está truncada.
+
+| Comando | Trama recibida | Resultado |
+|---|---|---|
+| STATUS (101) | `24 4D 3E 18 65 F4 01 00 00 21 00 00 00 00 00 00 00 00 00 00 00 1A 04 00 00 00 00 00 00 B7` | 24 bytes; ciclo 500 us, sensores `0x0021`, flags de armado 0, 26 bits de inhibición y máscara `0x00000004`. XOR correcto. |
+| STATUS_EX (150) | `24 4D 3E 18 96 F4 01 00 00 21 00 00 00 00 00 00 00 00 01 00 00 1A 04 00 00 00 00 00 00 45` | 24 bytes; coherente con STATUS; un perfil PID y perfil rates 0. XOR correcto. |
+| RAW_IMU (102) | `24 4D 3E 12 66 FD FF 06 00 FC FD 00 00 00 00 00 00 00 00 00 00 00 00 71` | 18 bytes; ACC `(-3, 6, -516)`, gyro y magnetómetro en cero. XOR correcto. |
+| RC (105) | `24 4D 3E 20 69 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 49` | **Incompleta**: longitud declara 32 bytes, pero solo hay 30 bytes de payload (15 canales); tamaño total 36 en vez de 38. XOR calculado sobre lo capturado `A2`, recibido `49`. Repetir consulta; no clasificar como fallo de firmware. |
+| ATTITUDE (108) | `24 4D 3E 06 6C 00 07 06 00 4B 01 21` | 6 bytes; roll 1792 decigrados (179,2°), pitch 6 decigrados (0,6°), yaw 331°. XOR correcto. |
+| PID (112) | `24 4D 3E 0F 70 94 AA 14 94 AA 14 B8 88 00 00 00 00 00 00 00 4F` | 15 bytes; cinco tripletas PID. XOR correcto. |
+| VOLTAGE_METERS (128) | `24 4D 3E 02 80 0A BC 34` | 2 bytes; medidor 10, 18,8 V. XOR correcto. |
+| CURRENT_METERS (129) | `24 4D 3E 05 81 0A 00 00 00 00 8E` | 5 bytes; medidor 10, consumo y corriente cero. XOR correcto. |
+| ANALOG (110) | `24 4D 3E 09 6E BC 00 00 00 00 00 00 58 07 84` | 9 bytes; tensión 18,8 V, consumo/RSSI/corriente cero y tensión centivoltios 1880. XOR correcto. |
+| FILTER_CONFIG (92) | `24 4D 3E 31 5C 64 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 03 00 64 00 DC 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 03 50 00 00 00 00 86` | 49 bytes; estructura y campos coinciden con el handler de esta rama. XOR correcto. |
+| SENSOR_ALIGNMENT (126) | `24 4D 3E 07 7E 08 08 00 01 00 08 00 70` | 7 bytes: `08 08 00 01 00 08 00`. XOR correcto. |
+
+### Coherencia cruzada y alcance
+
+- STATUS y STATUS_EX comparten ciclo de 500 us, sensores `0x0021`, flags de armado cero y máscara de inhibición `0x00000004` (bit RX_FAILSAFE). STATUS_EX informa un perfil PID; STATUS conserva el campo de gyro cycle time no medido. Se registra lo que MSP exporta, sin validar el receptor ni su lógica.
+- ANALOG y VOLTAGE_METERS informan 18,8 V. CURRENT_METERS y los campos de corriente/consumo de ANALOG son cero, coherente con el medidor de corriente deshabilitado.
+- RAW_IMU y ATTITUDE son respuestas estructuralmente válidas; sus valores no se usan aquí para certificar la calibración física, orientación o precisión del estimador.
+- La consulta RC queda pendiente de repetición por truncamiento de la captura.
+
+La tanda valida framing, longitudes, XOR y correspondencia de los payloads con el firmware para las diez respuestas completas. No valida metrología, recepción RC, DShot, ESC ni dinámica de vuelo.
 
 ## Pruebas de banco pendientes
 
