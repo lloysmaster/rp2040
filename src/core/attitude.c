@@ -279,7 +279,7 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
          * filtro complementario anterior. No se integra el error: sin una
          * referencia absoluta no se debe corregir el yaw con acelerómetro.
          */
-        const float kp = 2.0f / ATTITUDE_COMPLEMENTARY_TAU_S;
+        const float kp = 1.0f / ATTITUDE_COMPLEMENTARY_TAU_S;
         gx += kp * ex;
         gy += kp * ey;
         gz += kp * ez;
