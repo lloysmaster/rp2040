@@ -292,7 +292,10 @@ static void on_msp_request(void *context,
             }
             /* ARM is on AUX1 (RC channel 5). Betaflight steps are 25 us
              * from 900 us: [36,48] represents 1800..2100 us. */
-            static const uint8_t mode_ranges[4] = { 0u, 0u, 36u, 48u };
+            uint16_t arm_pwm = crsf_to_pwm(PREARM_ARM_SWITCH_MIN);
+            uint16_t arm_step = arm_pwm > 900u ? (uint16_t)((arm_pwm - 900u) / 25u) : 0u;
+            if (arm_step > 48u) arm_step = 48u;
+            const uint8_t mode_ranges[4] = { 0u, 0u, (uint8_t)arm_step, 48u };
             send_response(version, command, mode_ranges, sizeof(mode_ranges), false);
             break;
         }
@@ -303,17 +306,20 @@ static void on_msp_request(void *context,
             }
             /*
              * Betaflight 4.5.2 / MSP API 1.46 RX_CONFIG (38 bytes).
-             * Provider 9 = SERIALRX_CRSF. The receiver is fixed, read-only,
-             * and has no SPI binding, RC smoothing or ExpressLRS UID.
+             * Provider 9 = SERIALRX_CRSF. mincheck is derived from the real
+             * PREARM_THROTTLE_MAX after CRSF-to-PWM conversion. The 1000..2000
+             * input range matches crsf_to_pwm(); maxcheck is compatibility-only
+             * because this firmware does not implement Betaflight stick gestures.
+             * The receiver is fixed/read-only, with no SPI, RC smoothing or ELRS UID.
              */
-            static const uint8_t rx_config[38] = {
+            uint8_t rx_config[38] = {
                 9u,                         /* serialrx_provider: CRSF */
-                0x6Cu, 0x07u,               /* maxcheck: 1900 */
+                0x6Cu, 0x07u,               /* maxcheck: 1900 (compatibility only; no stick gestures) */
                 0xDCu, 0x05u,               /* midrc: 1500 */
-                0x4Cu, 0x04u,               /* mincheck: 1100 */
+                0u, 0u,                     /* mincheck: derived below from PREARM_THROTTLE_MAX */
                 0u,                         /* spektrum_sat_bind */
-                0x75u, 0x03u,               /* rx_min_usec: 885 */
-                0x43u, 0x08u,               /* rx_max_usec: 2115 */
+                0xE8u, 0x03u,               /* rx_min_usec: 1000 */
+                0xD0u, 0x07u,               /* rx_max_usec: 2000 */
                 0u, 0u,                     /* deprecated RC interpolation */
                 0xE8u, 0x03u,               /* airmode threshold: 1000 */
                 0u,                         /* rx_spi_protocol */
@@ -327,6 +333,9 @@ static void on_msp_request(void *context,
                 0u,                         /* rc_smoothing_mode */
                 0u, 0u, 0u, 0u, 0u, 0u    /* ExpressLRS UID absent */
             };
+            const uint16_t mincheck = crsf_to_pwm(PREARM_THROTTLE_MAX);
+            rx_config[5] = (uint8_t)mincheck;
+            rx_config[6] = (uint8_t)(mincheck >> 8);
             send_response(version, command, rx_config, sizeof(rx_config), false);
             break;
         }

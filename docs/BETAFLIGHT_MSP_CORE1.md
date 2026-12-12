@@ -37,7 +37,7 @@
 | MOTOR | 104 | 8 valores U16; cuatro motores DShot convertidos a escala externa 1000–2000, cuatro canales restantes en cero |
 | MOTOR_TELEMETRY | 139 | RPM mecánicas cacheadas de DShot bidireccional; campos extendidos ESC no disponibles; estadísticas de validez no implementadas (invalidPct 10000) |
 | MODE_RANGES | 34 | Un modo ARM en AUX1 (canal RC 5), rango Betaflight 1800..2100 us |
-| RX_CONFIG | 44 | 38 bytes API 1.46; proveedor CRSF (9), solo lectura; sin SPI, smoothing ni UID ELRS |
+| RX_CONFIG | 44 | 38 bytes API 1.46; proveedor CRSF (9), solo lectura; rango 1000..2000 us y mincheck derivado del umbral real de prearm; maxcheck solo compatibilidad |
 | RSSI_CONFIG | 50 | RSSI recibido desde CRSF LINK_STATISTICS; ningún canal AUX asignado (0) |
 | RX_MAP | 64 | Mapeo AETR directo de ocho canales |
 | RC_DEADBAND | 125 | 5 bytes en cero: el firmware no aplica deadband de sticks/yaw, poshold ni throttle 3D |
@@ -134,11 +134,11 @@ No sustituye las pruebas de banco: no hay USB, tiempos ni Core 0 reales.
 4. `MSP_FILTER_CONFIG(92)`, `MSP_SENSOR_ALIGNMENT(126)` y `MSP2_COMMON_SERIAL_CONFIG(0x1009)` ya fueron consultados y sus respuestas concatenadas fueron confirmadas como correctas por USB.
 5. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas), `0x3006` (nombres fijos) y `0x1009` (VCP + UART0/CRSF).
 6. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
-6. Con la placa quieta y sin hélices, consultar `STATUS(101)` y comprobar la máscara de inhibición (bytes 17–20): `RX_FAILSAFE` sin enlace ESP-NOW (LQ=0), `CALIBRATING` mientras calibra, `ARM_SWITCH` si se arranca con el switch alto y `THROTTLE` con switch alto y gas arriba; debe pasar a cero al quedar listo y permanecer en cero armado.
-7. Mantener el flujo CRSF activo y desconectar el emisor ESP-NOW: comprobar que `LINK_STATISTICS` con LQ=0 invalida `rc_connected`, activa `RX_FAILSAFE` y desarma; reconectar y comprobar que no arma hasta recuperar LQ y cumplir prearm.
-8. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
-9. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
-10. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
-11. No volar hasta verificar el comportamiento de banco y failsafe.
+7. Con la placa quieta y sin hélices, consultar `STATUS(101)` y comprobar la máscara de inhibición (bytes 17–20): `RX_FAILSAFE` sin enlace ESP-NOW (LQ=0), `CALIBRATING` mientras calibra, `ARM_SWITCH` si se arranca con el switch alto y `THROTTLE` con switch alto y gas arriba; debe pasar a cero al quedar listo y permanecer en cero armado.
+8. Mantener el flujo CRSF activo y desconectar el emisor ESP-NOW: comprobar que `LINK_STATISTICS` con LQ=0 invalida `rc_connected`, activa `RX_FAILSAFE` y desarma; reconectar y comprobar que no arma hasta recuperar LQ y cumplir prearm.
+9. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
+10. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
+11. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
+12. No volar hasta verificar el comportamiento de banco y failsafe.
 
 No se ha ejecutado una compilación local en este entorno. La integración requiere que el usuario compile y pruebe esta revisión.
