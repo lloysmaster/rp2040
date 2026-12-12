@@ -315,7 +315,7 @@ static void test_pid_tuning_read_commands(void)
           "MOTOR_CONFIG maxthrottle legacy");
     CHECK((uint16_t)(p[4] | ((uint16_t)p[5] << 8)) == 1000u,
           "MOTOR_CONFIG mincommand legacy");
-    CHECK(p[6] == 4u && p[7] == DSHOT_MOTOR_POLE_COUNT,
+    CHECK(p[6] == 4u && p[7] == (uint8_t)DSHOT_MOTOR_POLE_COUNT,
           "MOTOR_CONFIG motor count/poles");
     CHECK(p[8] == (DSHOT_BIDIRECTIONAL ? 1u : 0u) && p[9] == 0u,
           "MOTOR_CONFIG telemetry/ESC sensor");
