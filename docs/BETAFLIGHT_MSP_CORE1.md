@@ -84,6 +84,7 @@ Los cambios son volátiles y se pierden al reiniciar.
 - `MSP_RAW_IMU` usa los valores Q16.16 del último ciclo de control convertidos a 512 cuentas/g y grados/s. El magnetómetro se informa como cero porque no hay hardware magnético.
 - `MSP_STATUS`/`MSP_STATUS_EX`: ACC bit 0 y GYRO bit 5 solo cuando la IMU está operativa; el único flag de modo es ARM, anunciado mediante BOXNAMES/BOXIDS y MODE_RANGES. Carga y temperatura no medidas se informan en cero. Los motivos de inhibición de armado se exportan como se describe abajo. STATUS_EX anuncia un perfil PID y uno de rates.
 - La conexión RC exige tramas de canales recientes (200 ms), estadísticas de enlace recientes (300 ms) y uplink LQ mayor que cero. El receptor ESP32 envía `LINK_STATISTICS` cada 100 ms; al perder ESP-NOW pone LQ a cero aunque siga enviando canales CRSF de failsafe.
+- La detección de pérdida ESP-NOW no es instantánea: el receptor original conserva `linkUp` durante `LINK_TIMEOUT_MS = 500 ms` desde el último paquete válido. Luego envía LQ=0 en la siguiente trama de estadísticas (periodo de 100 ms). Sin modificar el `.ino` del receptor, el RP2040 puede tardar aproximadamente 500–600 ms desde el último paquete ESP-NOW en activar `RX_FAILSAFE` y desarmar.
 
 ## Motivos de inhibición de armado
 
@@ -135,7 +136,7 @@ No sustituye las pruebas de banco: no hay USB, tiempos ni Core 0 reales.
 5. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas), `0x3006` (nombres fijos) y `0x1009` (VCP + UART0/CRSF).
 6. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
 7. Con la placa quieta y sin hélices, consultar `STATUS(101)` y comprobar la máscara de inhibición (bytes 17–20): `RX_FAILSAFE` sin enlace ESP-NOW (LQ=0), `CALIBRATING` mientras calibra, `ARM_SWITCH` si se arranca con el switch alto y `THROTTLE` con switch alto y gas arriba; debe pasar a cero al quedar listo y permanecer en cero armado.
-8. Mantener el flujo CRSF activo y desconectar el emisor ESP-NOW: comprobar que `LINK_STATISTICS` con LQ=0 invalida `rc_connected`, activa `RX_FAILSAFE` y desarma; reconectar y comprobar que no arma hasta recuperar LQ y cumplir prearm.
+8. Mantener el flujo CRSF activo y desconectar el emisor ESP-NOW: medir el retardo (aprox. 500–600 ms por `LINK_TIMEOUT_MS` del receptor), comprobar que `LINK_STATISTICS` con LQ=0 invalida `rc_connected`, activa `RX_FAILSAFE` y desarma; reconectar y comprobar que no arma hasta recuperar LQ y cumplir prearm.
 9. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
 10. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
 11. Medir P99/max del loop, DRDY perdidos y jitter durante consultas MSP sostenidas y reconexiones USB.
