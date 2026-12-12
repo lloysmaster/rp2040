@@ -222,6 +222,35 @@ static void test_rx_configuration(void)
     CHECK(err && len == 0u, "RX_CONFIG debe rechazar payload");
 }
 
+static void test_battery_configuration(void)
+{
+    uint8_t len; bool err;
+    msp_parser_init(&parser);
+
+    CHECK(request_v1(32u, NULL, 0u), "BATTERY_CONFIG sin respuesta");
+    const uint8_t *p = reply_v1(32u, &len, &err);
+    CHECK(!err && len == 13u, "BATTERY_CONFIG len=%u", len);
+    CHECK(p[0] == (uint8_t)((BATTERY_CELL_MIN_MV + 50u) / 100u),
+          "BATTERY_CONFIG min cell");
+    CHECK(p[1] == (uint8_t)((BATTERY_CELL_MAX_MV + 50u) / 100u),
+          "BATTERY_CONFIG max cell");
+    CHECK(p[2] == 0u && p[3] == 0u && p[4] == 0u,
+          "BATTERY_CONFIG warning/capacity deben estar deshabilitados");
+    CHECK(p[5] == 1u && p[6] == 0u,
+          "BATTERY_CONFIG fuentes ADC/NONE");
+    CHECK((uint16_t)(p[7] | ((uint16_t)p[8] << 8)) == BATTERY_CELL_MIN_MV,
+          "BATTERY_CONFIG min mV");
+    CHECK((uint16_t)(p[9] | ((uint16_t)p[10] << 8)) == BATTERY_CELL_MAX_MV,
+          "BATTERY_CONFIG max mV");
+    CHECK(p[11] == 0u && p[12] == 0u,
+          "BATTERY_CONFIG warning mV deshabilitado");
+
+    CHECK(request_v1(40u, NULL, 0u), "CURRENT_METER_CONFIG sin respuesta");
+    p = reply_v1(40u, &len, &err);
+    CHECK(!err && len == 1u && p[0] == 0u,
+          "CURRENT_METER_CONFIG debe anunciar cero sensores");
+}
+
 static void test_analog_rssi(void)
 {
     uint8_t len; bool err;
