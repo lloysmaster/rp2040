@@ -15,6 +15,7 @@
 #define MSP_CMD_BLACKBOX_CONFIG 80u
 #define MSP_CMD_FILTER_CONFIG 92u
 #define MSP_CMD_RC_DEADBAND 125u
+#define MSP_CMD_SENSOR_ALIGNMENT 126u
 #define MSP_CMD_MOTOR_TELEMETRY 139u
 #define MSP_CMD_RX_MAP       64u
 #define MSP_CMD_FEATURE_CONFIG 36u
@@ -312,6 +313,26 @@ static void on_msp_request(void *context,
              */
             static const uint8_t rc_deadband[5] = {0u, 0u, 0u, 0u, 0u};
             send_response(version, command, rc_deadband, sizeof(rc_deadband), false);
+            break;
+        }
+        case MSP_CMD_SENSOR_ALIGNMENT: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * MPU transforms sensor axes as X'=-Y, Y'=-X, Z'=-Z.
+             * This is exactly Betaflight CW270_DEG_FLIP (enum value 8).
+             * Gyro and accelerometer share the transform; no magnetometer.
+             * One gyro is present/selected: GYRO_1_MASK=1, gyro_to_use=0.
+             * API 1.41+ extends the legacy three alignment bytes to seven.
+             */
+            static const uint8_t sensor_alignment[7] = {
+                8u, 8u, 0u, 1u, 0u, 8u, 0u
+            };
+            send_response(version, command, sensor_alignment,
+                          sizeof(sensor_alignment), false);
             break;
         }
         case MSP_CMD_ACC_TRIM: {
