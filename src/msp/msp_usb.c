@@ -437,7 +437,7 @@ static void on_msp_request(void *context,
                 (((DSHOT_MIN_THROTTLE - 48u) * 10000u) +
                  ((DSHOT_MAX_THROTTLE - 48u) / 2u)) /
                 (DSHOT_MAX_THROTTLE - 48u));
-            const uint16_t calibration_ms = (uint16_t)(
+            const uint16_t calibration_cs = (uint16_t)(
                 (GYRO_CALIBRATION_LOOP_SAMPLES * 100u) / LOOP_FREQ_HZ);
             uint8_t advanced_config[20] = {
                 1u, /* gyro_sync_denom: fixed to 1 in API 1.43+ */
@@ -451,7 +451,7 @@ static void on_msp_request(void *context,
                 0u, /* gyro_to_use: deprecated */
                 0u, /* gyro_high_fsr: MPU6500 native 2000 dps */
                 0u, /* no equivalent movement-calibration threshold */
-                (uint8_t)calibration_ms, (uint8_t)(calibration_ms >> 8),
+                (uint8_t)calibration_cs, (uint8_t)(calibration_cs >> 8),
                 0u, 0u, /* gyro_offset_yaw */
                 0u, /* checkOverflow */
                 0u, /* debug_mode */
