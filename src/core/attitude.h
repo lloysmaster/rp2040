@@ -44,9 +44,9 @@ void attitude_set_motor_hz(uint8_t motor, bool valid, float mech_hz);
 void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
                      attitude_cmd_t *output, float dt_s);
 
-// Estimación de ángulos (filtro complementario giroscopio + acelerómetro).
-// Necesaria para la telemetría CRSF de actitud. Es cara en float: a 4 kHz
-// conviene llamarla solo cada 4-8 ciclos (con el dt acumulado).
+// Estimación de actitud mediante cuaternión y corrección proporcional del
+// acelerómetro. Necesaria para la telemetría MSP/CRSF; dt_s debe ser el tiempo
+// real acumulado desde la última llamada, independientemente de LOOP_FREQ_HZ.
 void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s);
 void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad);
 
