@@ -16,7 +16,7 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Estado y progreso
 
-- 33 comandos implementados en total: 30 MSPv1 y 3 MSPv2.
+- 34 comandos implementados en total: 31 MSPv1 y 3 MSPv2.
 - 2 comandos de escritura/acción: `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
 - Pruebas confirmadas por hardware/USB hasta ahora: API/identidad y estado básico, sensores activos MSPv2, motor output reordering, GET_TEXT, voltage/current meters, FEATURE_CONFIG, ACC_TRIM y MOTOR_TELEMETRY.
 - `LOOP_TIME` (73), `BLACKBOX_CONFIG` (80) y `RC_DEADBAND` (125) ya fueron probados por USB y respondieron correctamente.
@@ -25,11 +25,11 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Comandos implementados
 
-### MSPv1 (30)
+### MSPv1 (31)
 `API_VERSION(1)`, `FC_VARIANT(2)`, `FC_VERSION(3)`, `BOARD_INFO(4)`,
 `BUILD_INFO(5)`, `NAME(10)`, `FEATURE_CONFIG(36)`, `MIXER_CONFIG(42)`,
 `RX_MAP(64)`, `LOOP_TIME(73)`, `BLACKBOX_CONFIG(80)`, `RC_DEADBAND(125)`,
-`SENSOR_CONFIG(96)`, `STATUS(101)`, `RAW_IMU(102)`, `MOTOR(104)`,
+`FILTER_CONFIG(92)`, `SENSOR_CONFIG(96)`, `STATUS(101)`, `RAW_IMU(102)`, `MOTOR(104)`,
 `RC(105)`, `ATTITUDE(108)`, `ANALOG(110)`, `RC_TUNING(111)`,
 `PID(112)`, `BOXNAMES(116)`, `PIDNAMES(117)`, `BOXIDS(119)`,
 `VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `MOTOR_TELEMETRY(139)`, `STATUS_EX(150)`,
@@ -71,7 +71,7 @@ No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capac
 
 - [ ] `MSP_SENSOR_ALIGNMENT(126)`: primero confirmar la transformación de ejes aplicada por drivers/estimador y su equivalente exacto en el enum Betaflight.
 - [ ] `MSP_ADVANCED_CONFIG(90)`: requiere mapear denominadores PID, protocolo DShot, idle, inversión y parámetros avanzados sin falsear campos.
-- [ ] `MSP_FILTER_CONFIG(92)`: posible lectura parcial, pero necesita mapear tipos y frecuencias de filtros actuales a la estructura/versionado API 1.46; no rellenar con valores arbitrarios.
+- [x] `MSP_FILTER_CONFIG(92)`: implementado como lectura de 49 bytes API 1.46. Mapea gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz y RPM notch (3 armónicos, mínimo 80 Hz); campos de filtros no activos a cero. `MSP_SET_FILTER_CONFIG(93)` sigue sin implementar.
 - [ ] `MSP_PID_ADVANCED(94)`: no hay equivalencia directa para gran parte de sus parámetros Betaflight.
 - [ ] `MSP2_COMMON_SERIAL_CONFIG`: evaluar una respuesta exacta para USB CDC, UART0/CRSF y UART1/GPS; requiere codificar identificadores de puerto, funciones y baudios según el esquema MSPv2.
 - [ ] `MSP2_GYRO_SENSOR_ACTIVE`: confirmar disponibilidad en el API objetivo (no asumir que pertenece a API 1.46).
@@ -98,4 +98,4 @@ No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capac
 
 ## Próxima verificación de banco
 
-Compilar primero con Pico SDK 2.2.0. `MSP_MOTOR_TELEMETRY(139)` ya respondió correctamente por USB en reposo; la validación dinámica de RPM requiere un banco seguro, sin hélices y con el procedimiento de giro controlado. Después continuar con las consultas aún no probadas, carga MSP sostenida, reconexiones USB y medición de jitter/P99 del lazo.
+Compilar primero con Pico SDK 2.2.0. Probar `MSP_FILTER_CONFIG(92)` junto con las consultas nuevas aún no verificadas. `MSP_MOTOR_TELEMETRY(139)` ya respondió correctamente por USB en reposo; la validación dinámica de RPM requiere un banco seguro, sin hélices y con el procedimiento de giro controlado. Después continuar con las consultas aún no probadas, carga MSP sostenida, reconexiones USB y medición de jitter/P99 del lazo.
