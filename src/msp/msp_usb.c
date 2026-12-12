@@ -183,7 +183,9 @@ static void on_msp_request(void *context,
     (void)context;
 
     static const uint8_t api_version[3] = { 0u, 1u, 46u };
-    static const uint8_t fc_variant[4] = { 'R', 'P', 'F', 'C' };
+    /* La webapp oficial solo habilita la interfaz completa para el identificador BTFL.
+     * Esto declara compatibilidad MSP/UI; no implica implementar todo Betaflight. */
+    static const uint8_t fc_variant[4] = { 'B', 'T', 'F', 'L' };
     static const uint8_t fc_version[3] = { 0u, 1u, 0u };
     static const uint8_t name[] = "RP2040-FC";
 
