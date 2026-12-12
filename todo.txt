@@ -16,7 +16,7 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Estado y progreso
 
-- 32 comandos implementados en total: 29 MSPv1 y 3 MSPv2.
+- 33 comandos implementados en total: 30 MSPv1 y 3 MSPv2.
 - 2 comandos de escritura/acción: `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
 - Pruebas confirmadas por hardware/USB hasta ahora: API/identidad y estado básico, sensores activos MSPv2, motor output reordering, GET_TEXT, voltage/current meters, FEATURE_CONFIG y ACC_TRIM.
 - `LOOP_TIME` (73) y `BLACKBOX_CONFIG` (80) se acaban de añadir en esta revisión y quedan pendientes de compilación y prueba física.
@@ -31,7 +31,7 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 `SENSOR_CONFIG(96)`, `STATUS(101)`, `RAW_IMU(102)`, `MOTOR(104)`,
 `RC(105)`, `ATTITUDE(108)`, `ANALOG(110)`, `RC_TUNING(111)`,
 `PID(112)`, `BOXNAMES(116)`, `PIDNAMES(117)`, `BOXIDS(119)`,
-`VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `STATUS_EX(150)`,
+`VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `MOTOR_TELEMETRY(139)`, `STATUS_EX(150)`,
 `ACC_TRIM(240)`, `SET_PID(202)`.
 
 ### MSPv2 (3)
@@ -74,7 +74,7 @@ No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capac
 - [ ] `MSP_PID_ADVANCED(94)`: no hay equivalencia directa para gran parte de sus parámetros Betaflight.
 - [ ] `MSP2_COMMON_SERIAL_CONFIG`: evaluar una respuesta exacta para USB CDC, UART0/CRSF y UART1/GPS; requiere codificar identificadores de puerto, funciones y baudios según el esquema MSPv2.
 - [ ] `MSP2_GYRO_SENSOR_ACTIVE`: confirmar disponibilidad en el API objetivo (no asumir que pertenece a API 1.46).
-- [ ] `MSP_MOTOR_TELEMETRY(139)`: solo cuando haya snapshot por motor con telemetría eRPM válida y estadísticas de enlace.
+- [x] `MSP_MOTOR_TELEMETRY(139)`: RPM mecánicas cacheadas por motor mediante snapshot SPSC; los campos ESC extendidos quedan no disponibles y `invalidPct=10000` señala que no hay estadísticas de validez.
 - [x] `MSP_RC_DEADBAND(125)`: implementado con cinco campos en cero; el código de entrada y control no aplica deadband ni modos 3D/position-hold.
 - [ ] `MSP_BEEPER_CONFIG(184)`: depende de implementar backend real de beeper.
 
