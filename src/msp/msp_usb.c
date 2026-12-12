@@ -915,10 +915,10 @@ static void on_msp_request(void *context,
             uint32_t expected = 0u;
             if (payload == NULL || payload_len != 8u ||
                 !latest_snapshot_valid || latest_snapshot.armed ||
-                !latest_snapshot.rc_connected || !latest_snapshot.imu_healthy ||
-                !latest_snapshot.calibration_valid || !latest_snapshot.dshot_ok ||
-                latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
-                latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX ||
+                !latest_snapshot.dshot_ok ||
+                (latest_snapshot.rc_connected &&
+                 (latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
+                  latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX)) ||
                 !__atomic_compare_exchange_n(&motor_test_pending, &expected, 2u, false,
                                              __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
                 send_response(version, command, NULL, 0u, true);
