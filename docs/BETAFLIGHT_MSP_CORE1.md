@@ -41,6 +41,7 @@
 | ACC_TRIM | 240 | Dos trims de acelerómetro (pitch, roll) en cero; no hay ajuste de trim implementado |
 | SENSOR_CONFIG | 96 | 4 bytes API 1.46; selectores de hardware genéricos (sin selección explícita) |
 | MSP2_SENSOR_CONFIG_ACTIVE | 0x300A | 5 bytes API 1.46; informa MPU6500/MPU9250 y acelerómetro según WHO_AM_I; barómetro, magnetómetro y rangefinder como no disponibles |
+| MSP2_COMMON_SERIAL_CONFIG | 0x1009 | Lista USB VCP (MSP) y UART0 (CRSF RX); UART1/GPS no se anuncia porque no está inicializado; no implementa SET_SERIAL_CONFIG |
 | MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
@@ -79,7 +80,7 @@ Los cambios son volátiles y se pierden al reiniciar.
 - `MSP_MOTOR_CONFIG` (131) se deja sin implementar: los campos PWM legacy no describen fielmente los límites DShot de este firmware y no se inventan equivalencias.
 - La escritura PID es una conversión de compatibilidad legacy, no los mismos coeficientes ni el mismo comportamiento que Betaflight.
 - El menú interactivo `gyro_debug` no está conectado al firmware principal.
-- Solo hay un CDC, dedicado a MSP; no mezclar logs con este canal.
+- Solo hay un CDC, dedicado a MSP; no mezclar logs con este canal. `MSP2_COMMON_SERIAL_CONFIG` informa el VCP como puerto 20 con función MSP y UART0 como primer UART Betaflight (ID 0) con función RX_SERIAL. Los índices de baudrate de esta respuesta no codifican la velocidad CRSF de 420000 baud; no se anuncia UART1/GPS porque no está inicializado. `MSP2_COMMON_SET_SERIAL_CONFIG` no está implementado.
 - Los VID/PID actuales son de desarrollo y deben sustituirse por identificadores legítimos antes de distribuir hardware.
 
 ## Pruebas de banco pendientes
@@ -87,7 +88,7 @@ Los cambios son volátiles y se pierden al reiniciar.
 1. Compilar esta revisión con Pico SDK 2.2.0.
 2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 73, 80, 92, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 125, 128, 129 y 139.
 3. `MSP_MOTOR_TELEMETRY(139)`: consulta USB confirmada. Respuesta de 53 bytes, cuatro entradas de 13 bytes; RPM U32 en cero en esta prueba, `invalidPct=10000` y temperatura/voltaje/corriente/consumo ESC en cero. Falta validar RPM con motores girando de forma segura y la transición a cero tras perder telemetría durante más de 100 ms.
-4. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas) y `0x3006` (nombres fijos).
+4. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas), `0x3006` (nombres fijos) y `0x1009` (VCP + UART0/CRSF).
 5. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
 6. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
 7. Inyectar checksum/CRC incorrecto y payload sobredimensionado.
