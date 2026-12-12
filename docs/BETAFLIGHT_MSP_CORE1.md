@@ -14,7 +14,7 @@
 | Comando | Código | Estado |
 |---|---:|---|
 | API_VERSION | 1 | Responde API 1.46 |
-| FC_VARIANT | 2 | Identidad propia `RPFC` |
+| FC_VARIANT | 2 | `BTFL` como identificador de compatibilidad exigido por la webapp oficial; no certifica compatibilidad funcional completa |
 | FC_VERSION | 3 | Versión provisional 0.1.0 |
 | LOOP_TIME | 73 | Periodo nominal del lazo en microsegundos (`TARGET_LOOP_US`, actualmente 500 us) |
 | BLACKBOX_CONFIG | 80 | 11 bytes API 1.46; declara Blackbox no soportado y sin dispositivo/configuración |
@@ -105,7 +105,7 @@ No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el f
 
 ## Limitaciones
 
-- La variante `RPFC` es propia. Esto no equivale a ejecutar Betaflight ni garantiza que todas las páginas del Configurator acepten el firmware.
+- `MSP_FC_VARIANT` devuelve `BTFL` porque la webapp oficial bloquea la interfaz completa para cualquier otro identificador y deriva a CLI. Es una declaración de compatibilidad de interfaz/MSP, no equivale a ejecutar Betaflight ni garantiza que todas sus páginas u operaciones estén implementadas. El identificador de placa en `MSP_BOARD_INFO` permanece `RPFC` y el nombre de placa sigue siendo `RP2040-FC`.
 - No están implementados calibración/configuración de sensores, OSD, Blackbox, GPS, modos Betaflight ni persistencia de parámetros.
 - `MSP_FILTER_CONFIG` (92) es solo lectura: informa los cortes y tipos de la cadena real del gyro/D-term y los parámetros del filtro RPM. Los campos de yaw LPF, notches estáticos, LPF dinámicos y notch dinámico se informan en cero porque no están activos en la configuración actual. `MSP_SET_FILTER_CONFIG` (93) no está implementado.
 - `MSP_MOTOR` refleja los últimos valores de throttle solicitados a DShot por Core 0; el valor 0 representa motor detenido y los valores activos se convierten desde el rango DShot de throttle 48–2047 a la escala externa MSP 1000–2000. No es una medición física de RPM ni confirma que el ESC haya ejecutado la orden.
@@ -168,9 +168,9 @@ Se enviaron 20 consultas MSPv1, tres consultas MSPv2 sin payload y cuatro varian
 | Comando | ID | Resultado |
 |---|---:|---|
 | API_VERSION | 1 | 3 bytes: API 1.46 |
-| FC_VARIANT | 2 | 4 bytes: `RPFC` |
+| FC_VARIANT | 2 | 4 bytes: `BTFL` (identificador de compatibilidad de la webapp) |
 | FC_VERSION | 3 | 3 bytes: versión 0.1.0 |
-| BOARD_INFO | 4 | 74 bytes; identidad RPFC/RP2040-FC, firma vacía, MCU type 254, sample rate 8000, problemas 0, un dispositivo SPI y cero I2C |
+| BOARD_INFO | 4 | 74 bytes; identidad de placa RPFC/RP2040-FC, firma vacía, MCU type 254, sample rate 8000, problemas 0, un dispositivo SPI y cero I2C |
 | BUILD_INFO | 5 | 26 bytes; fecha/hora de compilación y revisión `local00` |
 | NAME | 10 | 9 bytes: `RP2040-FC` |
 | MODE_RANGES | 34 | 4 bytes: ARM en AUX1, pasos 36–48 (1800–2100 us) |
