@@ -18,7 +18,7 @@
 #include "msp/msp_usb.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
-#define MSP_MOTOR_TEST_TIMEOUT_US 1000000u
+#define MSP_CORE1_HEARTBEAT_TIMEOUT_US 100000u
 #if DSHOT_BIDIRECTIONAL
 #define RPM_TO_HZ (1.0f / 60.0f)
 #endif
@@ -130,7 +130,6 @@ int main() {
     uint16_t esc_throttle[4] = {0, 0, 0, 0};
     bool msp_motor_test_active = false;
     uint16_t msp_motor_test_values[4] = {1000u, 1000u, 1000u, 1000u};
-    uint32_t msp_motor_test_last_us = 0u;
 
     bool imu_fault = false;
 
@@ -333,19 +332,19 @@ int main() {
                     msp_motor_test_values[motor] = motor_test_request[motor];
                 }
                 msp_motor_test_active = true;
-                msp_motor_test_last_us = time_us_32();
                 beep_step = 0u;
             } else {
                 msp_motor_test_active = false;
             }
         }
 
+        const uint32_t core1_heartbeat = msp_usb_get_heartbeat_us();
         if (msp_motor_test_active &&
-            (!msp_usb_is_connected() || esc_armed || !pin.rc_connected ||
-             !pin.imu_ok || !pin.cal_ok || !pin.dshot_ok ||
-             pin.arm_switch || !pin.throttle_low || imu_fault ||
-             (uint32_t)(time_us_32() - msp_motor_test_last_us) >
-                 MSP_MOTOR_TEST_TIMEOUT_US)) {
+            (!msp_usb_is_connected() || core1_heartbeat == 0u ||
+             (uint32_t)(time_us_32() - core1_heartbeat) >
+                 MSP_CORE1_HEARTBEAT_TIMEOUT_US ||
+             esc_armed || !pin.rc_connected || !pin.imu_ok || !pin.cal_ok ||
+             !pin.dshot_ok || pin.arm_switch || !pin.throttle_low || imu_fault)) {
             msp_motor_test_active = false;
         }
 
