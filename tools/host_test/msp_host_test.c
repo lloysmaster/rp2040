@@ -303,7 +303,7 @@ static void test_pid_tuning_read_commands(void)
                      (DSHOT_MAX_THROTTLE - 48u)),
           "ADVANCED_CONFIG digital idle");
     CHECK((uint16_t)(p[13] | ((uint16_t)p[14] << 8)) ==
-          (uint16_t)((GYRO_CALIBRATION_LOOP_SAMPLES * 1000u) / LOOP_FREQ_HZ),
+          (uint16_t)((GYRO_CALIBRATION_LOOP_SAMPLES * 100u) / LOOP_FREQ_HZ),
           "ADVANCED_CONFIG calibration duration");
 
     CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG sin respuesta");
