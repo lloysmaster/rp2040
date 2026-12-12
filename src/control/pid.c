@@ -32,6 +32,7 @@ static void pid_clear_state(pid_t *pid) {
     pid->ff_filtered = 0.0f;
     pid->ff_primed = false;
     pid->iterm_prev_setpoint = 0.0f;
+    pid->iterm_relax_hold_s = 0.0f;
     pid->iterm_setpoint_primed = false;
 }
 
@@ -64,6 +65,7 @@ void pid_set_iterm_relax(pid_t *pid, bool enabled, float setpoint_rate_rad_s) {
                                setpoint_rate_rad_s > 0.0f;
     pid->iterm_relax_rate = setpoint_rate_rad_s;
     pid->iterm_prev_setpoint = 0.0f;
+    pid->iterm_relax_hold_s = 0.0f;
     pid->iterm_setpoint_primed = false;
 }
 
@@ -96,8 +98,17 @@ float pid_update_fixed(pid_t *pid, float setpoint, float measurement,
         } else {
             const float setpoint_rate =
                 fabsf(setpoint - pid->iterm_prev_setpoint) / dt_s;
-            if (setpoint_rate > pid->iterm_relax_rate) integrate = false;
+            if (setpoint_rate > pid->iterm_relax_rate) {
+                // Mantiene la relajacion entre paquetes RC; sin esta retencion
+                // solo se perderia una muestra a 2 kHz por cada cambio del stick.
+                pid->iterm_relax_hold_s = 0.05f;
+            }
             pid->iterm_prev_setpoint = setpoint;
+        }
+        if (pid->iterm_relax_hold_s > 0.0f) {
+            integrate = false;
+            pid->iterm_relax_hold_s -= dt_s;
+            if (pid->iterm_relax_hold_s < 0.0f) pid->iterm_relax_hold_s = 0.0f;
         }
     }
     if (integrate) pid->integral += error * dt_s;
