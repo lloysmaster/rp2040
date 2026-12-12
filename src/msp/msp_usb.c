@@ -278,7 +278,7 @@ static void on_msp_request(void *context,
                 0u, 0u, 0u, 0u,                              /* D-term notch */
                 0u, 0u, 0u, 0u,                          /* gyro soft notch 2 */
                 2u,                                         /* dterm_lpf1_type = PT2 */
-                0u,                                         /* gyro_hardware_lpf = NORMAL */
+                3u,                                         /* gyro_hardware_lpf = EXPERIMENTAL; MPU DLPF_CFG=7 */
                 0u,                                         /* deprecated 32 kHz LPF */
                 (uint8_t)GYRO_PT1_CUTOFF_HZ, 0u,            /* gyro_lpf1_static_hz U16 */
                 (uint8_t)GYRO_LPF2_CUTOFF_HZ, 0u,            /* gyro_lpf2_static_hz U16 */
