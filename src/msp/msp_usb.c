@@ -913,7 +913,7 @@ static void on_msp_request(void *context,
              * Recheck the live safety conditions in Core 0 before applying it.
              */
             uint32_t expected = 0u;
-            if (payload == NULL || payload_len != 8u ||
+            if (payload == NULL || payload_len < 8u ||
                 !latest_snapshot_valid || latest_snapshot.armed ||
                 !latest_snapshot.dshot_ok ||
                 (latest_snapshot.rc_connected &&
