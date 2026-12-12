@@ -15,6 +15,8 @@
 | API_VERSION | 1 | Responde API 1.46 |
 | FC_VARIANT | 2 | Identidad propia `RPFC` |
 | FC_VERSION | 3 | Versión provisional 0.1.0 |
+| LOOP_TIME | 73 | Periodo nominal del lazo en microsegundos (`TARGET_LOOP_US`, actualmente 500 us) |
+| BLACKBOX_CONFIG | 80 | 11 bytes API 1.46; declara Blackbox no soportado y sin dispositivo/configuración |
 | NAME | 10 | `RP2040-FC` |
 | BOARD_INFO | 4 | Identidad estática disponible incluso antes del primer snapshot; flags dinámicos de calibración/DShot e IMU se informan cuando hay snapshot |
 | BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
@@ -78,7 +80,7 @@ Los cambios son volátiles y se pierden al reiniciar.
 ## Pruebas de banco pendientes
 
 1. Compilar esta revisión con Pico SDK 2.2.0.
-2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 128 y 129.
+2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 73, 80, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 128 y 129.
 3. Consultar MSPv2 `0x300A` y comprobar cinco bytes: gyro/ACC correspondientes al WHO_AM_I real y `0xFF` para BARO/MAG/RANGEFINDER. Consultar también `0x3001` (orden de salidas) y `0x3006` (nombres fijos).
 4. Comprobar escalas y signos de acelerómetro, gyro, roll, pitch y yaw con la placa quieta y rotándola manualmente.
 5. Probar SET_PID con 15 bytes desarmado, comprobar lectura posterior y confirmar que LEVEL/MAG no nulos se rechazan y que armado se rechaza/descarta.
