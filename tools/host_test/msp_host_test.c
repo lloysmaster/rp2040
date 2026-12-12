@@ -353,11 +353,15 @@ static void test_msp_set_motor(void)
     uint8_t len;
     bool err;
     uint16_t values[4] = {0};
-    uint8_t payload[8] = {
+    uint8_t payload[16] = {
         0xE8u, 0x03u, /* 1000: stop */
         0xE8u, 0x03u, /* 1000: stop */
         0xDCu, 0x05u, /* 1500 */
-        0xD0u, 0x07u  /* 2000 */
+        0xD0u, 0x07u, /* 2000 */
+        0xFFu, 0xFFu, /* slots 5..8: ignored by this four-motor target */
+        0xFFu, 0xFFu,
+        0xFFu, 0xFFu,
+        0xFFu, 0xFFu
     };
 
     msp_parser_init(&parser);
