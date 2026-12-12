@@ -130,8 +130,8 @@ No sustituye las pruebas de banco: no hay USB, tiempos ni Core 0 reales.
 
 ## Pruebas de banco pendientes
 
-1. Compilar esta revisión con Pico SDK 2.2.0 y toolchain GCC 14.2; la integración nueva aún no fue compilada ni probada en placa.
-2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 34, 44, 50, 73, 80, 92, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 125, 128, 129 y 139.
+1. La revisión anterior fue compilada por el usuario y el armado/loop se verificaron correctos. Recompilar esta revisión después de agregar `BATTERY_CONFIG(32)` y `CURRENT_METER_CONFIG(40)`; todavía no se probaron estos comandos por USB.
+2. Sin hélices, verificar enumeración CDC y consultas 1, 2, 3, 4, 5, 10, 32, 34, 40, 44, 50, 73, 80, 92, 64, 96, 101, 150, 102, 105, 108, 110, 111, 112, 116, 117, 119, 125, 128, 129 y 139.
 3. Consultar `BATTERY_CONFIG(32)` y `CURRENT_METER_CONFIG(40)`: límites 3400/4200 mV, fuente ADC, capacidad/aviso en cero y cero sensores de corriente.
 4. `MSP_MOTOR_TELEMETRY(139)`: consulta USB confirmada. Respuesta de 53 bytes, cuatro entradas de 13 bytes; RPM U32 en cero en esta prueba, `invalidPct=10000` y temperatura/voltaje/corriente/consumo ESC en cero. Falta validar RPM con motores girando de forma segura y la transición a cero tras perder telemetría durante más de 100 ms.
 5. `MSP_FILTER_CONFIG(92)`, `MSP_SENSOR_ALIGNMENT(126)` y `MSP2_COMMON_SERIAL_CONFIG(0x1009)` ya fueron consultados y sus respuestas concatenadas fueron confirmadas como correctas por USB.
