@@ -18,9 +18,9 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 - 33 comandos implementados en total: 30 MSPv1 y 3 MSPv2.
 - 2 comandos de escritura/acción: `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
-- Pruebas confirmadas por hardware/USB hasta ahora: API/identidad y estado básico, sensores activos MSPv2, motor output reordering, GET_TEXT, voltage/current meters, FEATURE_CONFIG y ACC_TRIM.
+- Pruebas confirmadas por hardware/USB hasta ahora: API/identidad y estado básico, sensores activos MSPv2, motor output reordering, GET_TEXT, voltage/current meters, FEATURE_CONFIG, ACC_TRIM y MOTOR_TELEMETRY.
 - `LOOP_TIME` (73), `BLACKBOX_CONFIG` (80) y `RC_DEADBAND` (125) ya fueron probados por USB y respondieron correctamente.
-- `MOTOR_TELEMETRY` (139) acaba de integrarse; queda pendiente de compilación y prueba física.
+- `MOTOR_TELEMETRY` (139) integrado y probado por USB: respuesta de 53 bytes con cuatro entradas; RPM U32 en cero en la consulta realizada, `invalidPct=10000` y campos ESC extendidos en cero. Falta probar RPM no nulas con giro seguro y pérdida/recuperación de telemetría.
 - No se afirma compatibilidad completa con Betaflight ni que todas las páginas del Configurator estén disponibles.
 
 ## Comandos implementados
@@ -75,7 +75,7 @@ No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capac
 - [ ] `MSP_PID_ADVANCED(94)`: no hay equivalencia directa para gran parte de sus parámetros Betaflight.
 - [ ] `MSP2_COMMON_SERIAL_CONFIG`: evaluar una respuesta exacta para USB CDC, UART0/CRSF y UART1/GPS; requiere codificar identificadores de puerto, funciones y baudios según el esquema MSPv2.
 - [ ] `MSP2_GYRO_SENSOR_ACTIVE`: confirmar disponibilidad en el API objetivo (no asumir que pertenece a API 1.46).
-- [x] `MSP_MOTOR_TELEMETRY(139)`: RPM mecánicas cacheadas por motor mediante snapshot SPSC; los campos ESC extendidos quedan no disponibles y `invalidPct=10000` señala que no hay estadísticas de validez.
+- [x] `MSP_MOTOR_TELEMETRY(139)`: RPM mecánicas cacheadas por motor mediante snapshot SPSC; consulta USB confirmada (cuatro entradas, RPM cero en la prueba de reposo, `invalidPct=10000` y campos ESC extendidos en cero). Pendiente validar RPM durante giro y pérdida/recuperación de telemetría.
 - [x] `MSP_RC_DEADBAND(125)`: implementado con cinco campos en cero; el código de entrada y control no aplica deadband ni modos 3D/position-hold.
 - [ ] `MSP_BEEPER_CONFIG(184)`: depende de implementar backend real de beeper.
 
@@ -98,4 +98,4 @@ No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capac
 
 ## Próxima verificación de banco
 
-Compilar primero con Pico SDK 2.2.0. Sin hélices y con motores deshabilitados, enviar en una misma tanda las consultas MSP nuevas aún no probadas, incluida `MSP_MOTOR_TELEMETRY(139)`. Después continuar con pruebas de carga MSP sostenida, reconexiones USB y medición de jitter/P99 del lazo.
+Compilar primero con Pico SDK 2.2.0. `MSP_MOTOR_TELEMETRY(139)` ya respondió correctamente por USB en reposo; la validación dinámica de RPM requiere un banco seguro, sin hélices y con el procedimiento de giro controlado. Después continuar con las consultas aún no probadas, carga MSP sostenida, reconexiones USB y medición de jitter/P99 del lazo.
