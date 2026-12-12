@@ -78,7 +78,13 @@ void mixer_mix(const attitude_cmd_t *attitude, mixer_output_t *output) {
     if (max_val > max_thr) {
         offset = max_val - max_thr;
     } else if (min_val < min_thr) {
+#if AIRMODE_ENABLED
+        // A throttle minimo, desplazar el conjunto conserva autoridad PID.
         offset = min_val - min_thr;
+#else
+        // Sin Airmode se recortan las salidas que caen por debajo del minimo.
+        offset = 0;
+#endif
     }
 
     for (int i = 0; i < 4; ++i) {
