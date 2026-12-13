@@ -90,6 +90,7 @@ int main() {
     // Modo de banco aislado: no inicializa IMU, receptor ni DShot; no puede armar.
     msp_usb_start_core1();
     filter_diagnostic_run();
+    for (;;) tight_loop_contents(); // fail-safe: never fall through to flight initialization
 #endif
 
     // --- Inicio del sensor MPU6500
