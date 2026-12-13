@@ -156,10 +156,10 @@ int main(void)
         }
         uint32_t filter_pre_us = time_us_32() - stage_t0;
 
-        /* SDFT observes the signal at the intended dynamic-notch insertion point. */
+        /* Keep SDFT input clean so RPM notch attenuation cannot hide estimator error. */
         stage_t0 = time_us_32();
         for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
-            dyn_sdft_push(&sdft[a], pre_dynamic[a]);
+            dyn_sdft_push(&sdft[a], input[a]);
         }
         uint32_t stage_us = time_us_32() - stage_t0;
         sdft_push_total_us += stage_us;
