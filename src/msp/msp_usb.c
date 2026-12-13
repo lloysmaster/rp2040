@@ -1282,7 +1282,9 @@ bool msp_usb_take_motor_direction(uint8_t *motor,
                                    bool *save)
 {
     if (motor == NULL || direction_command == NULL || save == NULL ||
+        __atomic_load_n(&motor_test_pending, __ATOMIC_ACQUIRE) != 0u ||
         __atomic_load_n(&motor_direction_pending, __ATOMIC_ACQUIRE) != 1u) {
+        /* Let Core 0 consume a just-queued MOTOR_STOP frame first. */
         return false;
     }
     *motor = motor_direction_mailbox[0];
