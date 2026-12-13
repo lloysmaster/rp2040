@@ -548,6 +548,13 @@ int main() {
             if (yaw_deg < 0) yaw_deg = (int16_t)(yaw_deg + 360);
             msp_snapshot.attitude_yaw_deg = yaw_deg;
             for (uint8_t i = 0; i < 9u; ++i) msp_snapshot.raw_imu[i] = msp_raw_imu[i];
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                bool active = false;
+                (void)attitude_get_dynamic_notch_state(axis,
+                    &msp_snapshot.dynamic_notch_candidate_dhz[axis],
+                    &msp_snapshot.dynamic_notch_center_dhz[axis], &active);
+                if (active) msp_snapshot.dynamic_notch_active_mask |= (uint8_t)(1u << axis);
+            }
             for (uint8_t axis = 0; axis < 3u; ++axis) {
                 float kp = 0.0f, ki = 0.0f, kd = 0.0f;
                 (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
