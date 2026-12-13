@@ -68,14 +68,14 @@ static void diag_benchmark_sdft(void)
         dyn_sdft_init(&axes[axis], LOOP_FREQ_HZ);
     }
 
-    q16_16 samples[DYN_TEST_SAMPLES];
-    for (uint32_t n = 0; n < DYN_TEST_SAMPLES; ++n) {
+    q16_16 samples[DIAG_TEST_SAMPLES];
+    for (uint32_t n = 0; n < DIAG_TEST_SAMPLES; ++n) {
         samples[n] = diag_sine_q16(250.0f, n);
     }
 
     uint32_t start = time_us_32();
     for (uint32_t n = 0; n < DIAG_BENCH_ITERATIONS; ++n) {
-        dyn_sdft_push(&axes[0], samples[n % DYN_TEST_SAMPLES]);
+        dyn_sdft_push(&axes[0], samples[n % DIAG_TEST_SAMPLES]);
     }
     uint32_t elapsed = time_us_32() - start;
     diag_printf("SDFT push 1 axis: %lu us total, %.3f us/sample\r\n",
@@ -84,7 +84,7 @@ static void diag_benchmark_sdft(void)
 
     start = time_us_32();
     for (uint32_t n = 0; n < DIAG_BENCH_ITERATIONS; ++n) {
-        const q16_16 sample = samples[n % DYN_TEST_SAMPLES];
+        const q16_16 sample = samples[n % DIAG_TEST_SAMPLES];
         dyn_sdft_push(&axes[0], sample);
         dyn_sdft_push(&axes[1], sample);
         dyn_sdft_push(&axes[2], sample);
