@@ -361,7 +361,15 @@ void attitude_set_motor_hz(uint8_t motor, bool valid, float mech_hz) {
 }
 
 void attitude_init(void) {
-    rates_init(RC_BASE_RATE_DPS, RC_RATE, RC_EXPO, RC_SUPER_RATE);
+    rates_config_t defaults = {
+        .base_rate_dps = RC_BASE_RATE_DPS,
+        .rc_rate = RC_RATE,
+        .expo = RC_EXPO,
+        .super_rate = { RC_SUPER_RATE, RC_SUPER_RATE, RC_SUPER_RATE }
+    };
+    rates_init(defaults.base_rate_dps, defaults.rc_rate, defaults.expo,
+               defaults.super_rate[0]);
+    (void)rates_set_config(&defaults);
     pid_init(&roll_pid, ROLL_KP, ROLL_KI, ROLL_KD, ROLL_MAX_OUTPUT, ROLL_MAX_I);
     pid_init(&pitch_pid, PITCH_KP, PITCH_KI, PITCH_KD, PITCH_MAX_OUTPUT, PITCH_MAX_I);
     pid_init(&yaw_pid, YAW_KP, YAW_KI, YAW_KD, YAW_MAX_OUTPUT, YAW_MAX_I);
