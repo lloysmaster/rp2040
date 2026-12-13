@@ -322,6 +322,28 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 #define ITERM_RELAX_SETPOINT_RATE_RAD_S 5.0f
 #endif
 
+// Anti-Gravity: refuerza temporalmente la acumulacion de I ante cambios de gas.
+// Se aplica solo a Roll/Pitch; el refuerzo vuelve gradualmente a 1.0.
+#ifndef ANTI_GRAVITY_ENABLED
+#define ANTI_GRAVITY_ENABLED 1
+#endif
+#ifndef ANTI_GRAVITY_THROTTLE_DELTA
+#define ANTI_GRAVITY_THROTTLE_DELTA 30u
+#endif
+#ifndef ANTI_GRAVITY_I_BOOST
+#define ANTI_GRAVITY_I_BOOST 2.0f
+#endif
+#ifndef ANTI_GRAVITY_DECAY_S
+#define ANTI_GRAVITY_DECAY_S 0.10f
+#endif
+
+#if (ANTI_GRAVITY_ENABLED != 0) && (ANTI_GRAVITY_ENABLED != 1)
+#error "ANTI_GRAVITY_ENABLED debe ser 0 o 1"
+#endif
+#if ANTI_GRAVITY_THROTTLE_DELTA < 1
+#error "ANTI_GRAVITY_THROTTLE_DELTA debe ser mayor que cero"
+#endif
+
 // Filtros internos del PID
 #define PID_D_FILTER_CUTOFF_HZ  100.0f  // termino D (PT2)
 #define PID_FF_FILTER_CUTOFF_HZ 40.0f   // derivada del setpoint
