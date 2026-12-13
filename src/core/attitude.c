@@ -248,6 +248,28 @@ static void dynamic_notch_update(void) {
 }
 #endif
 
+bool attitude_get_dynamic_notch_state(uint8_t axis, uint16_t *candidate_dhz,
+                                       uint16_t *center_dhz, bool *active)
+{
+#if DYNAMIC_NOTCH_ENABLED
+    if (axis >= DYN_SDFT_AXIS_COUNT) return false;
+    const dynamic_notch_axis_state_t *state = &dynamic_notch_state[axis];
+    if (candidate_dhz != NULL) {
+        const uint32_t value = (state->candidate_hz_q16 * 10u + 32768u) >> 16;
+        *candidate_dhz = value > UINT16_MAX ? UINT16_MAX : (uint16_t)value;
+    }
+    if (center_dhz != NULL) {
+        const float scaled = state->center_hz * 10.0f + 0.5f;
+        *center_dhz = (scaled > 0.0f && scaled < 65536.0f) ? (uint16_t)scaled : 0u;
+    }
+    if (active != NULL) *active = state->active != 0u;
+    return true;
+#else
+    (void)axis; (void)candidate_dhz; (void)center_dhz; (void)active;
+    return false;
+#endif
+}
+
 static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
 #if DSHOT_BIDIRECTIONAL
     rpm_filter_update(&rpm_filter);   // recalcula un notch por llamada
