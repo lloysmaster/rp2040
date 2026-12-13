@@ -459,6 +459,7 @@ static void diag_test_step_latency(void)
     dyn_sdft_init(&sdft, LOOP_FREQ_HZ);
     float phase = 0.0f;
     uint32_t first_stable = 0u;
+    bool reached_stable = false;
     uint8_t stable_scans = 0u;
     float last_estimate = 0.0f;
     for (uint32_t n = 0; n < step_sample + 512u; ++n) {
@@ -474,6 +475,7 @@ static void diag_test_step_latency(void)
                 if (fabsf(last_estimate - after_hz) <= 5.0f) {
                     if (++stable_scans >= 5u) {
                         first_stable = n - step_sample;
+                        reached_stable = true;
                         break;
                     }
                 } else {
@@ -482,7 +484,8 @@ static void diag_test_step_latency(void)
             }
         }
     }
-    diag_printf("Step response 200->320 Hz: first 5 consecutive scans within +/-5 Hz after %lu samples (%.2f ms), last %.2f Hz\r\n",
+    diag_printf("Step response 200->320 Hz: %s, delay %lu samples (%.2f ms), last %.2f Hz\r\n",
+        reached_stable ? "settled (5 scans within +/-5 Hz)" : "NOT settled",
         (unsigned long)first_stable,
         (float)first_stable * 1000.0f / (float)LOOP_FREQ_HZ,
         last_estimate);
