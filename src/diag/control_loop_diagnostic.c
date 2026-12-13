@@ -1,0 +1,376 @@
+#include "diag/control_loop_diagnostic.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "config/config.h"
+#include "core/attitude.h"
+#include "control/mixer.h"
+#include "hal/mpu/mpu.h"
+#include "hardware/gpio.h"
+#include "msp/msp_usb.h"
+#include "pico/stdlib.h"
+
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+
+#if !DYNAMIC_NOTCH_ENABLED
+#error "CONTROL_LOOP_DIAGNOSTIC_MODE requiere DYNAMIC_NOTCH_ENABLED=1"
+#endif
+
+#define LOOP_DIAG_PI_F          3.14159265358979323846f
+#define LOOP_DIAG_STAGE_SAMPLES 3000u
+#define LOOP_DIAG_SETTLE_SAMPLES 600u
+#define LOOP_DIAG_DRDY_TIMEOUT_US 100000u
+#define LOOP_DIAG_TONE_AMPLITUDE_RAD_S 0.50f
+
+static volatile uint32_t loop_diag_drdy_count;
+
+static void loop_diag_gpio_callback(uint gpio, uint32_t events)
+{
+    if (gpio == MPU_PIN_DRDY && (events & GPIO_IRQ_EDGE_RISE)) {
+        ++loop_diag_drdy_count;
+    }
+}
+
+static void loop_diag_printf(const char *format, ...)
+{
+    char line[192];
+    va_list args;
+    va_start(args, format);
+    const int length = vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    if (length > 0) {
+        line[sizeof(line) - 1u] = '\0';
+        (void)msp_usb_diag_write(line);
+    }
+}
+
+typedef struct {
+    uint32_t samples;
+    uint32_t max_acquisition_us;
+    uint32_t max_control_us;
+    uint32_t max_total_us;
+    uint32_t total_acquisition_us;
+    uint32_t total_control_us;
+    uint32_t total_work_us;
+    uint32_t block_work_us;
+    uint32_t max_block_work_us;
+    uint32_t max_drdy_pending;
+    uint32_t dropped_drdy_events;
+    uint32_t active_samples[3];
+    double input_sq[3];
+    double output_sq[3];
+    float candidate_hz[3];
+    float center_hz[3];
+    bool active[3];
+} loop_diag_stats_t;
+
+static void loop_diag_run_stage(float injected_hz,
+                                uint32_t stage_samples,
+                                uint32_t drdy_timeout_us,
+                                uint32_t *drdy_seen,
+                                uint8_t *decimation_group,
+                                uint32_t *last_sample_us,
+                                int64_t estimate_accel_sum[3],
+                                int64_t estimate_gyro_sum[3],
+                                float *estimate_dt_sum,
+                                uint8_t *estimate_count,
+                                loop_diag_stats_t *stats)
+{
+    crsf_data_t synthetic_rc;
+    memset(&synthetic_rc, 0, sizeof(synthetic_rc));
+    for (uint8_t ch = 0u; ch < CRSF_MAX_CHANNELS; ++ch) {
+        synthetic_rc.channels[ch] = CRSF_CHANNEL_MID;
+    }
+    synthetic_rc.channels[RC_CHANNEL_THROTTLE] = CRSF_CHANNEL_MIN;
+    synthetic_rc.channels[RC_CHANNEL_ARM] = CRSF_CHANNEL_MIN;
+    synthetic_rc.is_connected = true;
+
+    attitude_cmd_t attitude_cmd = {0};
+    mixer_output_t mixer_output = {0};
+    float phase = 0.0f;
+    uint32_t sample_acquisition_us = 0u;
+    uint32_t last_drdy_us = time_us_32();
+    uint32_t block_samples = 0u;
+    uint32_t samples = 0u;
+    bool timeout = false;
+
+    while (samples < stage_samples) {
+        const uint32_t current = loop_diag_drdy_count;
+        if (current == *drdy_seen) {
+            if ((uint32_t)(time_us_32() - last_drdy_us) > drdy_timeout_us) {
+                timeout = true;
+                break;
+            }
+            tight_loop_contents();
+            continue;
+        }
+        last_drdy_us = time_us_32();
+
+        const uint32_t pending = current - *drdy_seen;
+        *drdy_seen += pending;
+        if (pending > stats->max_drdy_pending) stats->max_drdy_pending = pending;
+        if (pending > 1u) stats->dropped_drdy_events += pending - 1u;
+
+        const uint32_t read_start = time_us_32();
+        if (++(*decimation_group) < LOOP_DECIMATION) {
+            mpu_accumulate_gyro();
+        } else {
+            mpu_accumulate_imu();
+            *decimation_group = 0u;
+        }
+        sample_acquisition_us += time_us_32() - read_start;
+
+        if (*decimation_group != 0u) continue;
+
+        q16_16 accel[3];
+        q16_16 gyro[3];
+        const uint32_t conversion_start = time_us_32();
+        mpu_take_averaged_imu_fixed(accel, gyro);
+        sample_acquisition_us += time_us_32() - conversion_start;
+        const uint32_t acquisition_us = sample_acquisition_us;
+        sample_acquisition_us = 0u;
+
+        const uint32_t sample_us = time_us_32();
+        float dt_s = (float)(sample_us - *last_sample_us) * 1.0e-6f;
+        *last_sample_us = sample_us;
+        if (dt_s <= 0.0f || dt_s > LOOP_MAX_DT_S) {
+            dt_s = NOMINAL_LOOP_DT_S;
+        }
+
+        q16_16 gyro_test[3];
+        for (uint8_t axis = 0u; axis < 3u; ++axis) {
+            int64_t value = gyro[axis];
+            if (injected_hz > 0.0f) {
+                const float axis_phase = phase + (float)axis * 0.73f;
+                const float tone = sinf(axis_phase) *
+                                   LOOP_DIAG_TONE_AMPLITUDE_RAD_S;
+                value += (int64_t)lrintf(tone * 65536.0f);
+            }
+            if (value > INT32_MAX) value = INT32_MAX;
+            if (value < INT32_MIN) value = INT32_MIN;
+            gyro_test[axis] = (q16_16)value;
+        }
+        if (injected_hz > 0.0f) {
+            phase += 2.0f * LOOP_DIAG_PI_F * injected_hz /
+                     (float)LOOP_FREQ_HZ;
+            if (phase >= 2.0f * LOOP_DIAG_PI_F) {
+                phase -= 2.0f * LOOP_DIAG_PI_F;
+            }
+        }
+
+        const uint32_t control_start = time_us_32();
+
+        // Reproduce the flight estimator cadence: one update per four PID cycles.
+        for (uint8_t axis = 0u; axis < 3u; ++axis) {
+            estimate_accel_sum[axis] += accel[axis];
+            estimate_gyro_sum[axis] += gyro[axis];
+        }
+        *estimate_dt_sum += dt_s;
+        if (++(*estimate_count) >= 4u) {
+            q16_16 accel_avg[3];
+            q16_16 gyro_avg[3];
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                accel_avg[axis] = (q16_16)(estimate_accel_sum[axis] / 4);
+                gyro_avg[axis] = (q16_16)(estimate_gyro_sum[axis] / 4);
+                estimate_accel_sum[axis] = 0;
+                estimate_gyro_sum[axis] = 0;
+            }
+            attitude_estimate(accel_avg, gyro_avg, *estimate_dt_sum);
+            *estimate_dt_sum = 0.0f;
+            *estimate_count = 0u;
+        }
+
+        attitude_update(&synthetic_rc, gyro_test, &attitude_cmd, dt_s);
+        mixer_mix(&attitude_cmd, &mixer_output);
+        const uint32_t control_us = time_us_32() - control_start;
+        const uint32_t total_us = acquisition_us + control_us;
+
+        stats->total_acquisition_us += acquisition_us;
+        stats->total_control_us += control_us;
+        stats->total_work_us += total_us;
+        if (acquisition_us > stats->max_acquisition_us)
+            stats->max_acquisition_us = acquisition_us;
+        if (control_us > stats->max_control_us)
+            stats->max_control_us = control_us;
+        if (total_us > stats->max_total_us)
+            stats->max_total_us = total_us;
+
+        stats->block_work_us += total_us;
+        if (++block_samples >= 64u) {
+            if (stats->block_work_us > stats->max_block_work_us)
+                stats->max_block_work_us = stats->block_work_us;
+            stats->block_work_us = 0u;
+            block_samples = 0u;
+        }
+
+        for (uint8_t axis = 0u; axis < 3u; ++axis) {
+            q16_16 notch_input = 0;
+            q16_16 notch_output = 0;
+            bool active = false;
+            (void)attitude_get_dynamic_notch_diagnostic(
+                axis, &stats->candidate_hz[axis], &stats->center_hz[axis],
+                &active, &notch_input, &notch_output);
+            stats->active[axis] = active;
+            if (samples >= LOOP_DIAG_SETTLE_SAMPLES && active) {
+                const double in_value = (double)notch_input / 65536.0;
+                const double out_value = (double)notch_output / 65536.0;
+                stats->input_sq[axis] += in_value * in_value;
+                stats->output_sq[axis] += out_value * out_value;
+                ++stats->active_samples[axis];
+            }
+        }
+
+        ++samples;
+        ++stats->samples;
+    }
+
+    if (block_samples != 0u && stats->block_work_us > stats->max_block_work_us)
+        stats->max_block_work_us = stats->block_work_us;
+
+    if (timeout) {
+        loop_diag_printf("ERROR: DRDY timeout; stage aborted after %lu/%lu samples.\r\n",
+                         (unsigned long)samples, (unsigned long)stage_samples);
+    }
+}
+
+static void loop_diag_report_stage(const char *name,
+                                   float injected_hz,
+                                   const loop_diag_stats_t *stats)
+{
+    const float count = (float)(stats->samples ? stats->samples : 1u);
+    const float acquisition_avg = (float)stats->total_acquisition_us / count;
+    const float control_avg = (float)stats->total_control_us / count;
+    const float total_avg = (float)stats->total_work_us / count;
+    const float block_avg = (float)stats->max_block_work_us / 64.0f;
+
+    loop_diag_printf("\r\n[%s] Injected tone: %.1f Hz, amplitude %.2f rad/s\r\n",
+                     name, injected_hz, injected_hz > 0.0f
+                         ? LOOP_DIAG_TONE_AMPLITUDE_RAD_S : 0.0f);
+    loop_diag_printf("Samples=%lu; acquisition %.2f us avg (max %lu); control+estimator+PID+dynamic-notch+mixer %.2f us avg (max %lu)\r\n",
+                     (unsigned long)stats->samples, acquisition_avg,
+                     (unsigned long)stats->max_acquisition_us, control_avg,
+                     (unsigned long)stats->max_control_us);
+    loop_diag_printf("Combined measured work %.2f us avg, %lu us max; 64-sample block avg %.2f us (%.1f%% of %u us)\r\n",
+                     total_avg, (unsigned long)stats->max_total_us, block_avg,
+                     block_avg * 100.0f / (float)TARGET_LOOP_US,
+                     (unsigned)TARGET_LOOP_US);
+    loop_diag_printf("DRDY backlog max=%lu, dropped queued events=%lu\r\n",
+                     (unsigned long)stats->max_drdy_pending,
+                     (unsigned long)stats->dropped_drdy_events);
+
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        if (stats->active_samples[axis] != 0u) {
+            const double ratio = sqrt(stats->output_sq[axis] /
+                                      stats->input_sq[axis]);
+            const double db = ratio > 0.0 ? 20.0 * log10(ratio) : -120.0;
+            loop_diag_printf("Axis %u: active=%u, SDFT candidate=%.1f Hz, notch center=%.1f Hz, measured notch-only RMS ratio=%.4f (%+.1f dB)\r\n",
+                             (unsigned)(axis + 1u), stats->active[axis] ? 1u : 0u,
+                             stats->candidate_hz[axis], stats->center_hz[axis],
+                             ratio, db);
+        } else {
+            loop_diag_printf("Axis %u: active=%u, SDFT candidate=%.1f Hz, notch center=%.1f Hz, attenuation N/A (no active samples)\r\n",
+                             (unsigned)(axis + 1u), stats->active[axis] ? 1u : 0u,
+                             stats->candidate_hz[axis], stats->center_hz[axis]);
+        }
+    }
+}
+
+void control_loop_diagnostic_run(void)
+{
+    const uint32_t connect_deadline = time_us_32() + 15000000u;
+    while (!msp_usb_is_connected() &&
+           (int32_t)(time_us_32() - connect_deadline) < 0) {
+        tight_loop_contents();
+    }
+
+    loop_diag_printf("\r\n=== CONTROL LOOP + DYNAMIC NOTCH DIAGNOSTIC ===\r\n");
+    loop_diag_printf("Core 0: %lu MHz; control rate %u Hz; budget %u us; SDFT window %u samples.\r\n",
+                     (unsigned long)(SYS_CLOCK_KHZ / 1000u),
+                     (unsigned)LOOP_FREQ_HZ, (unsigned)TARGET_LOOP_US,
+                     (unsigned)DYN_SDFT_WINDOW);
+    loop_diag_printf("Real MPU input + synthetic RC + injected gyro tones. CRSF and DShot are NOT initialized.\r\n");
+    loop_diag_printf("Dynamic Notch: %u..%u Hz, Q=%.2f, update every %u samples, threshold %.3f rad/s.\r\n",
+                     (unsigned)DYNAMIC_NOTCH_MIN_HZ,
+                     (unsigned)DYNAMIC_NOTCH_MAX_HZ,
+                     (double)DYNAMIC_NOTCH_Q,
+                     (unsigned)DYNAMIC_NOTCH_UPDATE_DIV,
+                     (double)DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16 / 65536.0);
+    loop_diag_printf("Keep the frame still and REMOVE ALL PROPELLERS. No motor output code is initialized.\r\n");
+
+    mpu_config_t cfg = {
+        .spi = MPU_SPI_INST,
+        .pin_cs = MPU_PIN_CS,
+        .pin_sck = MPU_PIN_SCK,
+        .pin_mosi = MPU_PIN_MOSI,
+        .pin_miso = MPU_PIN_MISO,
+        .pin_drdy = MPU_PIN_DRDY,
+        .gyro_full_scale_dps = GYRO_FULL_SCALE_DPS,
+        .gyro_sensitivity_lsb_per_dps = GYRO_SENSITIVITY_LSB_PER_DPS
+    };
+    if (!mpu_init(&cfg)) {
+        loop_diag_printf("ERROR: MPU init failed (WHO_AM_I=0x%02X). Diagnostic stopped.\r\n",
+                         mpu_get_who_am_i());
+        return;
+    }
+
+    loop_diag_drdy_count = 0u;
+    mpu_enable_drdy();
+    gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE,
+                                       true, &loop_diag_gpio_callback);
+
+    attitude_init();
+    attitude_set_mode(FLIGHT_MODE_ACRO);
+    mixer_init();
+
+    uint32_t drdy_seen = loop_diag_drdy_count;
+    uint8_t decimation_group = 0u;
+    uint32_t last_sample_us = time_us_32();
+    int64_t estimate_accel_sum[3] = {0};
+    int64_t estimate_gyro_sum[3] = {0};
+    float estimate_dt_sum = 0.0f;
+    uint8_t estimate_count = 0u;
+
+    static const struct {
+        const char *name;
+        float frequency_hz;
+    } stages[] = {
+        {"BASELINE", 0.0f},
+        {"TONE_180", 180.0f},
+        {"TONE_250", 250.0f},
+        {"TONE_350", 350.0f}
+    };
+
+    for (uint8_t stage = 0u;
+         stage < (uint8_t)(sizeof(stages) / sizeof(stages[0]));
+         ++stage) {
+        loop_diag_stats_t stats;
+        memset(&stats, 0, sizeof(stats));
+        loop_diag_printf("\r\nCollecting stage %s (%lu control samples)...\r\n",
+                         stages[stage].name,
+                         (unsigned long)LOOP_DIAG_STAGE_SAMPLES);
+        loop_diag_run_stage(stages[stage].frequency_hz,
+                            LOOP_DIAG_STAGE_SAMPLES,
+                            LOOP_DIAG_DRDY_TIMEOUT_US,
+                            &drdy_seen, &decimation_group, &last_sample_us,
+                            estimate_accel_sum, estimate_gyro_sum,
+                            &estimate_dt_sum, &estimate_count, &stats);
+        loop_diag_report_stage(stages[stage].name,
+                               stages[stage].frequency_hz, &stats);
+    }
+
+    gpio_set_irq_enabled(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, false);
+    loop_diag_printf("\r\n=== END: diagnostic idle; no receiver or motor output was started ===\r\n");
+    for (;;) tight_loop_contents();
+}
+
+#else
+
+void control_loop_diagnostic_run(void)
+{
+}
+
+#endif
