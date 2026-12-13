@@ -26,6 +26,10 @@ typedef struct {
 #define PID_STATUS_BAD_AXIS   3
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff);
 bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff);
+bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
+                                uint16_t *ff_limit, bool *iterm_relax_enabled,
+                                uint16_t *iterm_relax_rate_dhz,
+                                uint16_t *i_gain_boost_milli);
 
 void attitude_init(void);
 void attitude_set_mode(flight_mode_t mode);
