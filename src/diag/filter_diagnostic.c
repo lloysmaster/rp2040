@@ -185,7 +185,7 @@ static void diag_benchmark_notch_retune(void)
         biquad_set_notch(&notch, center_hz, 5.0f, (float)LOOP_FREQ_HZ);
     }
     const uint32_t elapsed = time_us_32() - start;
-    diag_printf("Biquad notch coefficient retune: %lu us total, %.3f us/update\\r\\n",
+    diag_printf("Biquad notch coefficient retune: %lu us total, %.3f us/update\r\n",
                 (unsigned long)elapsed,
                 (float)elapsed * 1000.0f / (float)DIAG_BENCH_PEAK_ITERATIONS);
 }
@@ -252,12 +252,12 @@ static void diag_benchmark_combined_filter_path(void)
     const float average_us = (float)total_us / (float)DIAG_BENCH_ITERATIONS;
     const float budget_pct = average_us * 100.0f / (float)TARGET_LOOP_US;
     const float max_block_average_us = (float)max_block_us / (float)block_size;
-    diag_printf("Combined SDFT(3 axes) + RPM + one extra notch + PT1 + LPF: %.3f us/sample avg, %.3f us/sample worst 64-sample block\\r\\n",
+    diag_printf("Combined SDFT(3 axes) + RPM + one extra notch + PT1 + LPF: %.3f us/sample avg, %.3f us/sample worst 64-sample block\r\n",
                 average_us, max_block_average_us);
-    diag_printf("Estimated filter-only budget: %.2f%% of %u us (sink=%ld)\\r\\n",
+    diag_printf("Estimated filter-only budget: %.2f%% of %u us (sink=%ld)\r\n",
                 budget_pct, (unsigned)TARGET_LOOP_US, (long)sink);
 #else
-    diag_printf("Combined path: skipped (requires bidirectional DShot/RPM filter)\\r\\n");
+    diag_printf("Combined path: skipped (requires bidirectional DShot/RPM filter)\r\n");
 #endif
 }
 
@@ -336,10 +336,10 @@ void filter_diagnostic_run(void)
     diag_printf("\r\n[4] RPM-filter execution cost\r\n");
     diag_benchmark_rpm_filter();
 
-    diag_printf("[5] Combined candidate filter path (SDFT + RPM + gyro filters)\\r\\n");
+    diag_printf("[5] Combined candidate filter path (SDFT + RPM + gyro filters)\r\n");
     diag_benchmark_combined_filter_path();
 
-    diag_printf("=== END: diagnostic mode remains idle; no motor output ===\\r\\n");
+    diag_printf("=== END: diagnostic mode remains idle; no motor output ===\r\n");
     /* Keep Core 0 alive; Core 1 drains the USB text queue when the terminal opens. */
     for (;;) {
         tight_loop_contents();
