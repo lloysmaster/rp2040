@@ -34,6 +34,7 @@ static void pid_clear_state(pid_t *pid) {
     pid->iterm_prev_setpoint = 0.0f;
     pid->iterm_relax_hold_s = 0.0f;
     pid->iterm_setpoint_primed = false;
+    pid->i_gain_boost = 1.0f;
 }
 
 void pid_init(pid_t *pid, float kp, float ki, float kd, float max_output, float max_i_term) {
@@ -67,6 +68,13 @@ void pid_set_iterm_relax(pid_t *pid, bool enabled, float setpoint_rate_rad_s) {
     pid->iterm_prev_setpoint = 0.0f;
     pid->iterm_relax_hold_s = 0.0f;
     pid->iterm_setpoint_primed = false;
+}
+
+void pid_set_i_gain_boost(pid_t *pid, float boost) {
+    if (pid == NULL) return;
+    if (!isfinite(boost) || boost < 1.0f) boost = 1.0f;
+    if (boost > 10.0f) boost = 10.0f;
+    pid->i_gain_boost = boost;
 }
 
 void pid_reset(pid_t *pid) {
@@ -111,7 +119,7 @@ float pid_update_fixed(pid_t *pid, float setpoint, float measurement,
             if (pid->iterm_relax_hold_s < 0.0f) pid->iterm_relax_hold_s = 0.0f;
         }
     }
-    if (integrate) pid->integral += error * dt_s;
+    if (integrate) pid->integral += error * dt_s * pid->i_gain_boost;
     float i_term = pid->ki * pid->integral;
 
     if (i_term > pid->max_i_term) {
