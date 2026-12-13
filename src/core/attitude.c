@@ -407,8 +407,10 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
             : (uint16_t)(anti_gravity_last_throttle - rc_throttle);
         if (delta >= ANTI_GRAVITY_THROTTLE_DELTA) {
             anti_gravity_remaining_s = ANTI_GRAVITY_DECAY_S;
+            // Actualiza la referencia solo al disparar: acumula movimientos
+            // graduales del stick hasta alcanzar el umbral.
+            anti_gravity_last_throttle = rc_throttle;
         }
-        anti_gravity_last_throttle = rc_throttle;
     }
 
     if (rc_throttle < THROTTLE_I_RESET) {
