@@ -1,7 +1,7 @@
 #include "pid.h"
 #include <stddef.h>
 #include <math.h>
-#include "pico/platform.h"
+#include "pico.h"
 #include "config/config.h"
 
 // Corrección para que el corte del conjunto quede en el valor pedido:

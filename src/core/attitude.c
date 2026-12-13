@@ -1,6 +1,6 @@
 #include <stddef.h>
 #include <math.h>
-#include "pico/platform.h"
+#include "pico.h"
 #include "attitude.h"
 #include "control/pid.h"
 #include "control/mixer.h"

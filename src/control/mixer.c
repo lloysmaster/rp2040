@@ -1,5 +1,5 @@
 #include "mixer.h"
-#include "pico/platform.h"
+#include "pico.h"
 #include "hal/esc/dshot.h"
 
 void mixer_init(void) {
