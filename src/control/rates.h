@@ -9,7 +9,7 @@ typedef struct {
     float base_rate_dps;
     float rc_rate;
     float expo;
-    float super_rate;
+    float super_rate[3];
 } rates_config_t;
 
 void rates_init(float base_rate_dps, float rc_rate, float expo, float super_rate);
