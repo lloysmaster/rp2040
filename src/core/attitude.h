@@ -59,5 +59,8 @@ bool attitude_get_dynamic_notch_diagnostic(uint8_t axis,
 // real acumulado desde la última llamada, independientemente de LOOP_FREQ_HZ.
 void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s);
 void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad);
+/* Dynamic-notch telemetry: frequencies are returned in 0.1 Hz units. */
+bool attitude_get_dynamic_notch_state(uint8_t axis, uint16_t *candidate_dhz,
+                                       uint16_t *center_dhz, bool *active);
 
 #endif
