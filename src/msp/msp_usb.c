@@ -33,6 +33,7 @@
 #define MSP_CMD_SENSOR_CONFIG 96u
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
 #define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
+#define MSP2_CMD_RP2040_PID_STATUS 0x300Cu
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
 #define MSP2_CMD_GET_TEXT 0x3006u
 #define MSP2_CMD_COMMON_SERIAL_CONFIG 0x1009u
@@ -783,6 +784,45 @@ static void on_msp_request(void *context,
                     status[offset + 2u] = (uint8_t)(candidate >> 8);
                     status[offset + 3u] = (uint8_t)center;
                     status[offset + 4u] = (uint8_t)(center >> 8);
+                }
+            }
+            send_response(version, command, status, sizeof(status), false);
+            break;
+        }
+        case MSP2_CMD_RP2040_PID_STATUS: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Private RP2040 extension, schema v1. Global header: schema U8,
+             * flags U8 (bit0 anti-gravity enabled), configured AG boost U16
+             * milli, decay U16 ms. Three axis records: FF gain U16 milli,
+             * FF cap U16, I-term-relax enabled U8, threshold U16 in 0.1 rad/s,
+             * current I gain multiplier U16 milli. */
+            uint8_t status[33] = {1u, 0u};
+            if (latest_snapshot_valid) {
+                status[1] = latest_snapshot.anti_gravity_enabled ? 1u : 0u;
+                status[2] = (uint8_t)latest_snapshot.anti_gravity_config_boost_milli;
+                status[3] = (uint8_t)(latest_snapshot.anti_gravity_config_boost_milli >> 8);
+                status[4] = (uint8_t)latest_snapshot.anti_gravity_decay_ms;
+                status[5] = (uint8_t)(latest_snapshot.anti_gravity_decay_ms >> 8);
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint8_t offset = (uint8_t)(6u + axis * 9u);
+                    const uint16_t values[4] = {
+                        latest_snapshot.pid_ff_gain_milli[axis],
+                        latest_snapshot.pid_ff_limit[axis],
+                        latest_snapshot.pid_iterm_relax_rate_dhz[axis],
+                        latest_snapshot.pid_i_gain_boost_milli[axis]
+                    };
+                    status[offset] = (uint8_t)values[0];
+                    status[offset + 1u] = (uint8_t)(values[0] >> 8);
+                    status[offset + 2u] = (uint8_t)values[1];
+                    status[offset + 3u] = (uint8_t)(values[1] >> 8);
+                    status[offset + 4u] = (uint8_t)((latest_snapshot.pid_iterm_relax_mask >> axis) & 1u);
+                    status[offset + 5u] = (uint8_t)values[2];
+                    status[offset + 6u] = (uint8_t)(values[2] >> 8);
+                    status[offset + 7u] = (uint8_t)values[3];
+                    status[offset + 8u] = (uint8_t)(values[3] >> 8);
                 }
             }
             send_response(version, command, status, sizeof(status), false);
