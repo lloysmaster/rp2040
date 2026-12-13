@@ -24,6 +24,8 @@
 #define DSHOT_CMD_BEEP4          4u
 #define DSHOT_CMD_BEEP5          5u
 #define DSHOT_CMD_ESC_INFO       6u
+#define DSHOT_CMD_SPIN_DIRECTION_1 7u
+#define DSHOT_CMD_SPIN_DIRECTION_2 8u
 #define DSHOT_CMD_SAVE_SETTINGS  12u
 #define DSHOT_CMD_RESET          13u
 
@@ -33,6 +35,8 @@ void dshot_deinit(void);
 bool dshot_set_throttle(uint8_t motor, uint16_t throttle);
 bool dshot_send_raw_packet(uint8_t motor, uint16_t packet_value, bool telemetry);
 bool dshot_send_command(uint16_t command);
+/* Programa el sentido persistente de un ESC (comando 7/8 + SAVE_SETTINGS). */
+bool dshot_set_motor_direction(uint8_t motor, uint8_t direction_command, bool save);
 
 bool dshot_arm(void);
 bool dshot_disarm(void);
