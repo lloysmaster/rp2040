@@ -444,21 +444,46 @@ bool dshot_is_armed(void)
 }
 
 /*
- * Programa un unico ESC sin alterar el protocolo ni la temporizacion del lazo
- * de vuelo. Los comandos de direccion y SAVE_SETTINGS requieren varias tramas
- * consecutivas; se envian 10 (Betaflight usa 10) con separacion de 1 ms.
+ * Envia una orden DShot a un ESC (o a todos con motor=255) y MOTOR_STOP
+ * a los restantes. Betaflight hace esto en cada repeticion del comando.
+ */
+static bool dshot_send_motor_command_frame(uint8_t motor, uint16_t command)
+{
+    for (uint8_t output = 0u; output < DSHOT_MOTOR_COUNT; ++output) {
+        const uint16_t value =
+            (motor == 255u || output == motor) ? command : DSHOT_CMD_MOTOR_STOP;
+        if (!dshot_send_raw_packet(output, value, true)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * Programa la direccion persistente del ESC. Replica la secuencia blocking
+ * de Betaflight: 10 ms de reposo inicial, 10 repeticiones a 1 ms, y lo mismo
+ * para SAVE_SETTINGS. El indice 255 programa los cuatro ESC simultaneamente.
  * El llamador debe garantizar motores detenidos y firmware desarmado.
  */
 bool dshot_set_motor_direction(uint8_t motor, uint8_t direction_command, bool save)
 {
-    if (!s_initialized || s_armed || motor >= DSHOT_MOTOR_COUNT ||
+    if (!s_initialized || s_armed ||
+        (motor >= DSHOT_MOTOR_COUNT && motor != 255u) ||
         (direction_command != DSHOT_CMD_SPIN_DIRECTION_1 &&
          direction_command != DSHOT_CMD_SPIN_DIRECTION_2)) {
         return false;
     }
 
+    /* Garantiza el periodo idle que exigen los ESC antes de comandos especiales. */
     for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
-        if (!dshot_send_raw_packet(motor, direction_command, true)) {
+        if (!dshot_send_motor_command_frame(255u, DSHOT_CMD_MOTOR_STOP)) {
+            return false;
+        }
+        sleep_ms(1u);
+    }
+
+    for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
+        if (!dshot_send_motor_command_frame(motor, direction_command)) {
             return false;
         }
         sleep_ms(1u);
@@ -466,7 +491,7 @@ bool dshot_set_motor_direction(uint8_t motor, uint8_t direction_command, bool sa
 
     if (save) {
         for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
-            if (!dshot_send_raw_packet(motor, DSHOT_CMD_SAVE_SETTINGS, true)) {
+            if (!dshot_send_motor_command_frame(motor, DSHOT_CMD_SAVE_SETTINGS)) {
                 return false;
             }
             sleep_ms(1u);
