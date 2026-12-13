@@ -105,7 +105,10 @@ target_include_directories(rp2040 PRIVATE
 
 pico_add_extra_outputs(rp2040)
 # Emit a linker map to inspect SRAM placement (.time_critical/.data).
-target_link_options(rp2040 PRIVATE "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/rp2040.map -Wl,--print-memory-usage")
+target_link_options(rp2040 PRIVATE
+    "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/rp2040.map"
+    "-Wl,--print-memory-usage"
+)
 
 
 
@@ -128,5 +131,8 @@ if(BUILD_DYN_SDFT_DIAGNOSTIC)
     pico_enable_stdio_uart(dyn_sdft_diag 0)
     pico_enable_stdio_usb(dyn_sdft_diag 1)
     pico_add_extra_outputs(dyn_sdft_diag)
-    target_link_options(dyn_sdft_diag PRIVATE "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/dyn_sdft_diag.map -Wl,--print-memory-usage")
+    target_link_options(dyn_sdft_diag PRIVATE
+        "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/dyn_sdft_diag.map"
+        "-Wl,--print-memory-usage"
+    )
 endif()
