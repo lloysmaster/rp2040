@@ -1,6 +1,7 @@
 #include "pid.h"
 #include <stddef.h>
 #include <math.h>
+#include "pico/platform.h"
 #include "config/config.h"
 
 // Corrección para que el corte del conjunto quede en el valor pedido:
@@ -87,7 +88,7 @@ float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s) {
                             (q16_16)lrintf(measurement * 65536.0f), dt_s);
 }
 
-float pid_update_fixed(pid_t *pid, float setpoint, float measurement,
+float __not_in_flash_func(pid_update_fixed)(pid_t *pid, float setpoint, float measurement,
                        q16_16 measurement_q, float dt_s) {
     if (pid == NULL || dt_s <= 0.0f) return 0.0f;
 
