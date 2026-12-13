@@ -122,6 +122,36 @@ bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff)
     return true;
 }
 
+bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
+                                uint16_t *ff_limit, bool *iterm_relax_enabled,
+                                uint16_t *iterm_relax_rate_dhz,
+                                uint16_t *i_gain_boost_milli) {
+    if (axis > 2u) return false;
+    const pid_t *pid = axis_pid[axis];
+    if (ff_gain_milli != NULL) {
+        const float value = ff_gain[axis] * 1000.0f + 0.5f;
+        *ff_gain_milli = (value > 65535.0f) ? UINT16_MAX :
+                         (value > 0.0f ? (uint16_t)value : 0u);
+    }
+    if (ff_limit != NULL) {
+        const float value = ff_max[axis] + 0.5f;
+        *ff_limit = (value > 65535.0f) ? UINT16_MAX :
+                    (value > 0.0f ? (uint16_t)value : 0u);
+    }
+    if (iterm_relax_enabled != NULL) *iterm_relax_enabled = pid->iterm_relax_enabled;
+    if (iterm_relax_rate_dhz != NULL) {
+        const float value = pid->iterm_relax_rate * 10.0f + 0.5f;
+        *iterm_relax_rate_dhz = (value > 65535.0f) ? UINT16_MAX :
+                                (value > 0.0f ? (uint16_t)value : 0u);
+    }
+    if (i_gain_boost_milli != NULL) {
+        const float value = pid->i_gain_boost * 1000.0f + 0.5f;
+        *i_gain_boost_milli = (value > 65535.0f) ? UINT16_MAX :
+                              (value > 0.0f ? (uint16_t)value : 0u);
+    }
+    return true;
+}
+
 static float rc_to_rate(uint16_t channel) {
     // 1. Clampear a límites físicos del receptor
     if (channel < CRSF_CHANNEL_MIN) channel = CRSF_CHANNEL_MIN;
