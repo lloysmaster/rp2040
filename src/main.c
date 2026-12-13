@@ -30,7 +30,7 @@
 volatile uint32_t drdy_count = 0;
 
 //(MPU DRDY)
-void gpio_callback(uint gpio, uint32_t events) {
+void __not_in_flash_func(gpio_callback)(uint gpio, uint32_t events) {
     if (gpio == MPU_PIN_DRDY) { // Pin DRDY
         drdy_count++;
     }
