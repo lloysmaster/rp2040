@@ -393,22 +393,12 @@ int main() {
                     msp_dshot_set_throttle(motor, 0u);
                 }
                 bool direction_programmed = false;
-                if (direction_motor == 255u) {
-                    /* Betaflight dshotprog uses index 255 for all ESCs. */
-                    direction_programmed = true;
-                    for (uint8_t motor = 0u; motor < 4u; ++motor) {
-                        if (!dshot_set_motor_direction(motor, direction_command,
-                                                       direction_save)) {
-                            direction_programmed = false;
-                            break;
-                        }
-                    }
-                } else {
-                    direction_programmed =
-                        dshot_set_motor_direction(direction_motor,
-                                                  direction_command,
-                                                  direction_save);
-                }
+                /* 255 means all ESCs; the DShot layer broadcasts each
+                 * repeated command while sending MOTOR_STOP to non-targets. */
+                direction_programmed =
+                    dshot_set_motor_direction(direction_motor,
+                                              direction_command,
+                                              direction_save);
                 if (direction_programmed) {
                     resync_imu = true;
                 }
