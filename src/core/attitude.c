@@ -4,6 +4,7 @@
 #include "control/pid.h"
 #include "control/mixer.h"
 #include "control/gyro_filter.h"
+#include "control/dynamic_sdft.h"
 #include "hal/esc/dshot.h"
 #include "config/config.h"
 
@@ -22,6 +23,19 @@ static bool attitude_ready = false;
 static flight_mode_t current_mode = FLIGHT_MODE_STABILIZED;
 static pt1_t gyro_pt1[3];
 static biquad_t gyro_lpf2[3];
+#if DYNAMIC_NOTCH_ENABLED
+typedef struct {
+    uint32_t candidate_hz_q16;
+    float center_hz;
+    uint8_t stable_scans;
+    uint8_t active;
+} dynamic_notch_axis_state_t;
+
+static dyn_sdft_axis_t dynamic_sdft[DYN_SDFT_AXIS_COUNT];
+static biquad_t dynamic_notch[DYN_SDFT_AXIS_COUNT];
+static dynamic_notch_axis_state_t dynamic_notch_state[DYN_SDFT_AXIS_COUNT];
+static uint8_t dynamic_notch_update_count;
+#endif
 static uint16_t rc_cache_ch[3] = { 0xFFFF, 0xFFFF, 0xFFFF };
 static float rc_cache_rate[3];
 
@@ -148,21 +162,122 @@ static float rc_to_rate(uint16_t channel) {
 //   DShot normal:                      [notch estático] -> PT1 -> biquad pasa-bajos
 // Los coeficientes se calculan una vez para LOOP_FREQ_HZ (el bucle está
 // sincronizado con el sensor).
+#if DYNAMIC_NOTCH_ENABLED
+static void dynamic_notch_update_axis(uint8_t axis) {
+    dyn_sdft_peak_t peak;
+    dynamic_notch_axis_state_t *state = &dynamic_notch_state[axis];
+
+    if (!dyn_sdft_get_peak(&dynamic_sdft[axis], &peak)) {
+        return;
+    }
+
+    const uint32_t min_hz_q16 = DYNAMIC_NOTCH_MIN_HZ << 16;
+    const uint32_t max_hz_q16 = DYNAMIC_NOTCH_MAX_HZ << 16;
+    const uint64_t min_bin_magnitude =
+        ((uint64_t)DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16 * DYN_SDFT_WINDOW) / 2u;
+
+    // Rechazar ruido débil y picos fuera de la banda útil del primer prototipo.
+    if (peak.frequency_q16 < min_hz_q16 ||
+        peak.frequency_q16 > max_hz_q16 ||
+        peak.magnitude_squared < min_bin_magnitude * min_bin_magnitude) {
+        state->stable_scans = 0u;
+        return;
+    }
+
+    const uint32_t stability_band_q16 =
+        (uint32_t)DYNAMIC_NOTCH_STABILITY_BAND_HZ << 16;
+    const int64_t difference =
+        (int64_t)peak.frequency_q16 - state->candidate_hz_q16;
+
+    if (state->stable_scans == 0u ||
+        difference > (int64_t)stability_band_q16 ||
+        difference < -(int64_t)stability_band_q16) {
+        state->candidate_hz_q16 = peak.frequency_q16;
+        state->stable_scans = 1u;
+        return;
+    }
+
+    // Suavizado entero del candidato para reducir jitter entre scans.
+    state->candidate_hz_q16 = (uint32_t)(
+        (int64_t)state->candidate_hz_q16 + difference / 4);
+    if (state->stable_scans < DYNAMIC_NOTCH_STABILITY_SCANS) {
+        ++state->stable_scans;
+    }
+    if (state->stable_scans < DYNAMIC_NOTCH_STABILITY_SCANS) {
+        return;
+    }
+
+    const float target_hz = (float)state->candidate_hz_q16 / 65536.0f;
+    if (!state->active) {
+        state->center_hz = target_hz;
+        biquad_set_notch(&dynamic_notch[axis], state->center_hz,
+                         DYNAMIC_NOTCH_Q, (float)LOOP_FREQ_HZ);
+        state->active = 1u;
+        return;
+    }
+
+    float delta_hz = target_hz - state->center_hz;
+    if (delta_hz > DYNAMIC_NOTCH_MAX_SLEW_HZ) {
+        delta_hz = DYNAMIC_NOTCH_MAX_SLEW_HZ;
+    } else if (delta_hz < -DYNAMIC_NOTCH_MAX_SLEW_HZ) {
+        delta_hz = -DYNAMIC_NOTCH_MAX_SLEW_HZ;
+    }
+
+    // Evita recalcular sin/cos si el centro apenas cambió.
+    if (delta_hz >= 1.0f || delta_hz <= -1.0f) {
+        state->center_hz += delta_hz;
+        biquad_set_notch(&dynamic_notch[axis], state->center_hz,
+                         DYNAMIC_NOTCH_Q, (float)LOOP_FREQ_HZ);
+    }
+}
+
+static void dynamic_notch_update(void) {
+    if (++dynamic_notch_update_count < DYNAMIC_NOTCH_UPDATE_DIV) {
+        return;
+    }
+    dynamic_notch_update_count = 0u;
+
+    for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
+        dynamic_notch_update_axis(axis);
+    }
+}
+#endif
+
 static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
 #if DSHOT_BIDIRECTIONAL
     rpm_filter_update(&rpm_filter);   // recalcula un notch por llamada
 #endif
-    for (int i = 0; i < 3; ++i) {
-        q16_16 v = gyro[i];
+    q16_16 filter_input[3];
+
+    // El detector observa la señal después del RPM Filter y antes de los notches.
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        q16_16 v = gyro[axis];
 #if DSHOT_BIDIRECTIONAL
-        v = rpm_filter_apply(&rpm_filter, (uint8_t)i, v);
+        v = rpm_filter_apply(&rpm_filter, axis, v);
+#endif
+        filter_input[axis] = v;
+#if DYNAMIC_NOTCH_ENABLED
+        dyn_sdft_push(&dynamic_sdft[axis], v);
+#endif
+    }
+
+#if DYNAMIC_NOTCH_ENABLED
+    dynamic_notch_update();
+#endif
+
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        q16_16 v = filter_input[axis];
+#if DYNAMIC_NOTCH_ENABLED
+        if (dynamic_notch_state[axis].active) {
+            v = biquad_apply(&dynamic_notch[axis], v);
+        }
 #endif
 #if GYRO_STATIC_NOTCH_HZ > 0
-        v = biquad_apply(&gyro_notch[i], v);
+        v = biquad_apply(&gyro_notch[axis], v);
 #endif
-        /* aquí iría el notch dinámico */
-        const q16_16 lp = biquad_apply(&gyro_lpf2[i], pt1_apply(&gyro_pt1[i], v));
-        filtered_q[i] = (current_mode == FLIGHT_MODE_KALMAN) ? gyro[i] : lp;
+        const q16_16 lp = biquad_apply(
+            &gyro_lpf2[axis], pt1_apply(&gyro_pt1[axis], v));
+        filtered_q[axis] = (current_mode == FLIGHT_MODE_KALMAN) ? gyro[axis] : lp;
     }
 }
 
@@ -213,6 +328,14 @@ void attitude_init(void) {
         pid_set_iterm_relax(axis_pid[i], false, ITERM_RELAX_SETPOINT_RATE_RAD_S);
 #endif
     }
+#if DYNAMIC_NOTCH_ENABLED
+    dynamic_notch_update_count = 0u;
+    for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
+        dyn_sdft_init(&dynamic_sdft[axis], LOOP_FREQ_HZ);
+        biquad_reset(&dynamic_notch[axis]);
+        dynamic_notch_state[axis] = (dynamic_notch_axis_state_t){0};
+    }
+#endif
     for (int i = 0; i < 3; ++i) {
         pt1_init(&gyro_pt1[i], GYRO_PT1_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
         biquad_reset(&gyro_lpf2[i]);
