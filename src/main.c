@@ -364,6 +364,37 @@ int main() {
             }
         }
 
+        /*
+         * Motor direction setup is a blocking, disarmed-only ESC operation.
+         * Core 1 only queues the request; Core 0 owns the PIO/DShot peripheral.
+         * All outputs are explicitly stopped before sending direction/save
+         * commands to the selected ESC.
+         */
+        uint8_t direction_motor = 0u;
+        uint8_t direction_command = 0u;
+        bool direction_save = false;
+        if (msp_usb_take_motor_direction(&direction_motor,
+                                         &direction_command,
+                                         &direction_save)) {
+            const bool direction_safe =
+                !esc_armed && !msp_motor_test_active && pin.dshot_ok &&
+                (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low));
+            if (direction_safe) {
+                for (uint8_t motor = 0u; motor < 4u; ++motor) {
+                    msp_dshot_set_throttle(motor, 0u);
+                }
+                if (dshot_set_motor_direction(direction_motor,
+                                              direction_command,
+                                              direction_save)) {
+                    resync_imu = true;
+                }
+                /* Keep every ESC at MOTOR_STOP after the programming sequence. */
+                for (uint8_t motor = 0u; motor < 4u; ++motor) {
+                    msp_dshot_set_throttle(motor, 0u);
+                }
+            }
+        }
+
         const uint32_t core1_heartbeat = msp_usb_get_heartbeat_us();
         if (msp_motor_test_active &&
             (!msp_usb_is_connected() || core1_heartbeat == 0u ||
