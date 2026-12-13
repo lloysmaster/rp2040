@@ -26,10 +26,11 @@
 #define LOOP_DIAG_SETTLE_SAMPLES 600u
 #define LOOP_DIAG_DRDY_TIMEOUT_US 100000u
 #define LOOP_DIAG_TONE_AMPLITUDE_RAD_S 0.50f
+#define LOOP_DIAG_DRDY_PERIOD_US       125u
 
 static volatile uint32_t loop_diag_drdy_count;
 
-static void loop_diag_gpio_callback(uint gpio, uint32_t events)
+static void __not_in_flash_func(loop_diag_gpio_callback)(uint gpio, uint32_t events)
 {
     if (gpio == MPU_PIN_DRDY && (events & GPIO_IRQ_EDGE_RISE)) {
         ++loop_diag_drdy_count;
@@ -61,10 +62,14 @@ typedef struct {
     uint32_t max_block_work_us;
     uint32_t max_block_samples;
     uint32_t max_drdy_pending;
-    uint32_t dropped_drdy_events;
+    uint32_t skipped_callback_events;
+    uint32_t acquired_drdy_events;
+    uint32_t stage_elapsed_us;
+    uint32_t callback_count;
+    uint32_t estimated_unobserved_drdy;
     uint32_t active_samples[3];
-    double input_sq[3];
-    double output_sq[3];
+    uint64_t input_sq_q8[3];
+    uint64_t output_sq_q8[3];
     float candidate_hz[3];
     float center_hz[3];
     bool active[3];
@@ -93,7 +98,21 @@ static void loop_diag_run_stage(float injected_hz,
 
     attitude_cmd_t attitude_cmd = {0};
     mixer_output_t mixer_output = {0};
-    float phase = 0.0f;
+    float tone_sin = 0.0f;
+    float tone_cos = 1.0f;
+    const float phase_step = 2.0f * LOOP_DIAG_PI_F * injected_hz /
+                             (float)LOOP_FREQ_HZ;
+    const float step_sin = injected_hz > 0.0f ? sinf(phase_step) : 0.0f;
+    const float step_cos = injected_hz > 0.0f ? cosf(phase_step) : 1.0f;
+    const float axis_phase[3] = {0.0f, 0.73f, 1.46f};
+    float axis_sin[3] = {0.0f, 0.0f, 0.0f};
+    float axis_cos[3] = {1.0f, 1.0f, 1.0f};
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        axis_sin[axis] = sinf(axis_phase[axis]);
+        axis_cos[axis] = cosf(axis_phase[axis]);
+    }
+    const uint32_t stage_start_us = time_us_32();
+    const uint32_t drdy_start_count = *drdy_seen;
     uint32_t sample_acquisition_us = 0u;
     uint32_t last_drdy_us = time_us_32();
     uint32_t block_samples = 0u;
@@ -115,7 +134,8 @@ static void loop_diag_run_stage(float injected_hz,
         const uint32_t pending = current - *drdy_seen;
         *drdy_seen += pending;
         if (pending > stats->max_drdy_pending) stats->max_drdy_pending = pending;
-        if (pending > 1u) stats->dropped_drdy_events += pending - 1u;
+        if (pending > 1u) stats->skipped_callback_events += pending - 1u;
+        ++stats->acquired_drdy_events;
 
         const uint32_t read_start = time_us_32();
         if (++(*decimation_group) < LOOP_DECIMATION) {
@@ -147,21 +167,20 @@ static void loop_diag_run_stage(float injected_hz,
         for (uint8_t axis = 0u; axis < 3u; ++axis) {
             int64_t value = gyro[axis];
             if (injected_hz > 0.0f) {
-                const float axis_phase = phase + (float)axis * 0.73f;
-                const float tone = sinf(axis_phase) *
-                                   LOOP_DIAG_TONE_AMPLITUDE_RAD_S;
-                value += (int64_t)lrintf(tone * 65536.0f);
+                const float sample_sin = tone_sin * axis_cos[axis] +
+                                         tone_cos * axis_sin[axis];
+                value += (int64_t)(sample_sin *
+                                   LOOP_DIAG_TONE_AMPLITUDE_RAD_S * 65536.0f);
             }
             if (value > INT32_MAX) value = INT32_MAX;
             if (value < INT32_MIN) value = INT32_MIN;
             gyro_test[axis] = (q16_16)value;
         }
         if (injected_hz > 0.0f) {
-            phase += 2.0f * LOOP_DIAG_PI_F * injected_hz /
-                     (float)LOOP_FREQ_HZ;
-            if (phase >= 2.0f * LOOP_DIAG_PI_F) {
-                phase -= 2.0f * LOOP_DIAG_PI_F;
-            }
+            const float next_sin = tone_sin * step_cos + tone_cos * step_sin;
+            const float next_cos = tone_cos * step_cos - tone_sin * step_sin;
+            tone_sin = next_sin;
+            tone_cos = next_cos;
         }
 
         const uint32_t control_start = time_us_32();
@@ -220,10 +239,10 @@ static void loop_diag_run_stage(float injected_hz,
                 &active, &notch_input, &notch_output);
             stats->active[axis] = active;
             if (samples >= LOOP_DIAG_SETTLE_SAMPLES && active) {
-                const double in_value = (double)notch_input / 65536.0;
-                const double out_value = (double)notch_output / 65536.0;
-                stats->input_sq[axis] += in_value * in_value;
-                stats->output_sq[axis] += out_value * out_value;
+                const int64_t in_q8 = (int64_t)notch_input / 256;
+                const int64_t out_q8 = (int64_t)notch_output / 256;
+                stats->input_sq_q8[axis] += (uint64_t)(in_q8 * in_q8);
+                stats->output_sq_q8[axis] += (uint64_t)(out_q8 * out_q8);
                 ++stats->active_samples[axis];
             }
         }
@@ -236,6 +255,12 @@ static void loop_diag_run_stage(float injected_hz,
         stats->max_block_work_us = stats->block_work_us;
         stats->max_block_samples = block_samples;
     }
+
+    stats->stage_elapsed_us = time_us_32() - stage_start_us;
+    stats->callback_count = loop_diag_drdy_count - drdy_start_count;
+    const uint32_t expected_drdy = stats->stage_elapsed_us / LOOP_DIAG_DRDY_PERIOD_US;
+    stats->estimated_unobserved_drdy = expected_drdy > stats->callback_count
+        ? expected_drdy - stats->callback_count : 0u;
 
     if (timeout) {
         loop_diag_printf("ERROR: DRDY timeout; stage aborted after %lu/%lu samples.\r\n",
@@ -265,19 +290,24 @@ static void loop_diag_report_stage(const char *name,
                      total_avg, (unsigned long)stats->max_total_us, block_avg,
                      block_avg * 100.0f / (float)TARGET_LOOP_US,
                      (unsigned)TARGET_LOOP_US);
-    loop_diag_printf("DRDY backlog max=%lu, dropped queued events=%lu\r\n",
-                     (unsigned long)stats->max_drdy_pending,
-                     (unsigned long)stats->dropped_drdy_events);
+    loop_diag_printf("Stage wall time=%lu us; DRDY callbacks=%lu; acquired DRDY samples=%lu; skipped observed callbacks=%lu; estimated unobserved pulses=%lu\r\n",
+                     (unsigned long)stats->stage_elapsed_us,
+                     (unsigned long)stats->callback_count,
+                     (unsigned long)stats->acquired_drdy_events,
+                     (unsigned long)stats->skipped_callback_events,
+                     (unsigned long)stats->estimated_unobserved_drdy);
+    loop_diag_printf("DRDY max pending=%lu (one acquisition is performed per pending batch)\r\n",
+                     (unsigned long)stats->max_drdy_pending);
 
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
-        if (stats->active_samples[axis] != 0u && stats->input_sq[axis] > 1.0e-12) {
-            const double ratio = sqrt(stats->output_sq[axis] /
-                                      stats->input_sq[axis]);
-            const double db = ratio > 0.0 ? 20.0 * log10(ratio) : -120.0;
+        if (stats->active_samples[axis] != 0u && stats->input_sq_q8[axis] != 0u) {
+            const float ratio = sqrtf((float)stats->output_sq_q8[axis] /
+                                      (float)stats->input_sq_q8[axis]);
+            const float db = ratio > 0.0f ? 20.0f * log10f(ratio) : -120.0f;
             loop_diag_printf("Axis %u: active=%u, SDFT candidate=%.1f Hz, notch center=%.1f Hz, measured notch-only RMS ratio=%.4f (%+.1f dB)\r\n",
                              (unsigned)(axis + 1u), stats->active[axis] ? 1u : 0u,
                              stats->candidate_hz[axis], stats->center_hz[axis],
-                             ratio, db);
+                             (double)ratio, (double)db);
         } else {
             loop_diag_printf("Axis %u: active=%u, SDFT candidate=%.1f Hz, notch center=%.1f Hz, attenuation N/A (no active samples)\r\n",
                              (unsigned)(axis + 1u), stats->active[axis] ? 1u : 0u,
