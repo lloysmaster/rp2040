@@ -246,8 +246,8 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 #define CONTROL_LOOP_DIAGNOSTIC_MODE 0
 #endif
 
-// Dynamic Notch basado en SDFT. En el firmware normal permanece apagado;
-// el modo de diagnóstico lo habilita automáticamente.
+// Dynamic Notch basado en SDFT. Se mantiene habilitado tanto en vuelo como
+// en el firmware de diagnóstico; puede desactivarse con -DDYNAMIC_NOTCH_ENABLED=0.
 #ifndef DYNAMIC_NOTCH_ENABLED
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
 #define DYNAMIC_NOTCH_ENABLED 1
