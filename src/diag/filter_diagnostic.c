@@ -785,6 +785,8 @@ static void diag_test_live_gyro_path(void)
 
     const uint32_t test_samples = 2048u;
     uint32_t drdy_seen = diag_live_drdy_count;
+    uint32_t last_drdy_us = time_us_32();
+    bool drdy_timeout = false;
     uint8_t group = 0u;
     uint32_t acquisition_sum_us = 0u;
     uint32_t filter_sum_us = 0u;
@@ -813,9 +815,14 @@ static void diag_test_live_gyro_path(void)
     while (samples < test_samples) {
         uint32_t current = diag_live_drdy_count;
         if (current == drdy_seen) {
+            if ((uint32_t)(time_us_32() - last_drdy_us) > 100000u) {
+                drdy_timeout = true;
+                break;
+            }
             tight_loop_contents();
             continue;
         }
+        last_drdy_us = time_us_32();
 
         const uint32_t pending = current - drdy_seen;
         if (pending > max_drdy_backlog) max_drdy_backlog = pending;
@@ -898,6 +905,15 @@ static void diag_test_live_gyro_path(void)
         max_block_sum_us = block_sum_us;
         max_block_count = block_samples;
     }
+    if (drdy_timeout) {
+        diag_printf("ERROR: MPU DRDY stopped for 100 ms; test aborted safely after %lu samples.\\r\\n",
+                    (unsigned long)samples);
+    }
+    if (samples == 0u) {
+        gpio_set_irq_enabled(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, false);
+        diag_printf("No gyro samples collected; live benchmark skipped.\\r\\n");
+        return;
+    }
 
     const float acquisition_avg = (float)acquisition_sum_us / (float)samples;
     const float filter_avg = (float)filter_sum_us / (float)samples;
@@ -913,7 +929,7 @@ static void diag_test_live_gyro_path(void)
     diag_printf("Worst block average: %.2f us/sample; %.1f%% of %u us budget\r\n",
                 block_avg, total_avg * 100.0f / (float)TARGET_LOOP_US,
                 (unsigned)TARGET_LOOP_US);
-    diag_printf("DRDY backlog max=%lu, missed edge count=%lu, sink=%ld\r\n",
+    diag_printf("DRDY backlog max=%lu, queued DRDY events=%lu, sink=%ld\r\n",
                 (unsigned long)max_drdy_backlog,
                 (unsigned long)missed_events, (long)sink);
     gpio_set_irq_enabled(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, false);
