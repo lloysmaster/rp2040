@@ -58,6 +58,7 @@ add_executable(rp2040
                       src/control/pid.c
                       src/control/dynamic_sdft.c
                       src/diag/filter_diagnostic.c
+                      src/diag/control_loop_diagnostic.c
                       src/control/gyro_filter.h
                       src/control/mixer.c
                       src/control/rpm_filter.h
@@ -109,6 +110,16 @@ target_link_options(rp2040 PRIVATE
     "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/rp2040.map"
     "-Wl,--print-memory-usage"
 )
+
+# Isolated hardware test: real MPU, synthetic RC and vibration tones.
+# DShot and CRSF are not initialized by this firmware mode.
+option(BUILD_CONTROL_LOOP_DIAGNOSTIC "Build full control-loop + Dynamic Notch bench firmware" OFF)
+if(BUILD_CONTROL_LOOP_DIAGNOSTIC)
+    target_compile_definitions(rp2040 PRIVATE
+        CONTROL_LOOP_DIAGNOSTIC_MODE=1
+        DYNAMIC_NOTCH_ENABLED=1
+    )
+endif()
 
 
 
