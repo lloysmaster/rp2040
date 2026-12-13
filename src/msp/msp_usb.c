@@ -769,7 +769,7 @@ static void on_msp_request(void *context,
             /* Private RP2040 extension, schema v1: enabled mask, then three
              * axis records {active U8, candidate 0.1Hz U16 LE, center 0.1Hz U16 LE}.
              * All values come from the Core-0 snapshot; Core 1 never reads control state. */
-            uint8_t status[17] = {1u, DYNAMIC_NOTCH_ENABLED ? 0x07u : 0u};
+            uint8_t status[17] = {1u, 0u};
             if (latest_snapshot_valid) {
                 status[1] = latest_snapshot.dynamic_notch_active_mask;
                 for (uint8_t axis = 0u; axis < 3u; ++axis) {
