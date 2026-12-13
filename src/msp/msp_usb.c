@@ -34,6 +34,7 @@
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
 #define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
 #define MSP2_CMD_RP2040_PID_STATUS 0x300Cu
+#define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0x300Du
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
 #define MSP2_CMD_GET_TEXT 0x3006u
 #define MSP2_CMD_COMMON_SERIAL_CONFIG 0x1009u
@@ -86,6 +87,8 @@ static uint8_t pid_update_mailbox[9];
 static volatile uint32_t pid_update_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
+static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
+static volatile uint32_t motor_direction_pending;
 static volatile bool usb_connected;
 static volatile uint32_t core1_heartbeat_us;
 
@@ -789,6 +792,32 @@ static void on_msp_request(void *context,
             send_response(version, command, status, sizeof(status), false);
             break;
         }
+        case MSP2_CMD_RP2040_SET_MOTOR_DIRECTION: {
+            /*
+             * Private MSP2 extension (0x300D), request {motor U8, command U8,
+             * save U8}. command 7/8 selects the ESC's direction slot; save=1
+             * follows with DSHOT_CMD_SAVE_SETTINGS. Core 0 performs the writes.
+             */
+            uint32_t expected = 0u;
+            if (version != MSP_PROTOCOL_V2 || payload == NULL ||
+                payload_len != 3u || payload[0] >= 4u ||
+                (payload[1] != 7u && payload[1] != 8u) ||
+                payload[2] > 1u ||
+                !latest_snapshot_valid || latest_snapshot.armed ||
+                !latest_snapshot.dshot_ok ||
+                (latest_snapshot.rc_connected &&
+                 (latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
+                  latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX)) ||
+                !__atomic_compare_exchange_n(&motor_direction_pending, &expected, 2u, false,
+                                             __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(motor_direction_mailbox, payload, sizeof(motor_direction_mailbox));
+            __atomic_store_n(&motor_direction_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
         case MSP2_CMD_RP2040_PID_STATUS: {
             if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
                 send_response(version, command, NULL, 0u, true);
@@ -1244,6 +1273,21 @@ bool msp_usb_take_motor_test(uint16_t values[4])
     }
     memcpy(values, motor_test_mailbox, sizeof(motor_test_mailbox));
     __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+    return true;
+}
+
+bool msp_usb_take_motor_direction(uint8_t *motor,
+                                   uint8_t *direction_command,
+                                   bool *save)
+{
+    if (motor == NULL || direction_command == NULL || save == NULL ||
+        __atomic_load_n(&motor_direction_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    *motor = motor_direction_mailbox[0];
+    *direction_command = motor_direction_mailbox[1];
+    *save = motor_direction_mailbox[2] != 0u;
+    __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
