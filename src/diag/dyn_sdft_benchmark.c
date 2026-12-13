@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
-#include <string.h>
 
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
@@ -235,12 +234,15 @@ int main(void)
 
     static const uint16_t expected_hz[3] = {150u, 250u, 350u};
     for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
-        const int32_t measured = (int32_t)last_peak_hz[a];
-        const int32_t error = measured - (int32_t)expected_hz[a];
-        printf("axis %u expected=%u Hz detected=%lu Hz error=%ld Hz valid=%lu magnitude2=%llu\r\n",
+        const uint32_t detected_centi_hz =
+            (uint32_t)(((uint64_t)peak[a].frequency_q16 * 100u) / 65536u);
+        const int32_t error_centi_hz =
+            (int32_t)detected_centi_hz - (int32_t)expected_hz[a] * 100;
+        printf("axis %u expected=%u Hz detected=%lu.%02lu Hz error=%ld cHz valid=%lu magnitude2=%llu\\r\\n",
                (unsigned)a, (unsigned)expected_hz[a],
-               (unsigned long)last_peak_hz[a], (long)error,
-               (unsigned long)peak_valid[a],
+               (unsigned long)(detected_centi_hz / 100u),
+               (unsigned long)(detected_centi_hz % 100u),
+               (long)error_centi_hz, (unsigned long)peak_valid[a],
                (unsigned long long)peak[a].magnitude_squared);
     }
     printf("NOTE: time_us_32() has 1 us resolution; loop max/avg are coarse.\r\n");
