@@ -56,6 +56,7 @@ add_executable(rp2040
                       src/hal/rx/crossfire.c
                       src/core/attitude.c
                       src/control/pid.c
+                      src/control/rates.c
                       src/control/dynamic_sdft.c
                       src/diag/filter_diagnostic.c
                       src/diag/control_loop_diagnostic.c
