@@ -37,7 +37,7 @@ typedef struct {
     uint16_t rc_base_rate_dps;
     uint8_t rc_rate_percent;
     uint8_t rc_expo_percent;
-    uint8_t rc_super_rate_percent;
+    uint8_t rc_super_rate_percent[3];
     uint16_t anti_gravity_config_boost_milli;
     uint16_t anti_gravity_decay_ms;
     bool anti_gravity_enabled;
