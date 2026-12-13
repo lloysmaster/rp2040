@@ -29,6 +29,14 @@ typedef struct {
     uint16_t dynamic_notch_candidate_dhz[3];
     uint16_t dynamic_notch_center_dhz[3];
     uint8_t dynamic_notch_active_mask;
+    uint16_t pid_ff_gain_milli[3];
+    uint16_t pid_ff_limit[3];
+    uint16_t pid_iterm_relax_rate_dhz[3];
+    uint16_t pid_i_gain_boost_milli[3];
+    uint8_t pid_iterm_relax_mask;
+    uint16_t anti_gravity_config_boost_milli;
+    uint16_t anti_gravity_decay_ms;
+    bool anti_gravity_enabled;
 } msp_snapshot_t;
 /* Core 0 producer, Core 1 consumer. A full queue drops snapshots, never blocks Core 0. */
 void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
