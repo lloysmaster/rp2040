@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <string.h>
+#include "pico/platform.h"
 
 /* exp(-j * 2*pi*k/N), Q2.30, for N=72 and bins 4..16.
  * Constants are generated offline; no trigonometry is used at runtime.
@@ -11,7 +12,8 @@ typedef struct {
     int32_t sin_q30;
 } dyn_sdft_rotator_t;
 
-static const dyn_sdft_rotator_t rotator[DYN_SDFT_BIN_COUNT] = {
+/* Writable .data placement keeps the small coefficient table in SRAM too. */
+static dyn_sdft_rotator_t rotator[DYN_SDFT_BIN_COUNT] = {
     { 1008987269,  367241333 }, /* bin 4  */
     {  973140576,  453782903 }, /* bin 5  */
     {  929887697,  536870912 }, /* bin 6  */
@@ -27,13 +29,13 @@ static const dyn_sdft_rotator_t rotator[DYN_SDFT_BIN_COUNT] = {
     {  186453311, 1057429273 }  /* bin 16 */
 };
 
-static int32_t clamp_i64_to_i32(int64_t value) {
+static int32_t __not_in_flash_func(clamp_i64_to_i32)(int64_t value) {
     if (value > INT32_MAX) return INT32_MAX;
     if (value < INT32_MIN) return INT32_MIN;
     return (int32_t)value;
 }
 
-static uint64_t magnitude_squared(const dyn_sdft_complex_t *value) {
+static uint64_t __not_in_flash_func(magnitude_squared)(const dyn_sdft_complex_t *value) {
     const int64_t real = value->real;
     const int64_t imag = value->imag;
     return (uint64_t)(real * real) + (uint64_t)(imag * imag);
@@ -45,7 +47,7 @@ void dyn_sdft_init(dyn_sdft_axis_t *sdft, uint32_t sample_rate_hz) {
     sdft->sample_rate_hz = sample_rate_hz;
 }
 
-void dyn_sdft_push(dyn_sdft_axis_t *sdft, q16_16 sample) {
+void __not_in_flash_func(dyn_sdft_push)(dyn_sdft_axis_t *sdft, q16_16 sample) {
     if (sdft == NULL || sdft->sample_rate_hz == 0u) return;
 
     const uint16_t index = sdft->write_index;
@@ -80,7 +82,7 @@ void dyn_sdft_push(dyn_sdft_axis_t *sdft, q16_16 sample) {
     }
 }
 
-bool dyn_sdft_get_peak(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak) {
+bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak) {
     if (sdft == NULL || peak == NULL ||
         sdft->samples_seen < DYN_SDFT_WINDOW ||
         sdft->sample_rate_hz == 0u) {
