@@ -41,10 +41,10 @@ label{display:block;margin:8px 0}
 <h2>1. Comprobar el giro físico</h2>
 <p>Seleccioná un motor y subí lentamente el nivel. Solo ese motor recibirá señal; los otros tres permanecerán en MOTOR_STOP. El valor mínimo (1000) detiene el motor.</p>
 <div class="motor-grid" id="motors">
-  <div class="motor"><h3>M1 · atrás derecha</h3><input type="range" min="1000" max="1150" step="5" value="1000" data-motor="0"><div class="row"><button data-test="0">Probar M1</button><small data-value="0">1000</small></div></div>
-  <div class="motor"><h3>M2 · adelante derecha</h3><input type="range" min="1000" max="1150" step="5" value="1000" data-motor="1"><div class="row"><button data-test="1">Probar M2</button><small data-value="1">1000</small></div></div>
-  <div class="motor"><h3>M3 · atrás izquierda</h3><input type="range" min="1000" max="1150" step="5" value="1000" data-motor="2"><div class="row"><button data-test="2">Probar M3</button><small data-value="2">1000</small></div></div>
-  <div class="motor"><h3>M4 · adelante izquierda</h3><input type="range" min="1000" max="1150" step="5" value="1000" data-motor="3"><div class="row"><button data-test="3">Probar M4</button><small data-value="3">1000</small></div></div>
+  <div class="motor"><h3>M1 · atrás derecha · CW esperado</h3><input type="range" min="1000" max="1150" step="5" value="1000" data-motor="0"><div class="row"><button data-test="0">Probar M1</button><small data-value="0">1000</small></div></div>
+  <div class="motor"><h3>M2 · adelante derecha · CCW esperado</h3><input type="range" min="1000" max="1150" step="5" value="1000" data-motor="1"><div class="row"><button data-test="1">Probar M2</button><small data-value="1">1000</small></div></div>
+  <div class="motor"><h3>M3 · atrás izquierda · CCW esperado</h3><input type="range" min="1000" max="1150" step="5" value="1000" data-motor="2"><div class="row"><button data-test="2">Probar M3</button><small data-value="2">1000</small></div></div>
+  <div class="motor"><h3>M4 · adelante izquierda · CW esperado</h3><input type="range" min="1000" max="1150" step="5" value="1000" data-motor="3"><div class="row"><button data-test="3">Probar M4</button><small data-value="3">1000</small></div></div>
 </div>
 <div class="row" style="margin-top:14px">
   <button id="stop" class="danger" disabled>DETENER TODOS LOS MOTORES</button>
