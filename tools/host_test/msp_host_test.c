@@ -157,6 +157,32 @@ static void test_parser_basic(void)
           host_tx[13] == 0xA4u && host_tx[14] == 0x06u, "roll notch frequencies");
     CHECK(msp_crc8_dvb_s2(&host_tx[3], 22u) == host_tx[25], "filter status CRC");
 
+    /* RP2040 PID runtime/config telemetry extension. */
+    msp_snapshot_t pid_snap;
+    memset(&pid_snap, 0, sizeof(pid_snap));
+    pid_snap.anti_gravity_enabled = true;
+    pid_snap.anti_gravity_config_boost_milli = 2000u;
+    pid_snap.anti_gravity_decay_ms = 100u;
+    pid_snap.pid_ff_gain_milli[0] = 250u;
+    pid_snap.pid_ff_limit[0] = 200u;
+    pid_snap.pid_iterm_relax_mask = 0x03u;
+    pid_snap.pid_iterm_relax_rate_dhz[0] = 50u;
+    pid_snap.pid_i_gain_boost_milli[0] = 1500u;
+    msp_usb_publish_snapshot(&pid_snap);
+    consume_snapshots();
+    const uint16_t pid_ext_n = build_v2(f2, 0x300Cu, NULL, 0u);
+    host_tx_len = 0u;
+    msp_parser_feed(&parser, f2, pid_ext_n, on_msp_request, NULL);
+    CHECK(host_tx_len == 9u + 33u, "RP2040_PID_STATUS len=%u", host_tx_len);
+    CHECK(host_tx[8] == 1u && host_tx[9] == 1u, "PID status schema/flags");
+    CHECK(host_tx[10] == 0xD0u && host_tx[11] == 0x07u &&
+          host_tx[12] == 100u, "PID anti-gravity config");
+    CHECK(host_tx[14] == 250u && host_tx[15] == 0u &&
+          host_tx[16] == 200u && host_tx[17] == 0u &&
+          host_tx[18] == 1u && host_tx[19] == 50u &&
+          host_tx[21] == 0xDCu && host_tx[22] == 0x05u,
+          "PID axis 0 FF/relax/boost fields");
+
     /* payload sobredimensionado: se descarta sin respuesta */
     uint8_t big[8] = { '$', 'M', '<', 255u, 1u };
     host_tx_len = 0;
