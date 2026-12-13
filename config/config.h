@@ -489,6 +489,9 @@ _Static_assert(
 #ifndef FILTER_DIAGNOSTIC_MODE
 #define FILTER_DIAGNOSTIC_MODE 0  // 1 = ejecuta benchmark aislado y bloquea el arranque de vuelo
 #endif
+#if CONTROL_LOOP_DIAGNOSTIC_MODE && FILTER_DIAGNOSTIC_MODE
+#error "Seleccione solo un modo de diagnóstico por compilación"
+#endif
 #ifndef DIAG_SIMULATE_BLOCKING
 #define DIAG_SIMULATE_BLOCKING 1
 #endif
