@@ -1088,14 +1088,19 @@ static void on_msp_request(void *context,
             const uint8_t rc_expo = latest_snapshot_valid
                 ? latest_snapshot.rc_expo_percent
                 : (uint8_t)(RC_EXPO * 100.0f + 0.5f);
-            const uint8_t super_rate = latest_snapshot_valid
-                ? latest_snapshot.rc_super_rate_percent
-                : (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f);
+            const uint8_t super_rate[3] = {
+                latest_snapshot_valid ? latest_snapshot.rc_super_rate_percent[0]
+                                      : (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f),
+                latest_snapshot_valid ? latest_snapshot.rc_super_rate_percent[1]
+                                      : (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f),
+                latest_snapshot_valid ? latest_snapshot.rc_super_rate_percent[2]
+                                      : (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f)
+            };
             tuning[0] = rc_rate;
             tuning[1] = rc_expo;
-            tuning[2] = super_rate;
-            tuning[3] = super_rate;
-            tuning[4] = super_rate;
+            tuning[2] = super_rate[0];
+            tuning[3] = super_rate[1];
+            tuning[4] = super_rate[2];
             /* El gas es lineal (sin curva): mid 50 / expo 0 es el neutro de
              * Betaflight. Con mid 0 el Configurator dibuja una curva falsa. */
             tuning[6] = 50u;
