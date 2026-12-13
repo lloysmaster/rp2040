@@ -35,6 +35,7 @@
 #define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
 #define MSP2_CMD_RP2040_PID_STATUS 0x300Cu
 #define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0x300Du
+#define MSP2_CMD_CLI_COMMAND 0x3012u
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
 #define MSP2_CMD_GET_TEXT 0x3006u
 #define MSP2_CMD_COMMON_SERIAL_CONFIG 0x1009u
@@ -228,6 +229,68 @@ static uint16_t crsf_to_pwm(uint16_t value)
     if (value < 172u) value = 172u;
     if (value > 1811u) value = 1811u;
     return (uint16_t)(1000u + ((uint32_t)(value - 172u) * 1000u) / 1639u);
+}
+
+/* Parse the small, deliberately restricted subset of Betaflight's
+ * MSP2_CLI_COMMAND used by the Motors tab direction wizard:
+ *     dshotprog <motor-index> <7|8> 12
+ * This is not a general-purpose CLI implementation. */
+static bool parse_dshotprog_direction(const uint8_t *payload, uint16_t payload_len,
+                                      uint8_t *motor, uint8_t *direction)
+{
+    char command[96];
+    if (payload == NULL || payload_len == 0u || payload_len >= sizeof(command) ||
+        motor == NULL || direction == NULL) return false;
+    memcpy(command, payload, payload_len);
+    command[payload_len] = '\0';
+
+    char *p = command;
+    while (*p == ' ' || *p == '\t') ++p;
+    static const char prefix[] = "dshotprog";
+    if (strncmp(p, prefix, sizeof(prefix) - 1u) != 0 ||
+        (p[sizeof(prefix) - 1u] != ' ' && p[sizeof(prefix) - 1u] != '\t')) return false;
+    p += sizeof(prefix) - 1u;
+
+    unsigned long values[3] = {0u, 0u, 0u};
+    unsigned count = 0u;
+    while (*p != '\0') {
+        while (*p == ' ' || *p == '\t') ++p;
+        if (*p == '\0') break;
+        if (count >= 3u || *p < '0' || *p > '9') return false;
+        unsigned long value = 0u;
+        do {
+            value = value * 10u + (unsigned long)(*p - '0');
+            if (value > 255u) return false;
+            ++p;
+        } while (*p >= '0' && *p <= '9');
+        if (*p != '\0' && *p != ' ' && *p != '\t') return false;
+        values[count++] = value;
+    }
+
+    if ((count != 2u && count != 3u) ||
+        !(values[0] < 4u || values[0] == 255u) ||
+        (values[1] != 7u && values[1] != 8u) ||
+        (count == 3u && values[2] != 12u)) return false;
+
+    *motor = (uint8_t)values[0];
+    *direction = (uint8_t)values[1];
+    return true;
+}
+
+static bool queue_motor_direction(uint8_t motor, uint8_t direction, bool save)
+{
+    uint32_t expected = 0u;
+    if (!latest_snapshot_valid || latest_snapshot.armed || !latest_snapshot.dshot_ok ||
+        (latest_snapshot.rc_connected &&
+         (latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
+          latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX)) ||
+        !__atomic_compare_exchange_n(&motor_direction_pending, &expected, 2u, false,
+                                     __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return false;
+    motor_direction_mailbox[0] = motor;
+    motor_direction_mailbox[1] = direction;
+    motor_direction_mailbox[2] = save ? 1u : 0u;
+    __atomic_store_n(&motor_direction_pending, 1u, __ATOMIC_RELEASE);
+    return true;
 }
 
 static void on_msp_request(void *context,
@@ -793,29 +856,32 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP2_CMD_RP2040_SET_MOTOR_DIRECTION: {
-            /*
-             * Private MSP2 extension (0x300D), request {motor U8, command U8,
-             * save U8}. command 7/8 selects the ESC's direction slot; save=1
-             * follows with DSHOT_CMD_SAVE_SETTINGS. Core 0 performs the writes.
-             */
-            uint32_t expected = 0u;
+            /* Legacy private extension retained for compatibility with the
+             * earlier RP2040 bench utility. */
             if (version != MSP_PROTOCOL_V2 || payload == NULL ||
-                payload_len != 3u || payload[0] >= 4u ||
-                (payload[1] != 7u && payload[1] != 8u) ||
-                payload[2] > 1u ||
-                !latest_snapshot_valid || latest_snapshot.armed ||
-                !latest_snapshot.dshot_ok ||
-                (latest_snapshot.rc_connected &&
-                 (latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
-                  latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX)) ||
-                !__atomic_compare_exchange_n(&motor_direction_pending, &expected, 2u, false,
-                                             __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                payload_len != 3u || !(payload[0] < 4u || payload[0] == 255u) ||
+                (payload[1] != 7u && payload[1] != 8u) || payload[2] > 1u ||
+                !queue_motor_direction(payload[0], payload[1], payload[2] != 0u)) {
                 send_response(version, command, NULL, 0u, true);
                 break;
             }
-            memcpy(motor_direction_mailbox, payload, sizeof(motor_direction_mailbox));
-            __atomic_store_n(&motor_direction_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
+            break;
+        }
+        case MSP2_CMD_CLI_COMMAND: {
+            /* Betaflight App's Motor Direction wizard issues dshotprog through
+             * the standard MSP2 CLI command channel. Return the standard
+             * <total-output-len U16><flags U8><output> response. */
+            uint8_t motor = 0u, direction = 0u;
+            if (version != MSP_PROTOCOL_V2 ||
+                !parse_dshotprog_direction(payload, payload_len, &motor, &direction) ||
+                !queue_motor_direction(motor, direction, true)) {
+                const uint8_t refused[3] = {0u, 0u, 1u}; /* CLI_COMMAND_FLAG_REFUSED */
+                send_response(version, command, refused, sizeof(refused), false);
+                break;
+            }
+            const uint8_t accepted[3] = {0u, 0u, 0u};
+            send_response(version, command, accepted, sizeof(accepted), false);
             break;
         }
         case MSP2_CMD_RP2040_PID_STATUS: {
