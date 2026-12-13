@@ -25,6 +25,11 @@ static biquad_t gyro_lpf2[3];
 static uint16_t rc_cache_ch[3] = { 0xFFFF, 0xFFFF, 0xFFFF };
 static float rc_cache_rate[3];
 
+// Estado de Anti-Gravity. El throttle CRSF cambia a la cadencia del receptor,
+// no a la frecuencia del bucle PID.
+static uint16_t anti_gravity_last_throttle = 0xFFFFu;
+static float anti_gravity_remaining_s = 0.0f;
+
 #if DSHOT_BIDIRECTIONAL
 static rpm_filter_t rpm_filter;
 static float motor_hz_last[RPM_FILTER_MOTORS];
@@ -196,6 +201,8 @@ void attitude_init(void) {
     pid_init(&roll_pid, ROLL_KP, ROLL_KI, ROLL_KD, ROLL_MAX_OUTPUT, ROLL_MAX_I);
     pid_init(&pitch_pid, PITCH_KP, PITCH_KI, PITCH_KD, PITCH_MAX_OUTPUT, PITCH_MAX_I);
     pid_init(&yaw_pid, YAW_KP, YAW_KI, YAW_KD, YAW_MAX_OUTPUT, YAW_MAX_I);
+    anti_gravity_last_throttle = 0xFFFFu;
+    anti_gravity_remaining_s = 0.0f;
     for (int i = 0; i < 3; ++i) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
 #if ITERM_RELAX_MODE == 1
@@ -374,6 +381,10 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
         output->yaw_output = 0;
         output->throttle = 0;
         output->enabled = false;
+        anti_gravity_last_throttle = 0xFFFFu;
+        anti_gravity_remaining_s = 0.0f;
+        pid_set_i_gain_boost(&roll_pid, 1.0f);
+        pid_set_i_gain_boost(&pitch_pid, 1.0f);
         return;
     }
 
@@ -386,6 +397,39 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
     const float desired_yaw   = RC_SIGN_YAW   * rc_rate_cached(2, rc_data->channels[RC_CHANNEL_YAW]);
 
     const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
+
+#if ANTI_GRAVITY_ENABLED
+    if (anti_gravity_last_throttle == 0xFFFFu) {
+        anti_gravity_last_throttle = rc_throttle;
+    } else if (rc_throttle != anti_gravity_last_throttle) {
+        const uint16_t delta = (rc_throttle > anti_gravity_last_throttle)
+            ? (uint16_t)(rc_throttle - anti_gravity_last_throttle)
+            : (uint16_t)(anti_gravity_last_throttle - rc_throttle);
+        if (delta >= ANTI_GRAVITY_THROTTLE_DELTA) {
+            anti_gravity_remaining_s = ANTI_GRAVITY_DECAY_S;
+        }
+        anti_gravity_last_throttle = rc_throttle;
+    }
+
+    if (rc_throttle < THROTTLE_I_RESET) {
+        anti_gravity_remaining_s = 0.0f;
+    } else if (anti_gravity_remaining_s > 0.0f) {
+        anti_gravity_remaining_s -= dt_s;
+        if (anti_gravity_remaining_s < 0.0f) anti_gravity_remaining_s = 0.0f;
+    }
+
+    float i_boost = 1.0f;
+    if (anti_gravity_remaining_s > 0.0f && ANTI_GRAVITY_DECAY_S > 0.0f) {
+        const float envelope = anti_gravity_remaining_s / ANTI_GRAVITY_DECAY_S;
+        i_boost += (ANTI_GRAVITY_I_BOOST - 1.0f) * envelope;
+    }
+    pid_set_i_gain_boost(&roll_pid, i_boost);
+    pid_set_i_gain_boost(&pitch_pid, i_boost);
+#else
+    (void)rc_throttle;
+    pid_set_i_gain_boost(&roll_pid, 1.0f);
+    pid_set_i_gain_boost(&pitch_pid, 1.0f);
+#endif
 
     // Con el throttle abajo el dron está apoyado y no puede corregir: sin esto
     // el término I se acumula y sale de golpe al acelerar.
