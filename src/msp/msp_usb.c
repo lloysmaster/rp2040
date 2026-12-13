@@ -1079,11 +1079,18 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_RC_TUNING: {
-            /* Betaflight 4.5.x legacy profile; read-only. */
+            /* Betaflight 4.5.x legacy profile; values reflect the active
+             * runtime rate configuration, not only compile-time defaults. */
             uint8_t tuning[23] = {0};
-            const uint8_t rc_rate = (uint8_t)(RC_RATE * 100.0f + 0.5f);
-            const uint8_t rc_expo = (uint8_t)(RC_EXPO * 100.0f + 0.5f);
-            const uint8_t super_rate = (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f);
+            const uint8_t rc_rate = latest_snapshot_valid
+                ? latest_snapshot.rc_rate_percent
+                : (uint8_t)(RC_RATE * 100.0f + 0.5f);
+            const uint8_t rc_expo = latest_snapshot_valid
+                ? latest_snapshot.rc_expo_percent
+                : (uint8_t)(RC_EXPO * 100.0f + 0.5f);
+            const uint8_t super_rate = latest_snapshot_valid
+                ? latest_snapshot.rc_super_rate_percent
+                : (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f);
             tuning[0] = rc_rate;
             tuning[1] = rc_expo;
             tuning[2] = super_rate;
