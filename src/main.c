@@ -16,6 +16,7 @@
 #include "diag/prearm.h"
 #include "control/motor_check.h"
 #include "msp/msp_usb.h"
+#include "diag/filter_diagnostic.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
 #define MSP_CORE1_HEARTBEAT_TIMEOUT_US 100000u
@@ -83,6 +84,12 @@ int main() {
     vreg_set_voltage(SYS_VREG_VOLTAGE);
     sleep_ms(2);
     set_sys_clock_khz(SYS_CLOCK_KHZ, true);
+#endif
+
+#if FILTER_DIAGNOSTIC_MODE
+    // Modo de banco aislado: no inicializa IMU, receptor ni DShot; no puede armar.
+    msp_usb_start_core1();
+    filter_diagnostic_run();
 #endif
 
     // --- Inicio del sensor MPU6500
