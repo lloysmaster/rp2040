@@ -259,6 +259,13 @@ static void loop_diag_run_stage(float injected_hz,
         stats->max_block_samples = block_samples;
     }
 
+    /* Count callbacks that arrived after the final acquired sample as skipped too. */
+    const uint32_t final_pending = loop_diag_drdy_count - *drdy_seen;
+    if (final_pending > stats->max_drdy_pending)
+        stats->max_drdy_pending = final_pending;
+    stats->skipped_callback_events += final_pending;
+    *drdy_seen += final_pending;
+
     stats->stage_elapsed_us = time_us_32() - stage_start_us;
     stats->callback_count = loop_diag_drdy_count - drdy_start_count;
     const uint32_t expected_drdy = stats->stage_elapsed_us / LOOP_DIAG_DRDY_PERIOD_US;
