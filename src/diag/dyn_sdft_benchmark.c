@@ -1,0 +1,216 @@
+/*
+ * Standalone RP2040 benchmark for the fixed-point SDFT and gyro filters.
+ *
+ * Build with -DBUILD_DYN_SDFT_DIAGNOSTIC=ON and flash dyn_sdft_diag.uf2.
+ * This is a separate executable: it does not initialize the IMU, receiver,
+ * DShot, flight controller, or the normal flight-loop main().
+ */
+#include <stdio.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+
+#include "pico/stdlib.h"
+#include "hardware/clocks.h"
+#include "hardware/vreg.h"
+#include "config/config.h"
+#include "control/dynamic_sdft.h"
+#include "control/gyro_filter.h"
+#include "control/rpm_filter.h"
+
+#define BENCH_SAMPLE_US       (1000000u / LOOP_FREQ_HZ)
+#define BENCH_SAMPLES         (LOOP_FREQ_HZ * 3u)
+#define BENCH_PEAK_DIV        8u
+#define BENCH_NOTCH_DIV       16u
+#define BENCH_REPORT_US       1000000u
+#define BENCH_SIGNAL_AMPL_Q16 (16384)
+
+static const int16_t sine_q15[64] = {
+    0,3212,6393,9512,12539,15446,18204,20787,
+    23170,25330,27245,28898,30273,31356,32137,32609,
+    32767,32609,32137,31356,30273,28898,27245,25330,
+    23170,20787,18204,15446,12539,9512,6393,3212,
+    0,-3212,-6393,-9512,-12539,-15446,-18204,-20787,
+    -23170,-25330,-27245,-28898,-30273,-31356,-32137,-32609,
+    -32767,-32609,-32137,-31356,-30273,-28898,-27245,-25330,
+    -23170,-20787,-18204,-15446,-12539,-9512,-6393,-3212
+};
+
+typedef struct {
+    uint32_t phase;
+    uint32_t increment;
+} signal_osc_t;
+
+static signal_osc_t osc[DYN_SDFT_AXIS_COUNT] = {
+    {0u, (uint32_t)(((uint64_t)150u << 32) / LOOP_FREQ_HZ)},
+    {0u, (uint32_t)(((uint64_t)250u << 32) / LOOP_FREQ_HZ)},
+    {0u, (uint32_t)(((uint64_t)350u << 32) / LOOP_FREQ_HZ)}
+};
+
+static q16_16 signal_next(uint8_t axis)
+{
+    osc[axis].phase += osc[axis].increment;
+    const uint8_t index = (uint8_t)(osc[axis].phase >> 26);
+    return (q16_16)(((int32_t)sine_q15[index] * BENCH_SIGNAL_AMPL_Q16) / 32767);
+}
+
+static uint32_t abs_diff_u32(uint32_t a, uint32_t b)
+{
+    return (a >= b) ? (a - b) : (b - a);
+}
+
+static void clock_setup(void)
+{
+#if SYS_CLOCK_KHZ != 125000
+    vreg_set_voltage(SYS_VREG_VOLTAGE);
+    sleep_ms(2);
+    set_sys_clock_khz(SYS_CLOCK_KHZ, true);
+#endif
+}
+
+int main(void)
+{
+    clock_setup();
+    stdio_init_all();
+    sleep_ms(1200);
+
+    printf("\r\n=== RP2040 SDFT / GYRO FILTER BENCHMARK ===\r\n");
+    printf("CPU=%lu kHz loop=%u Hz period=%u us samples=%u\r\n",
+           (unsigned long)clock_get_hz(clk_sys) / 1000u,
+           (unsigned)LOOP_FREQ_HZ, (unsigned)BENCH_SAMPLE_US,
+           (unsigned)BENCH_SAMPLES);
+    printf("SDFT window=%u bins=%u..%u axes=%u; input amplitude=0.25 Q16.16\r\n",
+           (unsigned)DYN_SDFT_WINDOW, (unsigned)DYN_SDFT_MIN_BIN,
+           (unsigned)DYN_SDFT_MAX_BIN, (unsigned)DYN_SDFT_AXIS_COUNT);
+    printf("Synthetic tones: X=150 Hz, Y=250 Hz, Z=350 Hz. No motors/IMU/arming.\r\n");
+
+    dyn_sdft_axis_t sdft[DYN_SDFT_AXIS_COUNT];
+    pt1_t pt1[DYN_SDFT_AXIS_COUNT];
+    biquad_t lpf[DYN_SDFT_AXIS_COUNT];
+    biquad_t dyn_notch[DYN_SDFT_AXIS_COUNT];
+#if DSHOT_BIDIRECTIONAL
+    rpm_filter_t rpm;
+#endif
+
+    for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
+        dyn_sdft_init(&sdft[a], LOOP_FREQ_HZ);
+        pt1_init(&pt1[a], GYRO_PT1_CUTOFF_HZ, LOOP_FREQ_HZ);
+        biquad_reset(&lpf[a]);
+        biquad_set_lowpass(&lpf[a], GYRO_LPF2_CUTOFF_HZ, LOOP_FREQ_HZ);
+        biquad_reset(&dyn_notch[a]);
+        biquad_set_notch(&dyn_notch[a], 200.0f, 4.0f, LOOP_FREQ_HZ);
+    }
+
+#if DSHOT_BIDIRECTIONAL
+    rpm_filter_init(&rpm, LOOP_FREQ_HZ, RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
+    rpm_filter_set_harmonic_q(&rpm, 0u, RPM_FILTER_Q_H1);
+    rpm_filter_set_harmonic_q(&rpm, 1u, RPM_FILTER_Q_H2);
+    rpm_filter_set_harmonic_q(&rpm, 2u, RPM_FILTER_Q_H3);
+    /* Deliberately activate the maximum 4 motors x configured harmonics. */
+    rpm_filter_set_motor_hz(&rpm, 0u, 100.0f);
+    rpm_filter_set_motor_hz(&rpm, 1u, 110.0f);
+    rpm_filter_set_motor_hz(&rpm, 2u, 120.0f);
+    rpm_filter_set_motor_hz(&rpm, 3u, 130.0f);
+#endif
+
+    uint32_t max_loop_us = 0u;
+    uint32_t late_loops = 0u;
+    uint64_t loop_total_us = 0u;
+    uint32_t peak_valid[DYN_SDFT_AXIS_COUNT] = {0u};
+    dyn_sdft_peak_t peak[DYN_SDFT_AXIS_COUNT] = {{0}};
+    uint32_t last_peak_hz[DYN_SDFT_AXIS_COUNT] = {0u};
+    uint32_t last_report = time_us_32();
+    absolute_time_t deadline = get_absolute_time();
+
+    for (uint32_t n = 0; n < BENCH_SAMPLES; ++n) {
+        deadline = delayed_by_us(deadline, BENCH_SAMPLE_US);
+        const uint32_t t0 = time_us_32();
+
+#if DSHOT_BIDIRECTIONAL
+        rpm_filter_update(&rpm);
+#endif
+        for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
+            const q16_16 input = signal_next(a);
+            dyn_sdft_push(&sdft[a], input);
+
+            q16_16 v = input;
+#if DSHOT_BIDIRECTIONAL
+            v = rpm_filter_apply(&rpm, a, v);
+#endif
+#if GYRO_STATIC_NOTCH_HZ > 0
+            /* Static notch configured exactly as the flight implementation. */
+            static biquad_t static_notch[DYN_SDFT_AXIS_COUNT];
+            static bool static_ready;
+            if (!static_ready) {
+                for (uint8_t j = 0; j < DYN_SDFT_AXIS_COUNT; ++j) {
+                    biquad_reset(&static_notch[j]);
+                    biquad_set_notch(&static_notch[j], GYRO_STATIC_NOTCH_HZ,
+                                     GYRO_STATIC_NOTCH_Q, LOOP_FREQ_HZ);
+                }
+                static_ready = true;
+            }
+            v = biquad_apply(&static_notch[a], v);
+#endif
+            v = biquad_apply(&lpf[a], pt1_apply(&pt1[a], v));
+            (void)biquad_apply(&dyn_notch[a], v);
+        }
+
+        if ((n % BENCH_PEAK_DIV) == 0u) {
+            for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
+                if (dyn_sdft_get_peak(&sdft[a], &peak[a])) {
+                    ++peak_valid[a];
+                    last_peak_hz[a] = peak[a].frequency_q16 >> 16;
+                }
+            }
+        }
+
+        if ((n % BENCH_NOTCH_DIV) == 0u) {
+            for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
+                if (last_peak_hz[a] >= DYN_SDFT_MIN_BIN * LOOP_FREQ_HZ / DYN_SDFT_WINDOW &&
+                    last_peak_hz[a] <= DYN_SDFT_MAX_BIN * LOOP_FREQ_HZ / DYN_SDFT_WINDOW) {
+                    biquad_set_notch(&dyn_notch[a], (float)last_peak_hz[a],
+                                     4.0f, (float)LOOP_FREQ_HZ);
+                }
+            }
+        }
+
+        const uint32_t elapsed = time_us_32() - t0;
+        loop_total_us += elapsed;
+        if (elapsed > max_loop_us) max_loop_us = elapsed;
+
+        const uint32_t now = time_us_32();
+        if (absolute_time_diff_us(get_absolute_time(), deadline) < 0) {
+            ++late_loops;
+        }
+        busy_wait_until(deadline);
+
+        if ((uint32_t)(now - last_report) >= BENCH_REPORT_US) {
+            last_report = now;
+            /* Reporting occurs after the measured work; USB is not in the hot path. */
+            printf("progress %lu/%u loops, last-loop=%lu us, late=%lu\r\n",
+                   (unsigned long)(n + 1u), (unsigned)BENCH_SAMPLES,
+                   (unsigned long)elapsed, (unsigned long)late_loops);
+        }
+    }
+
+    printf("\r\n--- RESULTS ---\r\n");
+    printf("loop avg=%lu us max=%lu us budget=%u us late=%lu/%u (%.2f%%)\r\n",
+           (unsigned long)(loop_total_us / BENCH_SAMPLES),
+           (unsigned long)max_loop_us, (unsigned)BENCH_SAMPLE_US,
+           (unsigned long)late_loops, (unsigned)BENCH_SAMPLES,
+           100.0f * (float)late_loops / (float)BENCH_SAMPLES);
+
+    static const uint16_t expected_hz[3] = {150u, 250u, 350u};
+    for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
+        const int32_t measured = (int32_t)last_peak_hz[a];
+        const int32_t error = measured - (int32_t)expected_hz[a];
+        printf("axis %u expected=%u Hz detected=%lu Hz error=%ld Hz valid=%lu magnitude2=%llu\r\n",
+               (unsigned)a, (unsigned)expected_hz[a],
+               (unsigned long)last_peak_hz[a], (long)error,
+               (unsigned long)peak_valid[a],
+               (unsigned long long)peak[a].magnitude_squared);
+    }
+    printf("NOTE: time_us_32() has 1 us resolution; loop max/avg are coarse.\r\n");
+    printf("Benchmark finished. Reset to run again.\r\n");
+    while (true) tight_loop_contents();
+}
