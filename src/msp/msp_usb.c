@@ -236,11 +236,11 @@ static uint16_t crsf_to_pwm(uint16_t value)
  *     dshotprog <motor-index> <7|8> 12
  * This is not a general-purpose CLI implementation. */
 static bool parse_dshotprog_direction(const uint8_t *payload, uint16_t payload_len,
-                                      uint8_t *motor, uint8_t *direction)
+                                      uint8_t *motor, uint8_t *direction, bool *save)
 {
     char command[96];
     if (payload == NULL || payload_len == 0u || payload_len >= sizeof(command) ||
-        motor == NULL || direction == NULL) return false;
+        motor == NULL || direction == NULL || save == NULL) return false;
     memcpy(command, payload, payload_len);
     command[payload_len] = '\0';
 
@@ -274,6 +274,7 @@ static bool parse_dshotprog_direction(const uint8_t *payload, uint16_t payload_l
 
     *motor = (uint8_t)values[0];
     *direction = (uint8_t)values[1];
+    *save = (count == 3u);
     return true;
 }
 
@@ -873,9 +874,10 @@ static void on_msp_request(void *context,
              * the standard MSP2 CLI command channel. Return the standard
              * <total-output-len U16><flags U8><output> response. */
             uint8_t motor = 0u, direction = 0u;
+            bool save = false;
             if (version != MSP_PROTOCOL_V2 ||
-                !parse_dshotprog_direction(payload, payload_len, &motor, &direction) ||
-                !queue_motor_direction(motor, direction, true)) {
+                !parse_dshotprog_direction(payload, payload_len, &motor, &direction, &save) ||
+                !queue_motor_direction(motor, direction, save)) {
                 const uint8_t refused[3] = {0u, 0u, 1u}; /* CLI_COMMAND_FLAG_REFUSED */
                 send_response(version, command, refused, sizeof(refused), false);
                 break;
