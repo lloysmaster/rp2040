@@ -555,6 +555,16 @@ int main() {
                     &msp_snapshot.dynamic_notch_center_dhz[axis], &active);
                 if (active) msp_snapshot.dynamic_notch_active_mask |= (uint8_t)(1u << axis);
             }
+            rates_config_t active_rates;
+            attitude_get_rate_config(&active_rates);
+            msp_snapshot.rc_base_rate_dps =
+                (uint16_t)(active_rates.base_rate_dps + 0.5f);
+            msp_snapshot.rc_rate_percent =
+                (uint8_t)(active_rates.rc_rate * 100.0f + 0.5f);
+            msp_snapshot.rc_expo_percent =
+                (uint8_t)(active_rates.expo * 100.0f + 0.5f);
+            msp_snapshot.rc_super_rate_percent =
+                (uint8_t)(active_rates.super_rate * 100.0f + 0.5f);
             msp_snapshot.anti_gravity_enabled = ANTI_GRAVITY_ENABLED != 0;
             msp_snapshot.anti_gravity_config_boost_milli =
                 (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
