@@ -49,6 +49,32 @@ Motor Direction dialog does not know command `0x300D`; a Configurator build or
 host-side MSP client that sends this request is required for a graphical
 per-motor direction control. Standard MSP motor testing remains separate.
 
+
+## Graphical tool
+
+A standalone Web Serial interface is provided at
+`tools/motor-direction/index.html`. It can test individual motors using the
+existing MSP_SET_MOTOR command and program one ESC using the private MSP2
+extension above.
+
+Run it from the repository root (Chrome or Edge required):
+
+```sh
+python -m http.server 8000
+```
+
+Then open `http://localhost:8000/tools/motor-direction/`, connect to the
+flight-controller USB serial port, and confirm that the props are removed.
+The motor-test sliders are limited to a conservative range and each test
+automatically sends MOTOR_STOP after a short interval. The red stop button
+sends minimum output to all four motors. Before programming direction, stop
+the motors and select the ESC direction slot; the tool requests a save by
+default.
+
+This page is a small service utility, not a modification to the stock
+Betaflight Configurator. The stock Configurator does not expose the private
+`0x300D` extension.
+
 ## Important distinction
 
 - This operation changes the physical rotation direction stored in an ESC.
