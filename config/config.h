@@ -240,10 +240,19 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 #define GYRO_STATIC_NOTCH_Q 4.0f
 #endif
 
+// Diagnóstico de bucle completo: compilar por separado; no habilita hardware de motor.
+#ifndef CONTROL_LOOP_DIAGNOSTIC_MODE
+#define CONTROL_LOOP_DIAGNOSTIC_MODE 0
+#endif
+
 // Dynamic Notch basado en SDFT. Se integra pero permanece apagado hasta
 // validar su comportamiento con vibraciones reales de motores.
 #ifndef DYNAMIC_NOTCH_ENABLED
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#define DYNAMIC_NOTCH_ENABLED 1
+#else
 #define DYNAMIC_NOTCH_ENABLED 0
+#endif
 #endif
 #ifndef DYNAMIC_NOTCH_MIN_HZ
 #define DYNAMIC_NOTCH_MIN_HZ 130u
