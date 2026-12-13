@@ -115,7 +115,7 @@ bool dyn_sdft_get_peak(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak) {
 
         const int64_t denominator = (int64_t)m0 - (int64_t)(2u * m1) + (int64_t)m2;
         if (denominator < 0) {
-            const int64_t numerator = ((int64_t)m0 - (int64_t)m2) << 15;
+            const int64_t numerator = ((int64_t)m0 - (int64_t)m2) * 32768;
             int64_t fraction_q15 = numerator / denominator;
             if (fraction_q15 > 16384) fraction_q15 = 16384;
             if (fraction_q15 < -16384) fraction_q15 = -16384;
