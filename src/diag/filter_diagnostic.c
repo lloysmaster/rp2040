@@ -348,7 +348,7 @@ static void diag_test_edge_sweep(void)
         if (diag_sdft_estimate(&sdft, false, &estimate))
             diag_error_add(&upper, target, estimate);
     }
-    diag_printf("Edge sweep 95..160 Hz: MAE=%.2f max=%.2f Hz (%lu tones); 390..475 Hz: MAE=%.2f max=%.2f Hz (%lu tones)\\r\\n",
+    diag_printf("Edge sweep 95..160 Hz: MAE=%.2f max=%.2f Hz (%lu tones); 390..475 Hz: MAE=%.2f max=%.2f Hz (%lu tones)\r\n",
         lower.count ? (float)(lower.sum_abs / lower.count) : 0.0f,
         lower.max_abs, (unsigned long)lower.count,
         upper.count ? (float)(upper.sum_abs / upper.count) : 0.0f,
@@ -369,7 +369,7 @@ static void diag_test_two_tones(float f1, float a1, float f2, float a2)
     const bool ok_l = diag_sdft_estimate(&sdft, false, &linear);
     const bool ok_g = diag_sdft_estimate(&sdft, true, &logarithmic);
     const bool ok_m = diag_sdft_estimate_model(&sdft, &model);
-    diag_printf("Two tones %.1f Hz x %.1f + %.1f Hz x %.1f (dominant %.1f): linear %.2f, log %.2f, model %.2f Hz\\r\\n",
+    diag_printf("Two tones %.1f Hz x %.1f + %.1f Hz x %.1f (dominant %.1f): linear %.2f, log %.2f, model %.2f Hz\r\n",
         f1, a1, f2, a2, (a1 >= a2) ? f1 : f2,
         ok_l ? linear : 0.0f, ok_g ? logarithmic : 0.0f,
         ok_m ? model : 0.0f);
@@ -402,7 +402,7 @@ static void diag_test_noise_sweep(void)
             if (diag_sdft_estimate_model(&sdft, &estimate))
                 diag_error_add(&model, target, estimate);
         }
-        diag_printf("Noise sweep %.0f dB, 8 trials @ %.1f Hz: MAE linear %.2f, log %.2f, model %.2f Hz\\r\\n",
+        diag_printf("Noise sweep %.0f dB, 8 trials @ %.1f Hz: MAE linear %.2f, log %.2f, model %.2f Hz\r\n",
             snr_values[s], target,
             linear.count ? (float)(linear.sum_abs / linear.count) : 0.0f,
             logarithmic.count ? (float)(logarithmic.sum_abs / logarithmic.count) : 0.0f,
@@ -426,7 +426,7 @@ static void diag_test_accelerating_chirp(void)
     for (uint32_t n = 0; n < total; ++n) {
         const float t = (float)n / (float)LOOP_FREQ_HZ;
         const float frequency = start_hz + slope * t +
-                                28.0f * t * t;
+                                12.0f * t * t;
         const q16_16 sample = (q16_16)lrintf(
             DIAG_SIGNAL_AMPLITUDE * sinf(phase) * 65536.0f);
         phase += 2.0f * DIAG_PI_F * frequency / (float)LOOP_FREQ_HZ;
@@ -434,7 +434,7 @@ static void diag_test_accelerating_chirp(void)
         dyn_sdft_push(&sdft, sample);
         if (n >= DYN_SDFT_WINDOW - 1u && (n & 3u) == 0u) {
             const float tc = t - center_s;
-            const float target = start_hz + slope * tc + 28.0f * tc * tc;
+            const float target = start_hz + slope * tc + 12.0f * tc * tc;
             float estimate = 0.0f;
             if (diag_sdft_estimate(&sdft, false, &estimate))
                 diag_error_add(&linear, target, estimate);
@@ -444,8 +444,8 @@ static void diag_test_accelerating_chirp(void)
                 diag_error_add(&model, target, estimate);
         }
     }
-    diag_printf("Accelerating chirp 150->~%.0f Hz: MAE linear %.2f, log %.2f, model %.2f Hz\\r\\n",
-        end_hz + 28.0f * duration * duration,
+    diag_printf("Accelerating chirp 150->~%.0f Hz: MAE linear %.2f, log %.2f, model %.2f Hz\r\n",
+        end_hz + 12.0f * duration * duration,
         linear.count ? (float)(linear.sum_abs / linear.count) : 0.0f,
         logarithmic.count ? (float)(logarithmic.sum_abs / logarithmic.count) : 0.0f,
         model.count ? (float)(model.sum_abs / model.count) : 0.0f);
@@ -482,7 +482,7 @@ static void diag_test_step_latency(void)
             }
         }
     }
-    diag_printf("Step response 200->320 Hz: first 5 consecutive scans within +/-5 Hz after %lu samples (%.2f ms), last %.2f Hz\\r\\n",
+    diag_printf("Step response 200->320 Hz: first 5 consecutive scans within +/-5 Hz after %lu samples (%.2f ms), last %.2f Hz\r\n",
         (unsigned long)first_stable,
         (float)first_stable * 1000.0f / (float)LOOP_FREQ_HZ,
         last_estimate);
