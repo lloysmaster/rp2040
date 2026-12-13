@@ -27,8 +27,11 @@ general Betaflight CLI implementation. The earlier private RP2040 command
 - The request is queued by Core 1 and executed by Core 0, which owns PIO/DShot.
 - Any active MSP motor-test override is stopped before ESC programming.
 - All four outputs are sent MOTOR_STOP before and after programming.
-- Each direction/save DShot command is sent ten times with the telemetry bit set;
-  the ESC is allowed 35 ms after SAVE_SETTINGS to complete its nonvolatile write.
+- The firmware first sends MOTOR_STOP to all ESCs for 10 ms. Each direction/save
+  command is then sent ten times at 1 ms intervals, with MOTOR_STOP sent to every
+  non-target ESC and the telemetry bit set. The ESC is allowed 35 ms after
+  SAVE_SETTINGS to complete its nonvolatile write. For index 255, the command is
+  broadcast to all four ESCs in each repetition.
 
 ## Important distinction
 
