@@ -163,8 +163,8 @@ static void diag_benchmark_gyro_filters(void)
     for (uint32_t n = 0; n < DIAG_BENCH_ITERATIONS; ++n) {
         for (uint8_t axis = 0; axis < 3u; ++axis) {
             q16_16 value = biquad_apply(&static_notch[axis], input);
-            value = pt1_apply(&diag_combined_pt1[axis], value);
-            value = biquad_apply(&diag_combined_lowpass[axis], value);
+            value = pt1_apply(&pt1[axis], value);
+            value = biquad_apply(&lowpass[axis], value);
             sink ^= value;
         }
     }
