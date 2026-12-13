@@ -563,8 +563,10 @@ int main() {
                 (uint8_t)(active_rates.rc_rate * 100.0f + 0.5f);
             msp_snapshot.rc_expo_percent =
                 (uint8_t)(active_rates.expo * 100.0f + 0.5f);
-            msp_snapshot.rc_super_rate_percent =
-                (uint8_t)(active_rates.super_rate * 100.0f + 0.5f);
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                msp_snapshot.rc_super_rate_percent[axis] =
+                    (uint8_t)(active_rates.super_rate[axis] * 100.0f + 0.5f);
+            }
             msp_snapshot.anti_gravity_enabled = ANTI_GRAVITY_ENABLED != 0;
             msp_snapshot.anti_gravity_config_boost_milli =
                 (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
