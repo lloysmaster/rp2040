@@ -377,7 +377,8 @@ int main() {
                                          &direction_command,
                                          &direction_save)) {
             const bool direction_safe =
-                !esc_armed && !msp_motor_test_active && pin.dshot_ok &&
+                msp_usb_is_connected() && !esc_armed &&
+                !msp_motor_test_active && pin.dshot_ok &&
                 (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low));
             if (direction_safe) {
                 for (uint8_t motor = 0u; motor < 4u; ++motor) {
