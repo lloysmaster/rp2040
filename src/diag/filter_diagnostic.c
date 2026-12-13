@@ -7,6 +7,8 @@
 #include <string.h>
 
 #include "config/config.h"
+
+#if FILTER_DIAGNOSTIC_MODE
 #include "control/dynamic_sdft.h"
 #include "control/gyro_filter.h"
 #include "control/rpm_filter.h"
@@ -345,3 +347,5 @@ void filter_diagnostic_run(void)
         tight_loop_contents();
     }
 }
+
+#endif /* FILTER_DIAGNOSTIC_MODE */
