@@ -150,10 +150,11 @@ static void test_parser_basic(void)
     host_tx_len = 0u;
     msp_parser_feed(&parser, f2, filter_n, on_msp_request, NULL);
     CHECK(host_tx_len == 9u + 17u, "RP2040_FILTER_STATUS len=%u", host_tx_len);
-    CHECK(host_tx[2] == '>' && host_tx[8] == 17u, "RP2040_FILTER_STATUS v2 framing");
-    CHECK(host_tx[9] == 1u && host_tx[10] == 0x05u, "filter schema/mask");
-    CHECK(host_tx[11] == 1u && host_tx[12] == 0xC6u && host_tx[13] == 0x06u &&
-          host_tx[14] == 0xA4u && host_tx[15] == 0x06u, "roll notch frequencies");
+    CHECK(host_tx[2] == '>' && host_tx[6] == 17u && host_tx[7] == 0u,
+          "RP2040_FILTER_STATUS v2 framing");
+    CHECK(host_tx[8] == 1u && host_tx[9] == 0x05u, "filter schema/mask");
+    CHECK(host_tx[10] == 1u && host_tx[11] == 0xC6u && host_tx[12] == 0x06u &&
+          host_tx[13] == 0xA4u && host_tx[14] == 0x06u, "roll notch frequencies");
     CHECK(msp_crc8_dvb_s2(&host_tx[3], 22u) == host_tx[25], "filter status CRC");
 
     /* payload sobredimensionado: se descarta sin respuesta */
