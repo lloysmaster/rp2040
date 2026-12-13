@@ -14,7 +14,7 @@
 #define RATE_TABLE_SCALE (RATE_TABLE_SIZE * 65536u)
 
 static rates_config_t active_config;
-static int32_t rate_table[RATE_TABLE_SIZE + 1u];
+static int32_t rate_table[3][RATE_TABLE_SIZE + 1u];
 static uint16_t cached_channel[3] = { UINT16_MAX, UINT16_MAX, UINT16_MAX };
 static float cached_rate[3];
 
@@ -24,31 +24,39 @@ static bool config_valid(const rates_config_t *c)
         !isfinite(c->base_rate_dps) ||
         !isfinite(c->rc_rate) ||
         !isfinite(c->expo) ||
-        !isfinite(c->super_rate)) return false;
+        !isfinite(c->super_rate[0]) ||
+        !isfinite(c->super_rate[1]) ||
+        !isfinite(c->super_rate[2])) return false;
 
     if (c->base_rate_dps <= 0.0f || c->base_rate_dps > 2000.0f ||
         c->rc_rate <= 0.0f || c->rc_rate > 2.0f ||
-        c->expo < 0.0f || c->expo > 1.0f ||
-        c->super_rate < 0.0f || c->super_rate > 0.95f) return false;
+        c->expo < 0.0f || c->expo > 1.0f) return false;
 
-    /* Keep commanded rates below the gyro's usable range. */
-    const float max_dps = c->base_rate_dps * c->rc_rate /
-                          (1.0f - c->super_rate);
-    return max_dps < (0.85f * GYRO_FULL_SCALE_DPS);
-}
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        if (c->super_rate[axis] < 0.0f || c->super_rate[axis] > 0.95f)
+            return false;
+        const float max_dps = c->base_rate_dps * c->rc_rate /
+                              (1.0f - c->super_rate[axis]);
+        if (max_dps >= (0.85f * GYRO_FULL_SCALE_DPS)) return false;
+    }
+    return true;
+
+ }
 
 static void rebuild_table(void)
 {
     const float base_rad_s = active_config.base_rate_dps * 0.017453292519943295f;
 
-    for (uint32_t i = 0u; i <= RATE_TABLE_SIZE; ++i) {
-        const float x = (float)i / (float)RATE_TABLE_SIZE;
-        const float expo = x * (1.0f - active_config.expo +
-                                active_config.expo * x * x);
-        const float denominator = 1.0f - x * active_config.super_rate;
-        const float rate = active_config.rc_rate * expo / denominator *
-                           base_rad_s;
-        rate_table[i] = (int32_t)lrintf(rate * 65536.0f);
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        for (uint32_t i = 0u; i <= RATE_TABLE_SIZE; ++i) {
+            const float x = (float)i / (float)RATE_TABLE_SIZE;
+            const float expo = x * (1.0f - active_config.expo +
+                                    active_config.expo * x * x);
+            const float denominator = 1.0f - x * active_config.super_rate[axis];
+            const float rate = active_config.rc_rate * expo / denominator *
+                               base_rad_s;
+            rate_table[axis][i] = (int32_t)lrintf(rate * 65536.0f);
+        }
     }
 
     for (uint8_t axis = 0u; axis < 3u; ++axis)
@@ -65,7 +73,10 @@ void rates_init(float base_rate_dps, float rc_rate, float expo, float super_rate
     if (config_valid(&defaults)) {
         active_config = defaults;
     } else {
-        active_config = (rates_config_t){ 200.0f, 1.0f, 0.0f, 0.0f };
+        active_config = (rates_config_t){
+            .base_rate_dps = 200.0f, .rc_rate = 1.0f, .expo = 0.0f,
+            .super_rate = {0.0f, 0.0f, 0.0f}
+        };
     }
     rebuild_table();
 }
@@ -103,13 +114,13 @@ float rates_get_axis(uint8_t axis, uint16_t channel)
     const uint32_t position = (uint32_t)(((uint64_t)offset * RATE_TABLE_SCALE) / span);
     int32_t value;
     if (position >= RATE_TABLE_SCALE) {
-        value = rate_table[RATE_TABLE_SIZE];
+        value = rate_table[axis][RATE_TABLE_SIZE];
     } else {
         const uint32_t index = position >> 16;
         const uint32_t fraction = position & 0xFFFFu;
-        const int64_t difference = (int64_t)rate_table[index + 1u] -
-                                   (int64_t)rate_table[index];
-        value = rate_table[index] +
+        const int64_t difference = (int64_t)rate_table[axis][index + 1u] -
+                                   (int64_t)rate_table[axis][index];
+        value = rate_table[axis][index] +
                 (int32_t)((difference * fraction) >> 16);
     }
     if (negative) value = -value;
