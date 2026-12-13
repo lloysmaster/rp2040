@@ -111,8 +111,9 @@ static void loop_diag_run_stage(float injected_hz,
         axis_sin[axis] = sinf(axis_phase[axis]);
         axis_cos[axis] = cosf(axis_phase[axis]);
     }
+    const uint32_t drdy_start_count = loop_diag_drdy_count;
+    *drdy_seen = drdy_start_count;
     const uint32_t stage_start_us = time_us_32();
-    const uint32_t drdy_start_count = *drdy_seen;
     uint32_t sample_acquisition_us = 0u;
     uint32_t last_drdy_us = time_us_32();
     uint32_t block_samples = 0u;
