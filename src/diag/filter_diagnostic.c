@@ -169,10 +169,25 @@ static void diag_benchmark_gyro_filters(void)
         }
     }
     const uint32_t elapsed = time_us_32() - start;
-    diag_printf("PT1 + static notch + biquad LPF (3 axes): %lu us, %.3f us/control-sample (sink=%ld)\r\n",
+    diag_printf("Static notch + PT1 + biquad LPF (3 axes): %lu us, %.3f us/control-sample (sink=%ld)\r\n",
                 (unsigned long)elapsed,
                 (float)elapsed * 1000.0f / (float)DIAG_BENCH_ITERATIONS,
                 (long)sink);
+}
+
+static void diag_benchmark_notch_retune(void)
+{
+    biquad_t notch;
+    biquad_reset(&notch);
+    uint32_t start = time_us_32();
+    for (uint32_t n = 0; n < DIAG_BENCH_PEAK_ITERATIONS; ++n) {
+        const float center_hz = 180.0f + (float)(n % 500u) * 0.25f;
+        biquad_set_notch(&notch, center_hz, 5.0f, (float)LOOP_FREQ_HZ);
+    }
+    const uint32_t elapsed = time_us_32() - start;
+    diag_printf("Biquad notch coefficient retune: %lu us total, %.3f us/update\\r\\n",
+                (unsigned long)elapsed,
+                (float)elapsed * 1000.0f / (float)DIAG_BENCH_PEAK_ITERATIONS);
 }
 
 static void diag_benchmark_combined_filter_path(void)
@@ -237,7 +252,7 @@ static void diag_benchmark_combined_filter_path(void)
     const float average_us = (float)total_us / (float)DIAG_BENCH_ITERATIONS;
     const float budget_pct = average_us * 100.0f / (float)TARGET_LOOP_US;
     const float max_block_average_us = (float)max_block_us / (float)block_size;
-    diag_printf("Combined SDFT(3 axes) + RPM + static notch + PT1 + LPF: %.3f us/sample avg, %.3f us/sample worst 64-sample block\\r\\n",
+    diag_printf("Combined SDFT(3 axes) + RPM + one extra notch + PT1 + LPF: %.3f us/sample avg, %.3f us/sample worst 64-sample block\\r\\n",
                 average_us, max_block_average_us);
     diag_printf("Estimated filter-only budget: %.2f%% of %u us (sink=%ld)\\r\\n",
                 budget_pct, (unsigned)TARGET_LOOP_US, (long)sink);
@@ -313,9 +328,10 @@ void filter_diagnostic_run(void)
     diag_printf("\r\n[2] SDFT execution cost\r\n");
     diag_benchmark_sdft();
 
-    diag_printf("\r\n[3] Existing gyro-filter execution cost\r\n");
+    diag_printf("\r\n[3] Gyro-filter stages (includes one example notch)\r\n");
     diag_benchmark_gyro_filters();
     diag_measure_notch_attenuation();
+    diag_benchmark_notch_retune();
 
     diag_printf("\r\n[4] RPM-filter execution cost\r\n");
     diag_benchmark_rpm_filter();
