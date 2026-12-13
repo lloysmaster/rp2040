@@ -2,7 +2,7 @@
 
 #include <stddef.h>
 #include <string.h>
-#include "pico/platform.h"
+#include "pico.h"
 
 /* exp(-j * 2*pi*k/N), Q2.30, for N=72 and bins 4..16.
  * Constants are generated offline; no trigonometry is used at runtime.
