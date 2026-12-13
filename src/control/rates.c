@@ -101,14 +101,17 @@ float rates_get_axis(uint8_t axis, uint16_t channel)
 
     /* Position in the table, Q16.16; division happens only on RC updates. */
     const uint32_t position = (uint32_t)(((uint64_t)offset * RATE_TABLE_SCALE) / span);
-    uint32_t index = position >> 16;
-    const uint32_t fraction = position & 0xFFFFu;
-    if (index >= RATE_TABLE_SIZE) index = RATE_TABLE_SIZE - 1u;
-
-    const int64_t difference = (int64_t)rate_table[index + 1u] -
-                               (int64_t)rate_table[index];
-    int32_t value = rate_table[index] +
-                    (int32_t)((difference * fraction) >> 16);
+    int32_t value;
+    if (position >= RATE_TABLE_SCALE) {
+        value = rate_table[RATE_TABLE_SIZE];
+    } else {
+        const uint32_t index = position >> 16;
+        const uint32_t fraction = position & 0xFFFFu;
+        const int64_t difference = (int64_t)rate_table[index + 1u] -
+                                   (int64_t)rate_table[index];
+        value = rate_table[index] +
+                (int32_t)((difference * fraction) >> 16);
+    }
     if (negative) value = -value;
 
     cached_channel[axis] = channel;
