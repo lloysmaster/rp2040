@@ -307,7 +307,7 @@ Las respuestas de `ANALOG(110)`, `VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `
 
 ## Pruebas de PC
 
-`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, `FILTER_CONFIG`, extensiones MSP2 `0x300B`/`0x300C` y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
 
 ```
 gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \\
