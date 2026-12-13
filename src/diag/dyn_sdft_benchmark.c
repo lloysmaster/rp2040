@@ -221,12 +221,12 @@ int main(void)
            (unsigned long)max_loop_us, (unsigned)BENCH_SAMPLE_US,
            (unsigned long)late_loops, (unsigned)BENCH_SAMPLES,
            100.0f * (float)late_loops / (float)BENCH_SAMPLES);
-    printf("SDFT push 3 axes avg=%lu us max=%lu us; filter chain avg=%lu us max=%lu us\\r\\n",
+    printf("SDFT push 3 axes avg=%lu us max=%lu us; filter chain avg=%lu us max=%lu us\r\n",
            (unsigned long)(sdft_push_total_us / BENCH_SAMPLES),
            (unsigned long)sdft_push_max_us,
            (unsigned long)(filter_total_us / BENCH_SAMPLES),
            (unsigned long)filter_max_us);
-    printf("peak scan avg/loop=%lu us max=%lu us (every %u loops); notch coeff avg/loop=%lu us max=%lu us (every %u loops)\\r\\n",
+    printf("peak scan avg/loop=%lu us max=%lu us (every %u loops); notch coeff avg/loop=%lu us max=%lu us (every %u loops)\r\n",
            (unsigned long)(peak_total_us / BENCH_SAMPLES),
            (unsigned long)peak_max_us, (unsigned)BENCH_PEAK_DIV,
            (unsigned long)(notch_update_total_us / BENCH_SAMPLES),
@@ -238,7 +238,7 @@ int main(void)
             (uint32_t)(((uint64_t)peak[a].frequency_q16 * 100u) / 65536u);
         const int32_t error_centi_hz =
             (int32_t)detected_centi_hz - (int32_t)expected_hz[a] * 100;
-        printf("axis %u expected=%u Hz detected=%lu.%02lu Hz error=%ld cHz valid=%lu magnitude2=%llu\\r\\n",
+        printf("axis %u expected=%u Hz detected=%lu.%02lu Hz error=%ld cHz valid=%lu magnitude2=%llu\r\n",
                (unsigned)a, (unsigned)expected_hz[a],
                (unsigned long)(detected_centi_hz / 100u),
                (unsigned long)(detected_centi_hz % 100u),
