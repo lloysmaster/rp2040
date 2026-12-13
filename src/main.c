@@ -382,9 +382,11 @@ int main() {
         if (msp_usb_take_motor_direction(&direction_motor,
                                          &direction_command,
                                          &direction_save)) {
+            /* The Betaflight direction wizard may have been using MSP motor
+             * test output. ESC programming takes ownership and first stops it. */
+            msp_motor_test_active = false;
             const bool direction_safe =
-                msp_usb_is_connected() && !esc_armed &&
-                !msp_motor_test_active && pin.dshot_ok &&
+                msp_usb_is_connected() && !esc_armed && pin.dshot_ok &&
                 (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low));
             if (direction_safe) {
                 for (uint8_t motor = 0u; motor < 4u; ++motor) {
