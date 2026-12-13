@@ -20,7 +20,7 @@ static uint8_t g_who_am_i;
 static mpu_calibration_t g_cal;
 static int16_t g_last_gyro_raw[3];
 
-static q16_16 float_to_q16(float value) {
+static q16_16 __not_in_flash_func(float_to_q16)(float value) {
     return (q16_16)(value * 65536.0f);
 }
 
@@ -49,7 +49,7 @@ static bool mpu_gyro_sensitivity_in_band(float lsb_per_dps, uint16_t full_scale_
     return lsb_per_dps > 0.0f && magnitude <= GYRO_SENSITIVITY_MAX_DEVIATION;
 }
 
-static void mpu_accel_to_fixed(const int16_t raw[3], q16_16 *output) {
+static void __not_in_flash_func(mpu_accel_to_fixed)(const int16_t raw[3], q16_16 *output) {
     // Aplicamos rotación de 90° a la derecha (Yaw +90°)
     float corrected_x = -((float)raw[1] - g_cal.accel_bias_lsb[1]);
     float corrected_y = -((float)raw[0] - g_cal.accel_bias_lsb[0]);
@@ -77,7 +77,7 @@ static void mpu_gyro_to_fixed(const int16_t raw[3], q16_16 *output) {
     output[1] = float_to_q16(corrected_y * inv_sensitivity);
     output[2] = float_to_q16(corrected_z * inv_sensitivity);
 }
-static void mpu_decode_raw(const uint8_t raw[6], int16_t out[3]) {
+static void __not_in_flash_func(mpu_decode_raw)(const uint8_t raw[6], int16_t out[3]) {
     out[0] = (int16_t)(((uint16_t)raw[0] << 8) | raw[1]);
     out[1] = (int16_t)(((uint16_t)raw[2] << 8) | raw[3]);
     out[2] = (int16_t)(((uint16_t)raw[4] << 8) | raw[5]);
@@ -180,7 +180,7 @@ void mpu_write(uint8_t reg, uint8_t data) {
     spi_set_baudrate(g_cfg->spi, MPU_SPI_READ_HZ);
 }
 
-void mpu_read(uint8_t reg, uint8_t *buf, uint8_t len) {
+void __not_in_flash_func(mpu_read)(uint8_t reg, uint8_t *buf, uint8_t len) {
     uint8_t addr = reg | 0x80; // MSB 1 para lectura
     
     gpio_put(g_cfg->pin_cs, 0);
@@ -290,7 +290,7 @@ static int16_t g_accel_last[3];
 static float g_avg_gyro[3];   // último promedio, en ejes del sensor y sin sesgo restado
 static uint8_t g_sum_count;
 
-void mpu_accumulate_gyro(void) {
+void __not_in_flash_func(mpu_accumulate_gyro)(void) {
     uint8_t raw[6];
     int16_t gyro_raw[3];
     mpu_read(MPU_REG_GYRO_XOUT_H, raw, sizeof(raw));
@@ -299,7 +299,7 @@ void mpu_accumulate_gyro(void) {
     ++g_sum_count;
 }
 
-void mpu_accumulate_imu(void) {
+void __not_in_flash_func(mpu_accumulate_imu)(void) {
     uint8_t raw[14];
     int16_t gyro_raw[3];
     mpu_read(MPU_REG_ACCEL_XOUT_H, raw, sizeof(raw));
@@ -309,7 +309,7 @@ void mpu_accumulate_imu(void) {
     ++g_sum_count;
 }
 
-void mpu_take_averaged_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output) {
+void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_16 *gyro_output) {
     const float inv_n = 1.0f / (float)(g_sum_count ? g_sum_count : 1);
     const float inv_sensitivity = (1.0f / g_gyro_sensitivity) * DEG_TO_RAD_F;
 
