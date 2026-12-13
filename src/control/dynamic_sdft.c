@@ -87,14 +87,13 @@ bool dyn_sdft_get_peak(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak) {
         return false;
     }
 
-    /* End bins are excluded because interpolation needs both neighbors. */
-    uint8_t best = 1u;
+    uint8_t best = 0u;
     uint64_t best_mag = 0u;
     uint64_t mags[DYN_SDFT_BIN_COUNT];
 
     for (uint8_t i = 0; i < DYN_SDFT_BIN_COUNT; ++i) {
         mags[i] = magnitude_squared(&sdft->bins[i]);
-        if (i > 0u && i + 1u < DYN_SDFT_BIN_COUNT && mags[i] > best_mag) {
+        if (mags[i] > best_mag) {
             best_mag = mags[i];
             best = i;
         }
@@ -103,23 +102,25 @@ bool dyn_sdft_get_peak(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak) {
     if (best_mag == 0u) return false;
 
     /* Scale magnitudes before the parabolic division to bound its numerator. */
-    uint64_t m0 = mags[best - 1u];
-    uint64_t m1 = mags[best];
-    uint64_t m2 = mags[best + 1u];
-    while (m0 > 0x3FFFFFFFu || m1 > 0x3FFFFFFFu || m2 > 0x3FFFFFFFu) {
-        m0 >>= 1;
-        m1 >>= 1;
-        m2 >>= 1;
-    }
-
-    const int64_t denominator = (int64_t)m0 - (int64_t)(2u * m1) + (int64_t)m2;
     int32_t fraction_q16 = 0;
-    if (denominator < 0) {
-        const int64_t numerator = ((int64_t)m0 - (int64_t)m2) << 15;
-        int64_t fraction_q15 = numerator / denominator;
-        if (fraction_q15 > 16384) fraction_q15 = 16384;
-        if (fraction_q15 < -16384) fraction_q15 = -16384;
-        fraction_q16 = (int32_t)(fraction_q15 * 2);
+    if (best > 0u && best + 1u < DYN_SDFT_BIN_COUNT) {
+        uint64_t m0 = mags[best - 1u];
+        uint64_t m1 = mags[best];
+        uint64_t m2 = mags[best + 1u];
+        while (m0 > 0x3FFFFFFFu || m1 > 0x3FFFFFFFu || m2 > 0x3FFFFFFFu) {
+            m0 >>= 1;
+            m1 >>= 1;
+            m2 >>= 1;
+        }
+
+        const int64_t denominator = (int64_t)m0 - (int64_t)(2u * m1) + (int64_t)m2;
+        if (denominator < 0) {
+            const int64_t numerator = ((int64_t)m0 - (int64_t)m2) << 15;
+            int64_t fraction_q15 = numerator / denominator;
+            if (fraction_q15 > 16384) fraction_q15 = 16384;
+            if (fraction_q15 < -16384) fraction_q15 = -16384;
+            fraction_q16 = (int32_t)(fraction_q15 * 2);
+        }
     }
 
     const uint32_t bin_q16 =
