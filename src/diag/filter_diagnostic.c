@@ -906,12 +906,12 @@ static void diag_test_live_gyro_path(void)
         max_block_count = block_samples;
     }
     if (drdy_timeout) {
-        diag_printf("ERROR: MPU DRDY stopped for 100 ms; test aborted safely after %lu samples.\\r\\n",
+        diag_printf("ERROR: MPU DRDY stopped for 100 ms; test aborted safely after %lu samples.\r\n",
                     (unsigned long)samples);
     }
     if (samples == 0u) {
         gpio_set_irq_enabled(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, false);
-        diag_printf("No gyro samples collected; live benchmark skipped.\\r\\n");
+        diag_printf("No gyro samples collected; live benchmark skipped.\r\n");
         return;
     }
 
