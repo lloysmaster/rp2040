@@ -1251,6 +1251,7 @@ static void msp_usb_core1(void)
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
         if (!connected) {
             __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+            __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
         }
         consume_snapshots();
 
