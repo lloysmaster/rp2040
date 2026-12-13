@@ -443,6 +443,41 @@ bool dshot_is_armed(void)
     return s_initialized && s_armed;
 }
 
+/*
+ * Programa un unico ESC sin alterar el protocolo ni la temporizacion del lazo
+ * de vuelo. Los comandos de direccion y SAVE_SETTINGS requieren varias tramas
+ * consecutivas; se envian 10 (Betaflight usa 10) con separacion de 1 ms.
+ * El llamador debe garantizar motores detenidos y firmware desarmado.
+ */
+bool dshot_set_motor_direction(uint8_t motor, uint8_t direction_command, bool save)
+{
+    if (!s_initialized || s_armed || motor >= DSHOT_MOTOR_COUNT ||
+        (direction_command != DSHOT_CMD_SPIN_DIRECTION_1 &&
+         direction_command != DSHOT_CMD_SPIN_DIRECTION_2)) {
+        return false;
+    }
+
+    for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
+        if (!dshot_send_raw_packet(motor, direction_command, true)) {
+            return false;
+        }
+        sleep_ms(1u);
+    }
+
+    if (save) {
+        for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
+            if (!dshot_send_raw_packet(motor, DSHOT_CMD_SAVE_SETTINGS, true)) {
+                return false;
+            }
+            sleep_ms(1u);
+        }
+        /* El ESC necesita al menos 35 ms para escribir su memoria no volatil. */
+        sleep_ms(35u);
+    }
+
+    return true;
+}
+
 bool dshot_send_command(uint16_t command)
 {
     if (!s_initialized || command > 47u) {
