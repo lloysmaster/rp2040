@@ -1,4 +1,5 @@
 #include "mixer.h"
+#include "pico/platform.h"
 #include "hal/esc/dshot.h"
 
 void mixer_init(void) {
@@ -8,7 +9,7 @@ static inline int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-void mixer_mix(const attitude_cmd_t *attitude, mixer_output_t *output) {
+void __not_in_flash_func(mixer_mix)(const attitude_cmd_t *attitude, mixer_output_t *output) {
     if (attitude == 0 || output == 0) {
         return;
     }
