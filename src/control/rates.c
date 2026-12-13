@@ -100,7 +100,7 @@ float rates_get_axis(uint8_t axis, uint16_t channel)
         : (uint32_t)(CRSF_CHANNEL_MAX - CRSF_CHANNEL_MID);
 
     /* Position in the table, Q16.16; division happens only on RC updates. */
-    const uint32_t position = (offset * RATE_TABLE_SCALE) / span;
+    const uint32_t position = (uint32_t)(((uint64_t)offset * RATE_TABLE_SCALE) / span);
     uint32_t index = position >> 16;
     const uint32_t fraction = position & 0xFFFFu;
     if (index >= RATE_TABLE_SIZE) index = RATE_TABLE_SIZE - 1u;
