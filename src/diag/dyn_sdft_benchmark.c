@@ -22,7 +22,6 @@
 #define BENCH_SAMPLES         (LOOP_FREQ_HZ * 3u)
 #define BENCH_PEAK_DIV        8u
 #define BENCH_NOTCH_DIV       16u
-#define BENCH_REPORT_US       1000000u
 #define BENCH_SIGNAL_AMPL_Q16 (16384)
 
 static const int16_t sine_q15[64] = {
@@ -52,11 +51,6 @@ static q16_16 signal_next(uint8_t axis)
     osc[axis].phase += osc[axis].increment;
     const uint8_t index = (uint8_t)(osc[axis].phase >> 26);
     return (q16_16)(((int32_t)sine_q15[index] * BENCH_SIGNAL_AMPL_Q16) / 32767);
-}
-
-static uint32_t abs_diff_u32(uint32_t a, uint32_t b)
-{
-    return (a >= b) ? (a - b) : (b - a);
 }
 
 static void clock_setup(void)
@@ -119,7 +113,6 @@ int main(void)
     uint32_t peak_valid[DYN_SDFT_AXIS_COUNT] = {0u};
     dyn_sdft_peak_t peak[DYN_SDFT_AXIS_COUNT] = {{0}};
     uint32_t last_peak_hz[DYN_SDFT_AXIS_COUNT] = {0u};
-    uint32_t last_report = time_us_32();
     absolute_time_t deadline = get_absolute_time();
 
     for (uint32_t n = 0; n < BENCH_SAMPLES; ++n) {
