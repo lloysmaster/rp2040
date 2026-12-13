@@ -79,11 +79,11 @@ label{display:block;margin:8px 0}
 (() => {
   const $ = (id) => document.getElementById(id);
   let port = null, reader = null, writer = null, readTask = null;
-  let rx = new Uint8Array(0), pending = new Map(), testBusy = false;
+  let rx = new Uint8Array(0), pending = new Map(), testBusy = false, testStopTimer = null;
   const status = (s) => { $("status").textContent = s; };
   const setConnected = (yes) => {
     $("connect").disabled = yes; $("disconnect").disabled = !yes;
-    $("stop").disabled = !yes; $("apply").disabled = !yes;
+    $("stop").disabled = !yes; $("apply").disabled = !yes || !$("propsOff").checked;
     $("connection").textContent = yes ? "USB conectado" : "Desconectado";
   };
   const crc8 = (data) => {
@@ -162,12 +162,17 @@ label{display:block;margin:8px 0}
   }
   async function testMotor(index,value) {
     if(!writer || testBusy) return;
+    if(!$("propsOff").checked){status("Confirmá que retiraste las hélices antes de probar motores.");return;}
     testBusy=true;
     try {
       const vals=[1000,1000,1000,1000]; vals[index]=Number(value);
       const payload=new Uint8Array(vals.flatMap(u16));
       await request(214,payload,false);
-      status(value==="1000" ? "Motor detenido." : "Prueba activa en M"+(index+1)+".");
+      if(testStopTimer) clearTimeout(testStopTimer);
+      if(value!=="1000") {
+        testStopTimer=setTimeout(()=>stopAll().catch(e=>status(e.message)),900);
+      }
+      status(value==="1000" ? "Motor detenido." : "Prueba activa brevemente en M"+(index+1)+". Se detendrá automáticamente.");
     } catch(e){status(e.message);}
     finally{testBusy=false;}
   }
@@ -212,7 +217,10 @@ label{display:block;margin:8px 0}
       status("Solicitud de programación aceptada por MSP2. Esperá unos segundos y luego probá el motor para verificar físicamente el sentido. La respuesta confirma la recepción, no una lectura de retorno del ESC.");
     }catch(e){status("No se pudo programar: "+e.message);}
   });
-  $("propsOff").addEventListener("change",()=>{$("apply").disabled=!port || !$("propsOff").checked;});
+  $("propsOff").addEventListener("change",()=>{
+    $("apply").disabled=!port || !$("propsOff").checked;
+    if(!$("propsOff").checked && writer) stopAll().catch(e=>status(e.message));
+  });
   if("serial" in navigator) navigator.serial.addEventListener("disconnect",()=>disconnect());
   window.addEventListener("beforeunload",()=>{if(writer) writer.write(new Uint8Array([36,77,60,8,214,232,3,232,3,232,3,232,3,0])).catch(()=>{});});
 })();
