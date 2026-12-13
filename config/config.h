@@ -344,6 +344,11 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 #error "ANTI_GRAVITY_THROTTLE_DELTA debe ser mayor que cero"
 #endif
 
+_Static_assert(ANTI_GRAVITY_I_BOOST >= 1.0f,
+               "ANTI_GRAVITY_I_BOOST debe ser >= 1.0");
+_Static_assert(ANTI_GRAVITY_DECAY_S > 0.0f,
+               "ANTI_GRAVITY_DECAY_S debe ser mayor que cero");
+
 // Filtros internos del PID
 #define PID_D_FILTER_CUTOFF_HZ  100.0f  // termino D (PT2)
 #define PID_FF_FILTER_CUTOFF_HZ 40.0f   // derivada del setpoint
