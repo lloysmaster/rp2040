@@ -139,12 +139,21 @@ static void loop_diag_run_stage(float injected_hz,
         if (pending > 1u) stats->skipped_callback_events += pending - 1u;
         ++stats->drdy_reads_performed;
 
+        /*
+         * Advance the decimation phase by elapsed DRDY events, not by the
+         * number of service batches. If IRQs coalesce, the MPU only exposes
+         * the newest register sample, so acquire it once but keep the control
+         * cadence aligned with the sensor's event timeline.
+         */
+        const uint32_t group_total = (uint32_t)(*decimation_group) + pending;
+        const bool control_due = group_total >= LOOP_DECIMATION;
+        *decimation_group = (uint8_t)(group_total % LOOP_DECIMATION);
+
         const uint32_t read_start = time_us_32();
-        if (++(*decimation_group) < LOOP_DECIMATION) {
+        if (!control_due) {
             mpu_accumulate_gyro();
         } else {
             mpu_accumulate_imu();
-            *decimation_group = 0u;
         }
         sample_acquisition_us += time_us_32() - read_start;
 
