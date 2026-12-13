@@ -851,7 +851,8 @@ static void diag_test_live_gyro_path(void)
             sample_acquisition_us = 0u;
 
             const uint32_t sample_index = samples;
-            const float ramp = (float)(sample_index % 1000u) / 1000.0f;
+            const uint32_t rpm_phase = sample_index % 2000u;
+            const float ramp = (float)(rpm_phase <= 1000u ? rpm_phase : 2000u - rpm_phase) / 1000.0f;
             const float motor_base_hz = 100.0f + 25.0f * ramp;
             for (uint8_t motor = 0u; motor < RPM_FILTER_MOTORS; ++motor) {
                 rpm_filter_set_motor_hz(&diag_live_rpm, motor,
