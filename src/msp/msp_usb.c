@@ -32,6 +32,7 @@
 #define MSP_CMD_ACC_TRIM 240u
 #define MSP_CMD_SENSOR_CONFIG 96u
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
+#define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
 #define MSP2_CMD_GET_TEXT 0x3006u
 #define MSP2_CMD_COMMON_SERIAL_CONFIG 0x1009u
@@ -758,6 +759,31 @@ static void on_msp_request(void *context,
             };
             send_response(version, command, serial_config,
                           sizeof(serial_config), false);
+            break;
+        }
+        case MSP2_CMD_RP2040_FILTER_STATUS: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Private RP2040 extension, schema v1: enabled mask, then three
+             * axis records {active U8, candidate 0.1Hz U16 LE, center 0.1Hz U16 LE}.
+             * All values come from the Core-0 snapshot; Core 1 never reads control state. */
+            uint8_t status[17] = {1u, DYNAMIC_NOTCH_ENABLED ? 0x07u : 0u};
+            if (latest_snapshot_valid) {
+                status[1] = latest_snapshot.dynamic_notch_active_mask;
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint8_t offset = (uint8_t)(2u + axis * 5u);
+                    status[offset] = (uint8_t)((status[1] >> axis) & 1u);
+                    const uint16_t candidate = latest_snapshot.dynamic_notch_candidate_dhz[axis];
+                    const uint16_t center = latest_snapshot.dynamic_notch_center_dhz[axis];
+                    status[offset + 1u] = (uint8_t)candidate;
+                    status[offset + 2u] = (uint8_t)(candidate >> 8);
+                    status[offset + 3u] = (uint8_t)center;
+                    status[offset + 4u] = (uint8_t)(center >> 8);
+                }
+            }
+            send_response(version, command, status, sizeof(status), false);
             break;
         }
         case MSP2_CMD_SENSOR_CONFIG_ACTIVE: {
