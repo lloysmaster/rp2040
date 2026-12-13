@@ -462,10 +462,12 @@ static void on_msp_request(void *context,
 
             /*
              * Betaflight 4.5.2 / API 1.46 PID_ADVANCED: 61 bytes.
-             * Este firmware no implementa los parámetros avanzados de BF
-             * (iterm relax, TPA, D-min, anti-gravity, etc.). Se anuncian en
-             * cero para indicar que no están activos. motor_output_limit=100
-             * representa que no hay limitación de salida.
+             * El firmware sí tiene Feedforward, I-term Relax y Anti-Gravity,
+             * pero sus algoritmos/parametrización no son equivalentes a los
+             * controles Betaflight (por ejemplo, Relax usa un umbral de
+             * velocidad de setpoint y Anti-Gravity un multiplicador temporal).
+             * No se inventan conversiones: los campos BF sin equivalencia
+             * permanecen en cero. No hay límite porcentual de salida de motor.
              */
             static const uint8_t pid_advanced[61] = {
                 [47] = 100u
