@@ -434,6 +434,9 @@ _Static_assert(
 // #define DSHOT_DEBUG
 
 // Mains de diagnostico (src/diag/)
+#ifndef FILTER_DIAGNOSTIC_MODE
+#define FILTER_DIAGNOSTIC_MODE 0  // 1 = ejecuta benchmark aislado y bloquea el arranque de vuelo
+#endif
 #ifndef DIAG_SIMULATE_BLOCKING
 #define DIAG_SIMULATE_BLOCKING 1
 #endif
