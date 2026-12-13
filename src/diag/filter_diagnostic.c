@@ -65,6 +65,14 @@ static bool diag_sdft_estimate(const dyn_sdft_axis_t *sdft,
         return false;
     }
 
+    /* Use the production API verbatim for the baseline measurement. */
+    if (!logarithmic) {
+        dyn_sdft_peak_t peak;
+        if (!dyn_sdft_get_peak(sdft, &peak)) return false;
+        *frequency_hz = (float)peak.frequency_q16 / 65536.0f;
+        return true;
+    }
+
     uint8_t best = 0u;
     uint64_t best_mag = 0u;
     uint64_t mags[DYN_SDFT_BIN_COUNT];
