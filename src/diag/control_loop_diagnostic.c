@@ -240,10 +240,12 @@ static void loop_diag_run_stage(float injected_hz,
                 &active, &notch_input, &notch_output);
             stats->active[axis] = active;
             if (samples >= LOOP_DIAG_SETTLE_SAMPLES && active) {
-                const int64_t in_q8 = (int64_t)notch_input / 256;
-                const int64_t out_q8 = (int64_t)notch_output / 256;
-                stats->input_sq_q8[axis] += (uint64_t)(in_q8 * in_q8);
-                stats->output_sq_q8[axis] += (uint64_t)(out_q8 * out_q8);
+                const int32_t in_q8 = notch_input / 256;
+                const int32_t out_q8 = notch_output / 256;
+                const uint32_t in_abs = (uint32_t)(in_q8 < 0 ? -in_q8 : in_q8);
+                const uint32_t out_abs = (uint32_t)(out_q8 < 0 ? -out_q8 : out_q8);
+                stats->input_sq_q8[axis] += (uint64_t)in_abs * in_abs;
+                stats->output_sq_q8[axis] += (uint64_t)out_abs * out_abs;
                 ++stats->active_samples[axis];
             }
         }
