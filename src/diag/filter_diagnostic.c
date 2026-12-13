@@ -19,6 +19,16 @@
 #define DIAG_BENCH_PEAK_ITERATIONS 1024u
 #define DIAG_SIGNAL_AMPLITUDE 5.0f
 
+/* Keep the larger benchmark workspaces out of the small Core 0 stack. */
+static dyn_sdft_axis_t diag_sdft_bench_axes[DYN_SDFT_AXIS_COUNT];
+static q16_16 diag_sdft_bench_samples[DIAG_TEST_SAMPLES];
+static dyn_sdft_axis_t diag_combined_sdft[3];
+static pt1_t diag_combined_pt1[3];
+static biquad_t diag_combined_static_notch[3];
+static biquad_t diag_combined_lowpass[3];
+static rpm_filter_t diag_combined_rpm;
+static q16_16 diag_combined_samples[DIAG_TEST_SAMPLES];
+
 static void diag_printf(const char *format, ...)
 {
     char line[192];
@@ -63,19 +73,16 @@ static void diag_test_sdft_tone(float frequency_hz)
 
 static void diag_benchmark_sdft(void)
 {
-    dyn_sdft_axis_t axes[DYN_SDFT_AXIS_COUNT];
     for (uint8_t axis = 0; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
-        dyn_sdft_init(&axes[axis], LOOP_FREQ_HZ);
+        dyn_sdft_init(&diag_sdft_bench_axes[axis], LOOP_FREQ_HZ);
     }
-
-    q16_16 samples[DIAG_TEST_SAMPLES];
     for (uint32_t n = 0; n < DIAG_TEST_SAMPLES; ++n) {
-        samples[n] = diag_sine_q16(250.0f, n);
+        diag_sdft_bench_samples[n] = diag_sine_q16(250.0f, n);
     }
 
     uint32_t start = time_us_32();
     for (uint32_t n = 0; n < DIAG_BENCH_ITERATIONS; ++n) {
-        dyn_sdft_push(&axes[0], samples[n % DIAG_TEST_SAMPLES]);
+        dyn_sdft_push(&diag_sdft_bench_axes[0], diag_sdft_bench_samples[n % DIAG_TEST_SAMPLES]);
     }
     uint32_t elapsed = time_us_32() - start;
     diag_printf("SDFT push 1 axis: %lu us total, %.3f us/sample\r\n",
@@ -84,10 +91,10 @@ static void diag_benchmark_sdft(void)
 
     start = time_us_32();
     for (uint32_t n = 0; n < DIAG_BENCH_ITERATIONS; ++n) {
-        const q16_16 sample = samples[n % DIAG_TEST_SAMPLES];
-        dyn_sdft_push(&axes[0], sample);
-        dyn_sdft_push(&axes[1], sample);
-        dyn_sdft_push(&axes[2], sample);
+        const q16_16 sample = diag_sdft_bench_samples[n % DIAG_TEST_SAMPLES];
+        dyn_sdft_push(&diag_sdft_bench_axes[0], sample);
+        dyn_sdft_push(&diag_sdft_bench_axes[1], sample);
+        dyn_sdft_push(&diag_sdft_bench_axes[2], sample);
     }
     elapsed = time_us_32() - start;
     diag_printf("SDFT push 3 axes: %lu us total, %.3f us/control-sample (3 axes)\r\n",
@@ -98,7 +105,7 @@ static void diag_benchmark_sdft(void)
     volatile uint32_t peak_sink = 0u;
     for (uint32_t n = 0; n < DIAG_BENCH_PEAK_ITERATIONS; ++n) {
         dyn_sdft_peak_t peak;
-        if (dyn_sdft_get_peak(&axes[0], &peak)) {
+        if (dyn_sdft_get_peak(&diag_sdft_bench_axes[0], &peak)) {
             peak_sink ^= peak.frequency_q16;
         }
     }
@@ -156,8 +163,8 @@ static void diag_benchmark_gyro_filters(void)
     for (uint32_t n = 0; n < DIAG_BENCH_ITERATIONS; ++n) {
         for (uint8_t axis = 0; axis < 3u; ++axis) {
             q16_16 value = biquad_apply(&static_notch[axis], input);
-            value = pt1_apply(&pt1[axis], value);
-            value = biquad_apply(&lowpass[axis], value);
+            value = pt1_apply(&diag_combined_pt1[axis], value);
+            value = biquad_apply(&diag_combined_lowpass[axis], value);
             sink ^= value;
         }
     }
@@ -171,32 +178,28 @@ static void diag_benchmark_gyro_filters(void)
 static void diag_benchmark_combined_filter_path(void)
 {
 #if DSHOT_BIDIRECTIONAL
-    dyn_sdft_axis_t sdft[3];
-    pt1_t pt1[3];
-    biquad_t static_notch[3];
-    biquad_t lowpass[3];
-    rpm_filter_t rpm;
-
     for (uint8_t axis = 0; axis < 3u; ++axis) {
-        dyn_sdft_init(&sdft[axis], LOOP_FREQ_HZ);
-        pt1_init(&pt1[axis], GYRO_PT1_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
-        biquad_reset(&static_notch[axis]);
-        biquad_set_notch(&static_notch[axis], 250.0f, 5.0f, (float)LOOP_FREQ_HZ);
-        biquad_reset(&lowpass[axis]);
-        biquad_set_lowpass(&lowpass[axis], GYRO_LPF2_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+        dyn_sdft_init(&diag_combined_sdft[axis], LOOP_FREQ_HZ);
+        pt1_init(&diag_combined_pt1[axis], GYRO_PT1_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+        biquad_reset(&diag_combined_static_notch[axis]);
+        biquad_set_notch(&diag_combined_static_notch[axis], 250.0f, 5.0f, (float)LOOP_FREQ_HZ);
+        biquad_reset(&diag_combined_lowpass[axis]);
+        biquad_set_lowpass(&diag_combined_lowpass[axis], GYRO_LPF2_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
     }
 
-    rpm_filter_init(&rpm, (float)LOOP_FREQ_HZ, RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
+    rpm_filter_init(&diag_combined_rpm, (float)LOOP_FREQ_HZ, RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
+    rpm_filter_set_harmonic_q(&diag_combined_rpm, 0u, RPM_FILTER_Q_H1);
+    rpm_filter_set_harmonic_q(&diag_combined_rpm, 1u, RPM_FILTER_Q_H2);
+    rpm_filter_set_harmonic_q(&diag_combined_rpm, 2u, RPM_FILTER_Q_H3);
     for (uint8_t motor = 0; motor < RPM_FILTER_MOTORS; ++motor) {
-        rpm_filter_set_motor_hz(&rpm, motor, 105.0f + 7.0f * motor);
+        rpm_filter_set_motor_hz(&diag_combined_rpm, motor, 105.0f + 7.0f * motor);
     }
     for (uint8_t i = 0; i < RPM_FILTER_MOTORS * RPM_FILTER_HARMONICS; ++i) {
-        rpm_filter_update(&rpm);
+        rpm_filter_update(&diag_combined_rpm);
     }
 
-    q16_16 samples[DIAG_TEST_SAMPLES];
     for (uint32_t n = 0; n < DIAG_TEST_SAMPLES; ++n) {
-        samples[n] = diag_sine_q16(250.0f, n);
+        diag_combined_samples[n] = diag_sine_q16(250.0f, n);
     }
 
     volatile q16_16 sink = 0;
@@ -207,20 +210,20 @@ static void diag_benchmark_combined_filter_path(void)
         const uint32_t start = time_us_32();
         for (uint32_t i = 0; i < block_size; ++i) {
             const uint32_t n = block * block_size + i;
-            const q16_16 sample = samples[n % DIAG_TEST_SAMPLES];
+            const q16_16 sample = diag_combined_samples[n % DIAG_TEST_SAMPLES];
             for (uint8_t axis = 0; axis < 3u; ++axis) {
-                dyn_sdft_push(&sdft[axis], sample);
+                dyn_sdft_push(&diag_combined_sdft[axis], sample);
                 if ((n & 3u) == 0u) {
                     dyn_sdft_peak_t peak;
-                    if (dyn_sdft_get_peak(&sdft[axis], &peak)) {
+                    if (dyn_sdft_get_peak(&diag_combined_sdft[axis], &peak)) {
                         sink ^= (q16_16)peak.frequency_q16;
                     }
                 }
             }
             rpm_filter_update(&rpm);
             for (uint8_t axis = 0; axis < 3u; ++axis) {
-                q16_16 value = rpm_filter_apply(&rpm, axis, sample);
-                value = biquad_apply(&static_notch[axis], value);
+                q16_16 value = rpm_filter_apply(&diag_combined_rpm, axis, sample);
+                value = biquad_apply(&diag_combined_static_notch[axis], value);
                 value = pt1_apply(&pt1[axis], value);
                 value = biquad_apply(&lowpass[axis], value);
                 sink ^= value;
@@ -249,6 +252,9 @@ static void diag_benchmark_rpm_filter(void)
     rpm_filter_t filter;
     rpm_filter_init(&filter, (float)LOOP_FREQ_HZ,
                     RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
+    rpm_filter_set_harmonic_q(&filter, 0u, RPM_FILTER_Q_H1);
+    rpm_filter_set_harmonic_q(&filter, 1u, RPM_FILTER_Q_H2);
+    rpm_filter_set_harmonic_q(&filter, 2u, RPM_FILTER_Q_H3);
     for (uint8_t motor = 0; motor < RPM_FILTER_MOTORS; ++motor) {
         rpm_filter_set_motor_hz(&filter, motor, 105.0f + 7.0f * motor);
     }
