@@ -928,7 +928,7 @@ static void diag_test_live_gyro_path(void)
     diag_printf("Measured combined work: %.2f us/sample avg, %lu us max observed sample\r\n",
                 total_avg, (unsigned long)max_total_us);
     diag_printf("Worst block average: %.2f us/sample; %.1f%% of %u us budget\r\n",
-                block_avg, total_avg * 100.0f / (float)TARGET_LOOP_US,
+                block_avg, block_avg * 100.0f / (float)TARGET_LOOP_US,
                 (unsigned)TARGET_LOOP_US);
     diag_printf("DRDY backlog max=%lu, queued DRDY events=%lu, sink=%ld\r\n",
                 (unsigned long)max_drdy_backlog,
