@@ -555,6 +555,19 @@ int main() {
                     &msp_snapshot.dynamic_notch_center_dhz[axis], &active);
                 if (active) msp_snapshot.dynamic_notch_active_mask |= (uint8_t)(1u << axis);
             }
+            msp_snapshot.anti_gravity_enabled = ANTI_GRAVITY_ENABLED != 0;
+            msp_snapshot.anti_gravity_config_boost_milli =
+                (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
+            msp_snapshot.anti_gravity_decay_ms = (uint16_t)(ANTI_GRAVITY_DECAY_S * 1000.0f + 0.5f);
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                bool relax_enabled = false;
+                (void)attitude_get_pid_msp_state(axis,
+                    &msp_snapshot.pid_ff_gain_milli[axis],
+                    &msp_snapshot.pid_ff_limit[axis], &relax_enabled,
+                    &msp_snapshot.pid_iterm_relax_rate_dhz[axis],
+                    &msp_snapshot.pid_i_gain_boost_milli[axis]);
+                if (relax_enabled) msp_snapshot.pid_iterm_relax_mask |= (uint8_t)(1u << axis);
+            }
             for (uint8_t axis = 0; axis < 3u; ++axis) {
                 float kp = 0.0f, ki = 0.0f, kd = 0.0f;
                 (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
