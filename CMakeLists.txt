@@ -104,3 +104,25 @@ target_include_directories(rp2040 PRIVATE
 
 pico_add_extra_outputs(rp2040)
 
+
+
+# Standalone synthetic benchmark. Enable explicitly so the normal flight
+# firmware remains the default target and its main() is never replaced.
+option(BUILD_DYN_SDFT_DIAGNOSTIC "Build standalone SDFT/gyro-filter benchmark firmware" OFF)
+if(BUILD_DYN_SDFT_DIAGNOSTIC)
+    add_executable(dyn_sdft_diag
+        src/diag/dyn_sdft_benchmark.c
+        src/control/dynamic_sdft.c
+    )
+    target_include_directories(dyn_sdft_diag PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}
+        ${CMAKE_CURRENT_LIST_DIR}/src
+    )
+    target_link_libraries(dyn_sdft_diag
+        pico_stdlib
+        hardware_timer
+    )
+    pico_enable_stdio_uart(dyn_sdft_diag 0)
+    pico_enable_stdio_usb(dyn_sdft_diag 1)
+    pico_add_extra_outputs(dyn_sdft_diag)
+endif()
