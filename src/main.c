@@ -223,14 +223,23 @@ int main() {
         const uint32_t pending = drdy_count - drdy_seen;
         if (pending != 0) {
             drdy_seen += pending;
-            
-            if (++group < LOOP_DECIMATION) {
-                // Muestra intermedia: solo se lee y acumula el giroscopio
+
+            /*
+             * Mantener la fase de decimacion alineada con los eventos DRDY
+             * transcurridos. Si varias IRQ se agrupan, el MPU solo conserva
+             * la muestra mas reciente: se lee una vez, pero el grupo avanza
+             * por todos los eventos observados.
+             */
+            const uint32_t group_total = (uint32_t)group + pending;
+            const bool control_due = group_total >= LOOP_DECIMATION;
+            group = (uint8_t)(group_total % LOOP_DECIMATION);
+
+            if (!control_due) {
+                // Muestra intermedia disponible: acumular el giroscopio
                 mpu_accumulate_gyro();
             } else {
-                // Ultima muestra del grupo: rafaga de 14 bytes (acelerometro + giro)
+                // Fin del grupo DRDY: leer acelerometro + giroscopio
                 mpu_accumulate_imu();
-                group = 0;
 
                 q16_16 accel_data[3];
                 q16_16 gyro_data[3];
