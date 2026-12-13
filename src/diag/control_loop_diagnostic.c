@@ -63,10 +63,11 @@ typedef struct {
     uint32_t max_block_samples;
     uint32_t max_drdy_pending;
     uint32_t skipped_callback_events;
-    uint32_t acquired_drdy_events;
+    uint32_t drdy_reads_performed;
     uint32_t stage_elapsed_us;
     uint32_t callback_count;
-    uint32_t estimated_unobserved_drdy;
+    uint32_t total_diag_us;
+    uint32_t max_diag_us;
     uint32_t active_samples[3];
     uint64_t input_sq_q8[3];
     uint64_t output_sq_q8[3];
@@ -136,7 +137,7 @@ static void loop_diag_run_stage(float injected_hz,
         *drdy_seen += pending;
         if (pending > stats->max_drdy_pending) stats->max_drdy_pending = pending;
         if (pending > 1u) stats->skipped_callback_events += pending - 1u;
-        ++stats->acquired_drdy_events;
+        ++stats->drdy_reads_performed;
 
         const uint32_t read_start = time_us_32();
         if (++(*decimation_group) < LOOP_DECIMATION) {
@@ -231,6 +232,7 @@ static void loop_diag_run_stage(float injected_hz,
             block_samples = 0u;
         }
 
+        const uint32_t diag_start = time_us_32();
         for (uint8_t axis = 0u; axis < 3u; ++axis) {
             q16_16 notch_input = 0;
             q16_16 notch_output = 0;
@@ -250,6 +252,10 @@ static void loop_diag_run_stage(float injected_hz,
             }
         }
 
+        const uint32_t diag_us = time_us_32() - diag_start;
+        stats->total_diag_us += diag_us;
+        if (diag_us > stats->max_diag_us) stats->max_diag_us = diag_us;
+
         ++samples;
         ++stats->samples;
     }
@@ -268,10 +274,6 @@ static void loop_diag_run_stage(float injected_hz,
 
     stats->stage_elapsed_us = time_us_32() - stage_start_us;
     stats->callback_count = loop_diag_drdy_count - drdy_start_count;
-    const uint32_t expected_drdy = stats->stage_elapsed_us / LOOP_DIAG_DRDY_PERIOD_US;
-    stats->estimated_unobserved_drdy = expected_drdy > stats->callback_count
-        ? expected_drdy - stats->callback_count : 0u;
-
     if (timeout) {
         loop_diag_printf("ERROR: DRDY timeout; stage aborted after %lu/%lu samples.\r\n",
                          (unsigned long)samples, (unsigned long)stage_samples);
@@ -288,6 +290,13 @@ static void loop_diag_report_stage(const char *name,
     const float total_avg = (float)stats->total_work_us / count;
     const float block_avg = (float)stats->max_block_work_us /
                                 (float)(stats->max_block_samples ? stats->max_block_samples : 1u);
+    const float diag_avg = (float)stats->total_diag_us / count;
+    const float callback_rate = stats->stage_elapsed_us != 0u
+        ? (float)stats->callback_count * 1000000.0f / (float)stats->stage_elapsed_us : 0.0f;
+    const float control_rate = stats->stage_elapsed_us != 0u
+        ? (float)stats->samples * 1000000.0f / (float)stats->stage_elapsed_us : 0.0f;
+    const float skipped_percent = stats->callback_count != 0u
+        ? (float)stats->skipped_callback_events * 100.0f / (float)stats->callback_count : 0.0f;
 
     loop_diag_printf("\r\n[%s] Injected tone: %.1f Hz, amplitude %.2f rad/s\r\n",
                      name, injected_hz, injected_hz > 0.0f
@@ -300,12 +309,15 @@ static void loop_diag_report_stage(const char *name,
                      total_avg, (unsigned long)stats->max_total_us, block_avg,
                      block_avg * 100.0f / (float)TARGET_LOOP_US,
                      (unsigned)TARGET_LOOP_US);
-    loop_diag_printf("Stage wall time=%lu us; DRDY callbacks=%lu; acquired DRDY samples=%lu; skipped observed callbacks=%lu; estimated unobserved pulses=%lu\r\n",
+    loop_diag_printf("Stage wall time=%lu us; DRDY callbacks=%lu (%.1f Hz); control samples=%lu (%.1f Hz)\r\n",
                      (unsigned long)stats->stage_elapsed_us,
-                     (unsigned long)stats->callback_count,
-                     (unsigned long)stats->acquired_drdy_events,
-                     (unsigned long)stats->skipped_callback_events,
-                     (unsigned long)stats->estimated_unobserved_drdy);
+                     (unsigned long)stats->callback_count, callback_rate,
+                     (unsigned long)stats->samples, control_rate);
+    loop_diag_printf("DRDY reads performed=%lu; callbacks coalesced without individual reads=%lu (%.2f%%)\r\n",
+                     (unsigned long)stats->drdy_reads_performed,
+                     (unsigned long)stats->skipped_callback_events, skipped_percent);
+    loop_diag_printf("Post-control diagnostic overhead %.2f us avg (max %lu us)\r\n",
+                     diag_avg, (unsigned long)stats->max_diag_us);
     loop_diag_printf("DRDY max pending=%lu (one acquisition is performed per pending batch)\r\n",
                      (unsigned long)stats->max_drdy_pending);
 
