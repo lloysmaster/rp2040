@@ -51,29 +51,6 @@ static q16_16 diag_sine_q16(float frequency_hz, uint32_t sample)
     return (q16_16)lrintf(sinf(phase) * DIAG_SIGNAL_AMPLITUDE * 65536.0f);
 }
 
-static void diag_test_sdft_tone(float frequency_hz)
-{
-    dyn_sdft_axis_t sdft;
-    dyn_sdft_peak_t peak;
-    dyn_sdft_init(&sdft, LOOP_FREQ_HZ);
-
-    const uint32_t count = DYN_SDFT_WINDOW * 4u;
-    for (uint32_t n = 0; n < count; ++n) {
-        dyn_sdft_push(&sdft, diag_sine_q16(frequency_hz, n));
-    }
-
-    if (dyn_sdft_get_peak(&sdft, &peak)) {
-        const float detected_hz = (float)peak.frequency_q16 / 65536.0f;
-        const float error_hz = detected_hz - frequency_hz;
-        const float error_pct = (error_hz / frequency_hz) * 100.0f;
-        diag_printf("SDFT tone target=%7.2f Hz detected=%7.2f Hz error=%+7.2f Hz (%+6.2f%%) bin=%u\r\n",
-                    frequency_hz, detected_hz, error_hz, error_pct, peak.bin);
-    } else {
-        diag_printf("SDFT tone target=%7.2f Hz: NO PEAK\r\n", frequency_hz);
-    }
-}
-
-
 /* Diagnostic-only peak estimator variants. The first reproduces the current
  * linear-magnitude-squared parabola; the second fits log(magnitude squared).
  * Neither changes the flight-control SDFT API or its runtime cost.
@@ -175,13 +152,13 @@ static void diag_test_dense_sweep(void)
     const double log_rms = logarithmic.count
         ? sqrt(logarithmic.sum_sq / (double)logarithmic.count) : 0.0;
 
-    diag_printf("Dense sweep 110..450 Hz / 5 Hz (%lu tones):\\r\\n",
+    diag_printf("Dense sweep 110..450 Hz / 5 Hz (%lu tones):\r\n",
                 (unsigned long)linear.count);
-    diag_printf("  Linear mag^2: MAE=%.3f Hz RMS=%.3f Hz max=%.3f Hz at %.1f -> %.2f Hz\\r\\n",
+    diag_printf("  Linear mag^2: MAE=%.3f Hz RMS=%.3f Hz max=%.3f Hz at %.1f -> %.2f Hz\r\n",
                 linear.count ? (float)(linear.sum_abs / linear.count) : 0.0f,
                 (float)linear_rms, linear.max_abs,
                 linear.worst_target, linear.worst_estimate);
-    diag_printf("  Log mag^2:    MAE=%.3f Hz RMS=%.3f Hz max=%.3f Hz at %.1f -> %.2f Hz\\r\\n",
+    diag_printf("  Log mag^2:    MAE=%.3f Hz RMS=%.3f Hz max=%.3f Hz at %.1f -> %.2f Hz\r\n",
                 logarithmic.count ? (float)(logarithmic.sum_abs / logarithmic.count) : 0.0f,
                 (float)log_rms, logarithmic.max_abs,
                 logarithmic.worst_target, logarithmic.worst_estimate);
@@ -218,7 +195,7 @@ static void diag_test_noise(float snr_db)
     float log_hz = 0.0f;
     const bool have_linear = diag_sdft_estimate(&sdft, false, &linear_hz);
     const bool have_log = diag_sdft_estimate(&sdft, true, &log_hz);
-    diag_printf("Noise test 250 Hz, SNR=%2.0f dB: linear=%7.2f Hz (%+.2f), log=%7.2f Hz (%+.2f)\\r\\n",
+    diag_printf("Noise test 250 Hz, SNR=%2.0f dB: linear=%7.2f Hz (%+.2f), log=%7.2f Hz (%+.2f)\r\n",
                 snr_db,
                 have_linear ? linear_hz : 0.0f,
                 have_linear ? linear_hz - 250.0f : 0.0f,
@@ -265,7 +242,7 @@ static void diag_test_chirp(void)
         }
     }
 
-    diag_printf("Chirp 170->360 Hz: linear MAE=%.2f max=%.2f Hz; log MAE=%.2f max=%.2f Hz (%lu scans)\\r\\n",
+    diag_printf("Chirp 170->360 Hz: linear MAE=%.2f max=%.2f Hz; log MAE=%.2f max=%.2f Hz (%lu scans)\r\n",
                 linear.count ? (float)(linear.sum_abs / linear.count) : 0.0f,
                 linear.max_abs,
                 logarithmic.count ? (float)(logarithmic.sum_abs / logarithmic.count) : 0.0f,
