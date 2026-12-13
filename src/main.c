@@ -354,10 +354,16 @@ int main() {
         if (msp_usb_take_motor_test(motor_test_request)) {
             if (!esc_armed && pin.dshot_ok &&
                 (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low))) {
+                bool all_motors_stopped = true;
                 for (uint8_t motor = 0; motor < 4u; ++motor) {
                     msp_motor_test_values[motor] = motor_test_request[motor];
+                    if (motor_test_request[motor] != 1000u) {
+                        all_motors_stopped = false;
+                    }
                 }
-                msp_motor_test_active = true;
+                /* An all-minimum SET_MOTOR frame explicitly releases the
+                 * bench-test override, allowing subsequent ESC maintenance. */
+                msp_motor_test_active = !all_motors_stopped;
                 beep_step = 0u;
             } else {
                 msp_motor_test_active = false;
