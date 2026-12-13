@@ -9,6 +9,7 @@
 #include "config/config.h"
 #include "core/attitude.h"
 #include "control/mixer.h"
+#include "control/dynamic_sdft.h"
 #include "hal/mpu/mpu.h"
 #include "hardware/gpio.h"
 #include "msp/msp_usb.h"
@@ -58,6 +59,7 @@ typedef struct {
     uint32_t total_work_us;
     uint32_t block_work_us;
     uint32_t max_block_work_us;
+    uint32_t max_block_samples;
     uint32_t max_drdy_pending;
     uint32_t dropped_drdy_events;
     uint32_t active_samples[3];
@@ -201,8 +203,10 @@ static void loop_diag_run_stage(float injected_hz,
 
         stats->block_work_us += total_us;
         if (++block_samples >= 64u) {
-            if (stats->block_work_us > stats->max_block_work_us)
+            if (stats->block_work_us > stats->max_block_work_us) {
                 stats->max_block_work_us = stats->block_work_us;
+                stats->max_block_samples = block_samples;
+            }
             stats->block_work_us = 0u;
             block_samples = 0u;
         }
@@ -228,8 +232,10 @@ static void loop_diag_run_stage(float injected_hz,
         ++stats->samples;
     }
 
-    if (block_samples != 0u && stats->block_work_us > stats->max_block_work_us)
+    if (block_samples != 0u && stats->block_work_us > stats->max_block_work_us) {
         stats->max_block_work_us = stats->block_work_us;
+        stats->max_block_samples = block_samples;
+    }
 
     if (timeout) {
         loop_diag_printf("ERROR: DRDY timeout; stage aborted after %lu/%lu samples.\r\n",
@@ -245,7 +251,7 @@ static void loop_diag_report_stage(const char *name,
     const float acquisition_avg = (float)stats->total_acquisition_us / count;
     const float control_avg = (float)stats->total_control_us / count;
     const float total_avg = (float)stats->total_work_us / count;
-    const float block_avg = (float)stats->max_block_work_us / 64.0f;
+    const float block_avg = (float)stats->max_block_work_us /\n                            (float)(stats->max_block_samples ? stats->max_block_samples : 1u);
 
     loop_diag_printf("\r\n[%s] Injected tone: %.1f Hz, amplitude %.2f rad/s\r\n",
                      name, injected_hz, injected_hz > 0.0f
