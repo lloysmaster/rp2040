@@ -110,6 +110,14 @@ int main(void)
     uint32_t max_loop_us = 0u;
     uint32_t late_loops = 0u;
     uint64_t loop_total_us = 0u;
+    uint64_t sdft_push_total_us = 0u;
+    uint64_t filter_total_us = 0u;
+    uint64_t peak_total_us = 0u;
+    uint64_t notch_update_total_us = 0u;
+    uint32_t sdft_push_max_us = 0u;
+    uint32_t filter_max_us = 0u;
+    uint32_t peak_max_us = 0u;
+    uint32_t notch_update_max_us = 0u;
     uint32_t peak_valid[DYN_SDFT_AXIS_COUNT] = {0u};
     dyn_sdft_peak_t peak[DYN_SDFT_AXIS_COUNT] = {{0}};
     uint32_t last_peak_hz[DYN_SDFT_AXIS_COUNT] = {0u};
@@ -119,14 +127,22 @@ int main(void)
         deadline = delayed_by_us(deadline, BENCH_SAMPLE_US);
         const uint32_t t0 = time_us_32();
 
+        q16_16 input[DYN_SDFT_AXIS_COUNT];
+        uint32_t stage_t0 = time_us_32();
+        for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
+            input[a] = signal_next(a);
+            dyn_sdft_push(&sdft[a], input[a]);
+        }
+        uint32_t stage_us = time_us_32() - stage_t0;
+        sdft_push_total_us += stage_us;
+        if (stage_us > sdft_push_max_us) sdft_push_max_us = stage_us;
+
+        stage_t0 = time_us_32();
 #if DSHOT_BIDIRECTIONAL
         rpm_filter_update(&rpm);
 #endif
         for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
-            const q16_16 input = signal_next(a);
-            dyn_sdft_push(&sdft[a], input);
-
-            q16_16 v = input;
+            q16_16 v = input[a];
 #if DSHOT_BIDIRECTIONAL
             v = rpm_filter_apply(&rpm, a, v);
 #endif
@@ -147,17 +163,25 @@ int main(void)
             v = biquad_apply(&lpf[a], pt1_apply(&pt1[a], v));
             (void)biquad_apply(&dyn_notch[a], v);
         }
+        stage_us = time_us_32() - stage_t0;
+        filter_total_us += stage_us;
+        if (stage_us > filter_max_us) filter_max_us = stage_us;
 
         if ((n % BENCH_PEAK_DIV) == 0u) {
+            stage_t0 = time_us_32();
             for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
                 if (dyn_sdft_get_peak(&sdft[a], &peak[a])) {
                     ++peak_valid[a];
                     last_peak_hz[a] = peak[a].frequency_q16 >> 16;
                 }
             }
+            stage_us = time_us_32() - stage_t0;
+            peak_total_us += stage_us;
+            if (stage_us > peak_max_us) peak_max_us = stage_us;
         }
 
         if ((n % BENCH_NOTCH_DIV) == 0u) {
+            stage_t0 = time_us_32();
             for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
                 if (last_peak_hz[a] >= DYN_SDFT_MIN_BIN * LOOP_FREQ_HZ / DYN_SDFT_WINDOW &&
                     last_peak_hz[a] <= DYN_SDFT_MAX_BIN * LOOP_FREQ_HZ / DYN_SDFT_WINDOW) {
@@ -165,6 +189,9 @@ int main(void)
                                      4.0f, (float)LOOP_FREQ_HZ);
                 }
             }
+            stage_us = time_us_32() - stage_t0;
+            notch_update_total_us += stage_us;
+            if (stage_us > notch_update_max_us) notch_update_max_us = stage_us;
         }
 
         const uint32_t elapsed = time_us_32() - t0;
@@ -184,6 +211,16 @@ int main(void)
            (unsigned long)max_loop_us, (unsigned)BENCH_SAMPLE_US,
            (unsigned long)late_loops, (unsigned)BENCH_SAMPLES,
            100.0f * (float)late_loops / (float)BENCH_SAMPLES);
+    printf("SDFT push 3 axes avg=%lu us max=%lu us; filter chain avg=%lu us max=%lu us\\r\\n",
+           (unsigned long)(sdft_push_total_us / BENCH_SAMPLES),
+           (unsigned long)sdft_push_max_us,
+           (unsigned long)(filter_total_us / BENCH_SAMPLES),
+           (unsigned long)filter_max_us);
+    printf("peak scan avg/loop=%lu us max=%lu us (every %u loops); notch coeff avg/loop=%lu us max=%lu us (every %u loops)\\r\\n",
+           (unsigned long)(peak_total_us / BENCH_SAMPLES),
+           (unsigned long)peak_max_us, (unsigned)BENCH_PEAK_DIV,
+           (unsigned long)(notch_update_total_us / BENCH_SAMPLES),
+           (unsigned long)notch_update_max_us, (unsigned)BENCH_NOTCH_DIV);
 
     static const uint16_t expected_hz[3] = {150u, 250u, 350u};
     for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
