@@ -155,8 +155,8 @@ static void diag_benchmark_gyro_filters(void)
     volatile q16_16 sink = 0;
     for (uint32_t n = 0; n < DIAG_BENCH_ITERATIONS; ++n) {
         for (uint8_t axis = 0; axis < 3u; ++axis) {
-            q16_16 value = pt1_apply(&pt1[axis], input);
-            value = biquad_apply(&static_notch[axis], value);
+            q16_16 value = biquad_apply(&static_notch[axis], input);
+            value = pt1_apply(&pt1[axis], value);
             value = biquad_apply(&lowpass[axis], value);
             sink ^= value;
         }
@@ -166,6 +166,81 @@ static void diag_benchmark_gyro_filters(void)
                 (unsigned long)elapsed,
                 (float)elapsed * 1000.0f / (float)DIAG_BENCH_ITERATIONS,
                 (long)sink);
+}
+
+static void diag_benchmark_combined_filter_path(void)
+{
+#if DSHOT_BIDIRECTIONAL
+    dyn_sdft_axis_t sdft[3];
+    pt1_t pt1[3];
+    biquad_t static_notch[3];
+    biquad_t lowpass[3];
+    rpm_filter_t rpm;
+
+    for (uint8_t axis = 0; axis < 3u; ++axis) {
+        dyn_sdft_init(&sdft[axis], LOOP_FREQ_HZ);
+        pt1_init(&pt1[axis], GYRO_PT1_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+        biquad_reset(&static_notch[axis]);
+        biquad_set_notch(&static_notch[axis], 250.0f, 5.0f, (float)LOOP_FREQ_HZ);
+        biquad_reset(&lowpass[axis]);
+        biquad_set_lowpass(&lowpass[axis], GYRO_LPF2_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+    }
+
+    rpm_filter_init(&rpm, (float)LOOP_FREQ_HZ, RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
+    for (uint8_t motor = 0; motor < RPM_FILTER_MOTORS; ++motor) {
+        rpm_filter_set_motor_hz(&rpm, motor, 105.0f + 7.0f * motor);
+    }
+    for (uint8_t i = 0; i < RPM_FILTER_MOTORS * RPM_FILTER_HARMONICS; ++i) {
+        rpm_filter_update(&rpm);
+    }
+
+    q16_16 samples[DIAG_TEST_SAMPLES];
+    for (uint32_t n = 0; n < DIAG_TEST_SAMPLES; ++n) {
+        samples[n] = diag_sine_q16(250.0f, n);
+    }
+
+    volatile q16_16 sink = 0;
+    uint32_t total_us = 0u;
+    uint32_t max_block_us = 0u;
+    const uint32_t block_size = 64u;
+    for (uint32_t block = 0; block < DIAG_BENCH_ITERATIONS / block_size; ++block) {
+        const uint32_t start = time_us_32();
+        for (uint32_t i = 0; i < block_size; ++i) {
+            const uint32_t n = block * block_size + i;
+            const q16_16 sample = samples[n % DIAG_TEST_SAMPLES];
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                dyn_sdft_push(&sdft[axis], sample);
+                if ((n & 3u) == 0u) {
+                    dyn_sdft_peak_t peak;
+                    if (dyn_sdft_get_peak(&sdft[axis], &peak)) {
+                        sink ^= (q16_16)peak.frequency_q16;
+                    }
+                }
+            }
+            rpm_filter_update(&rpm);
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                q16_16 value = rpm_filter_apply(&rpm, axis, sample);
+                value = biquad_apply(&static_notch[axis], value);
+                value = pt1_apply(&pt1[axis], value);
+                value = biquad_apply(&lowpass[axis], value);
+                sink ^= value;
+            }
+        }
+        const uint32_t block_us = time_us_32() - start;
+        total_us += block_us;
+        if (block_us > max_block_us) max_block_us = block_us;
+    }
+
+    const float average_us = (float)total_us / (float)DIAG_BENCH_ITERATIONS;
+    const float budget_pct = average_us * 100.0f / (float)TARGET_LOOP_US;
+    const float max_block_average_us = (float)max_block_us / (float)block_size;
+    diag_printf("Combined SDFT(3 axes) + RPM + static notch + PT1 + LPF: %.3f us/sample avg, %.3f us/sample worst 64-sample block\\r\\n",
+                average_us, max_block_average_us);
+    diag_printf("Estimated filter-only budget: %.2f%% of %u us (sink=%ld)\\r\\n",
+                budget_pct, (unsigned)TARGET_LOOP_US, (long)sink);
+#else
+    diag_printf("Combined path: skipped (requires bidirectional DShot/RPM filter)\\r\\n");
+#endif
 }
 
 static void diag_benchmark_rpm_filter(void)
@@ -239,7 +314,10 @@ void filter_diagnostic_run(void)
     diag_printf("\r\n[4] RPM-filter execution cost\r\n");
     diag_benchmark_rpm_filter();
 
-    diag_printf("\r\n=== END: diagnostic mode remains idle; no motor output ===\r\n");
+    diag_printf("[5] Combined candidate filter path (SDFT + RPM + gyro filters)\\r\\n");
+    diag_benchmark_combined_filter_path();
+
+    diag_printf("=== END: diagnostic mode remains idle; no motor output ===\\r\\n");
     /* Keep Core 0 alive; Core 1 drains the USB text queue when the terminal opens. */
     for (;;) {
         tight_loop_contents();
