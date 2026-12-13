@@ -182,6 +182,8 @@ static void test_parser_basic(void)
           host_tx[18] == 1u && host_tx[19] == 50u &&
           host_tx[21] == 0xDCu && host_tx[22] == 0x05u,
           "PID axis 0 FF/relax/boost fields");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 38u) == host_tx[41],
+          "RP2040_PID_STATUS CRC");
 
     /* payload sobredimensionado: se descarta sin respuesta */
     uint8_t big[8] = { '$', 'M', '<', 255u, 1u };
