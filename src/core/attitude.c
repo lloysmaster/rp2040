@@ -1,9 +1,11 @@
 #include <stddef.h>
 #include <math.h>
+#include "pico.h"
 #include "attitude.h"
 #include "control/pid.h"
 #include "control/mixer.h"
 #include "control/gyro_filter.h"
+#include "control/dynamic_sdft.h"
 #include "hal/esc/dshot.h"
 #include "config/config.h"
 
@@ -22,8 +24,30 @@ static bool attitude_ready = false;
 static flight_mode_t current_mode = FLIGHT_MODE_STABILIZED;
 static pt1_t gyro_pt1[3];
 static biquad_t gyro_lpf2[3];
+#if DYNAMIC_NOTCH_ENABLED
+typedef struct {
+    uint32_t candidate_hz_q16;
+    float center_hz;
+    uint8_t stable_scans;
+    uint8_t active;
+} dynamic_notch_axis_state_t;
+
+static dyn_sdft_axis_t dynamic_sdft[DYN_SDFT_AXIS_COUNT];
+static biquad_t dynamic_notch[DYN_SDFT_AXIS_COUNT];
+static dynamic_notch_axis_state_t dynamic_notch_state[DYN_SDFT_AXIS_COUNT];
+static uint8_t dynamic_notch_update_count;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+static q16_16 dynamic_notch_diag_input[DYN_SDFT_AXIS_COUNT];
+static q16_16 dynamic_notch_diag_output[DYN_SDFT_AXIS_COUNT];
+#endif
+#endif
 static uint16_t rc_cache_ch[3] = { 0xFFFF, 0xFFFF, 0xFFFF };
 static float rc_cache_rate[3];
+
+// Estado de Anti-Gravity. El throttle CRSF cambia a la cadencia del receptor,
+// no a la frecuencia del bucle PID.
+static uint16_t anti_gravity_last_throttle = 0xFFFFu;
+static float anti_gravity_remaining_s = 0.0f;
 
 #if DSHOT_BIDIRECTIONAL
 static rpm_filter_t rpm_filter;
@@ -79,6 +103,13 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) 
     }
         // pid_init puso kff en 0: se vuelve a aplicar el feedforward de ese eje
     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
+#if ITERM_RELAX_MODE == 1
+    pid_set_iterm_relax(axis_pid[axis], axis < 2u, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#elif ITERM_RELAX_MODE == 2
+    pid_set_iterm_relax(axis_pid[axis], true, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#else
+    pid_set_iterm_relax(axis_pid[axis], false, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#endif
     return PID_STATUS_OK;
 }
 bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff) {
@@ -136,23 +167,157 @@ static float rc_to_rate(uint16_t channel) {
 //   DShot normal:                      [notch estático] -> PT1 -> biquad pasa-bajos
 // Los coeficientes se calculan una vez para LOOP_FREQ_HZ (el bucle está
 // sincronizado con el sensor).
+#if DYNAMIC_NOTCH_ENABLED
+static void dynamic_notch_update_axis(uint8_t axis) {
+    dyn_sdft_peak_t peak;
+    dynamic_notch_axis_state_t *state = &dynamic_notch_state[axis];
+
+    if (!dyn_sdft_get_peak(&dynamic_sdft[axis], &peak)) {
+        return;
+    }
+
+    const uint32_t min_hz_q16 = DYNAMIC_NOTCH_MIN_HZ << 16;
+    const uint32_t max_hz_q16 = DYNAMIC_NOTCH_MAX_HZ << 16;
+    const uint64_t min_bin_magnitude =
+        ((uint64_t)DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16 * DYN_SDFT_WINDOW) / 2u;
+
+    // Rechazar ruido débil y picos fuera de la banda útil del primer prototipo.
+    if (peak.frequency_q16 < min_hz_q16 ||
+        peak.frequency_q16 > max_hz_q16 ||
+        peak.magnitude_squared < min_bin_magnitude * min_bin_magnitude) {
+        state->stable_scans = 0u;
+        return;
+    }
+
+    const uint32_t stability_band_q16 =
+        (uint32_t)DYNAMIC_NOTCH_STABILITY_BAND_HZ << 16;
+    const int64_t difference =
+        (int64_t)peak.frequency_q16 - state->candidate_hz_q16;
+
+    if (state->stable_scans == 0u ||
+        difference > (int64_t)stability_band_q16 ||
+        difference < -(int64_t)stability_band_q16) {
+        state->candidate_hz_q16 = peak.frequency_q16;
+        state->stable_scans = 1u;
+        return;
+    }
+
+    // Suavizado entero del candidato para reducir jitter entre scans.
+    state->candidate_hz_q16 = (uint32_t)(
+        (int64_t)state->candidate_hz_q16 + difference / 4);
+    if (state->stable_scans < DYNAMIC_NOTCH_STABILITY_SCANS) {
+        ++state->stable_scans;
+    }
+    if (state->stable_scans < DYNAMIC_NOTCH_STABILITY_SCANS) {
+        return;
+    }
+
+    const float target_hz = (float)state->candidate_hz_q16 / 65536.0f;
+    if (!state->active) {
+        state->center_hz = target_hz;
+        biquad_set_notch(&dynamic_notch[axis], state->center_hz,
+                         DYNAMIC_NOTCH_Q, (float)LOOP_FREQ_HZ);
+        state->active = 1u;
+        return;
+    }
+
+    float delta_hz = target_hz - state->center_hz;
+    if (delta_hz > DYNAMIC_NOTCH_MAX_SLEW_HZ) {
+        delta_hz = DYNAMIC_NOTCH_MAX_SLEW_HZ;
+    } else if (delta_hz < -DYNAMIC_NOTCH_MAX_SLEW_HZ) {
+        delta_hz = -DYNAMIC_NOTCH_MAX_SLEW_HZ;
+    }
+
+    // Evita recalcular sin/cos si el centro apenas cambió.
+    if (delta_hz >= 1.0f || delta_hz <= -1.0f) {
+        state->center_hz += delta_hz;
+        biquad_set_notch(&dynamic_notch[axis], state->center_hz,
+                         DYNAMIC_NOTCH_Q, (float)LOOP_FREQ_HZ);
+    }
+}
+
+static void dynamic_notch_update(void) {
+    if (++dynamic_notch_update_count < DYNAMIC_NOTCH_UPDATE_DIV) {
+        return;
+    }
+    dynamic_notch_update_count = 0u;
+
+    for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
+        dynamic_notch_update_axis(axis);
+    }
+}
+#endif
+
 static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
 #if DSHOT_BIDIRECTIONAL
     rpm_filter_update(&rpm_filter);   // recalcula un notch por llamada
 #endif
-    for (int i = 0; i < 3; ++i) {
-        q16_16 v = gyro[i];
+    q16_16 filter_input[3];
+
+    // El detector observa la señal después del RPM Filter y antes de los notches.
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        q16_16 v = gyro[axis];
 #if DSHOT_BIDIRECTIONAL
-        v = rpm_filter_apply(&rpm_filter, (uint8_t)i, v);
+        v = rpm_filter_apply(&rpm_filter, axis, v);
+#endif
+        filter_input[axis] = v;
+#if DYNAMIC_NOTCH_ENABLED
+        dyn_sdft_push(&dynamic_sdft[axis], v);
+#endif
+    }
+
+#if DYNAMIC_NOTCH_ENABLED
+    dynamic_notch_update();
+#endif
+
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        q16_16 v = filter_input[axis];
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        dynamic_notch_diag_input[axis] = v;
+#endif
+#if DYNAMIC_NOTCH_ENABLED
+        if (dynamic_notch_state[axis].active) {
+            v = biquad_apply(&dynamic_notch[axis], v);
+        }
+#endif
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        dynamic_notch_diag_output[axis] = v;
 #endif
 #if GYRO_STATIC_NOTCH_HZ > 0
-        v = biquad_apply(&gyro_notch[i], v);
+        v = biquad_apply(&gyro_notch[axis], v);
 #endif
-        /* aquí iría el notch dinámico */
-        const q16_16 lp = biquad_apply(&gyro_lpf2[i], pt1_apply(&gyro_pt1[i], v));
-        filtered_q[i] = (current_mode == FLIGHT_MODE_KALMAN) ? gyro[i] : lp;
+        const q16_16 lp = biquad_apply(
+            &gyro_lpf2[axis], pt1_apply(&gyro_pt1[axis], v));
+        filtered_q[axis] = (current_mode == FLIGHT_MODE_KALMAN) ? gyro[axis] : lp;
     }
 }
+
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+bool attitude_get_dynamic_notch_diagnostic(uint8_t axis,
+                                           float *candidate_hz,
+                                           float *center_hz,
+                                           bool *active,
+                                           q16_16 *notch_input,
+                                           q16_16 *notch_output)
+{
+#if DYNAMIC_NOTCH_ENABLED
+    if (axis >= DYN_SDFT_AXIS_COUNT) return false;
+    const dynamic_notch_axis_state_t *state = &dynamic_notch_state[axis];
+    if (candidate_hz != NULL) {
+        *candidate_hz = (float)state->candidate_hz_q16 / 65536.0f;
+    }
+    if (center_hz != NULL) *center_hz = state->center_hz;
+    if (active != NULL) *active = state->active != 0u;
+    if (notch_input != NULL) *notch_input = dynamic_notch_diag_input[axis];
+    if (notch_output != NULL) *notch_output = dynamic_notch_diag_output[axis];
+    return true;
+#else
+    (void)axis; (void)candidate_hz; (void)center_hz; (void)active;
+    (void)notch_input; (void)notch_output;
+    return false;
+#endif
+}
+#endif
 
 // Con DShot normal no hay RPM: la función existe para no cambiar la API, pero
 // no hace nada.
@@ -189,9 +354,26 @@ void attitude_init(void) {
     pid_init(&roll_pid, ROLL_KP, ROLL_KI, ROLL_KD, ROLL_MAX_OUTPUT, ROLL_MAX_I);
     pid_init(&pitch_pid, PITCH_KP, PITCH_KI, PITCH_KD, PITCH_MAX_OUTPUT, PITCH_MAX_I);
     pid_init(&yaw_pid, YAW_KP, YAW_KI, YAW_KD, YAW_MAX_OUTPUT, YAW_MAX_I);
+    anti_gravity_last_throttle = 0xFFFFu;
+    anti_gravity_remaining_s = 0.0f;
     for (int i = 0; i < 3; ++i) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
+#if ITERM_RELAX_MODE == 1
+        pid_set_iterm_relax(axis_pid[i], i < 2, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#elif ITERM_RELAX_MODE == 2
+        pid_set_iterm_relax(axis_pid[i], true, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#else
+        pid_set_iterm_relax(axis_pid[i], false, ITERM_RELAX_SETPOINT_RATE_RAD_S);
+#endif
     }
+#if DYNAMIC_NOTCH_ENABLED
+    dynamic_notch_update_count = 0u;
+    for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
+        dyn_sdft_init(&dynamic_sdft[axis], LOOP_FREQ_HZ);
+        biquad_reset(&dynamic_notch[axis]);
+        dynamic_notch_state[axis] = (dynamic_notch_axis_state_t){0};
+    }
+#endif
     for (int i = 0; i < 3; ++i) {
         pt1_init(&gyro_pt1[i], GYRO_PT1_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
         biquad_reset(&gyro_lpf2[i]);
@@ -343,7 +525,7 @@ void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad) {
     if (yaw_rad != NULL) *yaw_rad = angle_yaw;
 }
 
-void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
+void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_16 gyro[3],
                     attitude_cmd_t *output, float dt_s) {
     if (!attitude_ready || rc_data == NULL || gyro == NULL || output == NULL ||
         dt_s <= 0.0f) {
@@ -360,6 +542,10 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
         output->yaw_output = 0;
         output->throttle = 0;
         output->enabled = false;
+        anti_gravity_last_throttle = 0xFFFFu;
+        anti_gravity_remaining_s = 0.0f;
+        pid_set_i_gain_boost(&roll_pid, 1.0f);
+        pid_set_i_gain_boost(&pitch_pid, 1.0f);
         return;
     }
 
@@ -372,6 +558,41 @@ void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
     const float desired_yaw   = RC_SIGN_YAW   * rc_rate_cached(2, rc_data->channels[RC_CHANNEL_YAW]);
 
     const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
+
+#if ANTI_GRAVITY_ENABLED
+    if (anti_gravity_last_throttle == 0xFFFFu) {
+        anti_gravity_last_throttle = rc_throttle;
+    } else if (rc_throttle != anti_gravity_last_throttle) {
+        const uint16_t delta = (rc_throttle > anti_gravity_last_throttle)
+            ? (uint16_t)(rc_throttle - anti_gravity_last_throttle)
+            : (uint16_t)(anti_gravity_last_throttle - rc_throttle);
+        if (delta >= ANTI_GRAVITY_THROTTLE_DELTA) {
+            anti_gravity_remaining_s = ANTI_GRAVITY_DECAY_S;
+            // Actualiza la referencia solo al disparar: acumula movimientos
+            // graduales del stick hasta alcanzar el umbral.
+            anti_gravity_last_throttle = rc_throttle;
+        }
+    }
+
+    if (rc_throttle < THROTTLE_I_RESET) {
+        anti_gravity_remaining_s = 0.0f;
+    } else if (anti_gravity_remaining_s > 0.0f) {
+        anti_gravity_remaining_s -= dt_s;
+        if (anti_gravity_remaining_s < 0.0f) anti_gravity_remaining_s = 0.0f;
+    }
+
+    float i_boost = 1.0f;
+    if (anti_gravity_remaining_s > 0.0f && ANTI_GRAVITY_DECAY_S > 0.0f) {
+        const float envelope = anti_gravity_remaining_s / ANTI_GRAVITY_DECAY_S;
+        i_boost += (ANTI_GRAVITY_I_BOOST - 1.0f) * envelope;
+    }
+    pid_set_i_gain_boost(&roll_pid, i_boost);
+    pid_set_i_gain_boost(&pitch_pid, i_boost);
+#else
+    (void)rc_throttle;
+    pid_set_i_gain_boost(&roll_pid, 1.0f);
+    pid_set_i_gain_boost(&pitch_pid, 1.0f);
+#endif
 
     // Con el throttle abajo el dron está apoyado y no puede corregir: sin esto
     // el término I se acumula y sale de golpe al acelerar.

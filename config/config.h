@@ -240,6 +240,60 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 #define GYRO_STATIC_NOTCH_Q 4.0f
 #endif
 
+// Diagnóstico de bucle completo: 1 = firmware de banco con Dynamic Notch;
+// 0 = firmware normal de vuelo. No inicializa receptor ni DShot.
+#ifndef CONTROL_LOOP_DIAGNOSTIC_MODE
+#define CONTROL_LOOP_DIAGNOSTIC_MODE 1
+#endif
+
+// Dynamic Notch basado en SDFT. En el firmware normal permanece apagado;
+// el modo de diagnóstico lo habilita automáticamente.
+#ifndef DYNAMIC_NOTCH_ENABLED
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#define DYNAMIC_NOTCH_ENABLED 1
+#else
+#define DYNAMIC_NOTCH_ENABLED 0
+#endif
+#endif
+
+#ifndef DYNAMIC_NOTCH_MIN_HZ
+#define DYNAMIC_NOTCH_MIN_HZ 130u
+#endif
+#ifndef DYNAMIC_NOTCH_MAX_HZ
+#define DYNAMIC_NOTCH_MAX_HZ 420u
+#endif
+#ifndef DYNAMIC_NOTCH_Q
+#define DYNAMIC_NOTCH_Q 5.0f
+#endif
+// Magnitud mínima de la componente detectada, expresada en Q16.16 rad/s.
+// 9830 ~= 0.15 rad/s; se compara en magnitud cuadrática sin sqrt().
+#ifndef DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16
+#define DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16 9830u
+#endif
+#ifndef DYNAMIC_NOTCH_UPDATE_DIV
+#define DYNAMIC_NOTCH_UPDATE_DIV 4u
+#endif
+#ifndef DYNAMIC_NOTCH_STABILITY_SCANS
+#define DYNAMIC_NOTCH_STABILITY_SCANS 3u
+#endif
+#ifndef DYNAMIC_NOTCH_STABILITY_BAND_HZ
+#define DYNAMIC_NOTCH_STABILITY_BAND_HZ 25u
+#endif
+#ifndef DYNAMIC_NOTCH_MAX_SLEW_HZ
+#define DYNAMIC_NOTCH_MAX_SLEW_HZ 5.0f
+#endif
+
+#if (DYNAMIC_NOTCH_ENABLED != 0) && (DYNAMIC_NOTCH_ENABLED != 1)
+#error "DYNAMIC_NOTCH_ENABLED debe ser 0 o 1"
+#endif
+_Static_assert(DYNAMIC_NOTCH_MIN_HZ > 0u &&
+               DYNAMIC_NOTCH_MIN_HZ < DYNAMIC_NOTCH_MAX_HZ &&
+               DYNAMIC_NOTCH_MAX_HZ < LOOP_FREQ_HZ / 2u,
+               "Rango de frecuencia Dynamic Notch invalido");
+_Static_assert(DYNAMIC_NOTCH_UPDATE_DIV > 0u &&
+               DYNAMIC_NOTCH_STABILITY_SCANS > 0u,
+               "Divisores y estabilidad Dynamic Notch deben ser > 0");
+
 // Filtro RPM (solo con DShot bidireccional)
 #define RPM_FILTER_HARMONICS  3
 #define RPM_FILTER_Q          4.0f    // Q inicial; luego se ajusta por armonico:
@@ -264,13 +318,13 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 // 7. PID Y FEEDFORWARD
 // ===========================================================================
 // Ganancias iniciales (los cambios por radio no se guardan al reiniciar)
-#define ROLL_KP   145.0f
-#define ROLL_KI   100.0f
-#define ROLL_KD   0.08f
+#define ROLL_KP   150.0f
+#define ROLL_KI   95.0f
+#define ROLL_KD   0.04f
 
-#define PITCH_KP  145.0f
-#define PITCH_KI  100.0f
-#define PITCH_KD  0.08f
+#define PITCH_KP  150.0f
+#define PITCH_KI  95.0f
+#define PITCH_KD  0.04f
 
 #define YAW_KP    180.0f
 #define YAW_KI    80.0f
@@ -300,8 +354,54 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 #define PID_KD_MAX  90.0f
 #define PID_KFF_MAX 5.0f
 
-// Por debajo de este valor CRSF de gas no se acumula el termino I
+// Proteccion en tierra: por debajo de este valor CRSF no se acumula el termino I.
+// Se conserva independiente de I-term Relax y se puede desactivar con 0.
+#ifndef THROTTLE_I_RESET
 #define THROTTLE_I_RESET 250u
+#endif
+
+// Airmode: 1 = conserva autoridad PID a throttle minimo elevando el conjunto
+// de motores cuando hace falta; 0 = permite recortar las correcciones al minimo.
+#ifndef AIRMODE_ENABLED
+#define AIRMODE_ENABLED 1
+#endif
+
+// I-term Relax basado en setpoint: 0 = OFF, 1 = Roll/Pitch, 2 = Roll/Pitch/Yaw.
+// Se inhibe la acumulacion de I mientras el setpoint cambia mas rapido que el
+// umbral indicado (rad/s). No borra el integrador ya acumulado.
+#ifndef ITERM_RELAX_MODE
+#define ITERM_RELAX_MODE 1
+#endif
+#ifndef ITERM_RELAX_SETPOINT_RATE_RAD_S
+#define ITERM_RELAX_SETPOINT_RATE_RAD_S 5.0f
+#endif
+
+// Anti-Gravity: refuerza temporalmente la acumulacion de I ante cambios de gas.
+// Se aplica solo a Roll/Pitch; el refuerzo vuelve gradualmente a 1.0.
+#ifndef ANTI_GRAVITY_ENABLED
+#define ANTI_GRAVITY_ENABLED 1
+#endif
+#ifndef ANTI_GRAVITY_THROTTLE_DELTA
+#define ANTI_GRAVITY_THROTTLE_DELTA 30u
+#endif
+#ifndef ANTI_GRAVITY_I_BOOST
+#define ANTI_GRAVITY_I_BOOST 2.0f
+#endif
+#ifndef ANTI_GRAVITY_DECAY_S
+#define ANTI_GRAVITY_DECAY_S 0.10f
+#endif
+
+#if (ANTI_GRAVITY_ENABLED != 0) && (ANTI_GRAVITY_ENABLED != 1)
+#error "ANTI_GRAVITY_ENABLED debe ser 0 o 1"
+#endif
+#if ANTI_GRAVITY_THROTTLE_DELTA < 1
+#error "ANTI_GRAVITY_THROTTLE_DELTA debe ser mayor que cero"
+#endif
+
+_Static_assert(ANTI_GRAVITY_I_BOOST >= 1.0f,
+               "ANTI_GRAVITY_I_BOOST debe ser >= 1.0");
+_Static_assert(ANTI_GRAVITY_DECAY_S > 0.0f,
+               "ANTI_GRAVITY_DECAY_S debe ser mayor que cero");
 
 // Filtros internos del PID
 #define PID_D_FILTER_CUTOFF_HZ  100.0f  // termino D (PT2)
@@ -388,6 +488,12 @@ _Static_assert(
 // #define DSHOT_DEBUG
 
 // Mains de diagnostico (src/diag/)
+#ifndef FILTER_DIAGNOSTIC_MODE
+#define FILTER_DIAGNOSTIC_MODE 0  // 1 = ejecuta benchmark aislado y bloquea el arranque de vuelo
+#endif
+#if CONTROL_LOOP_DIAGNOSTIC_MODE && FILTER_DIAGNOSTIC_MODE
+#error "Seleccione solo un modo de diagnóstico por compilación"
+#endif
 #ifndef DIAG_SIMULATE_BLOCKING
 #define DIAG_SIMULATE_BLOCKING 1
 #endif

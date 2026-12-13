@@ -1,6 +1,7 @@
 #include "pid.h"
 #include <stddef.h>
 #include <math.h>
+#include "pico.h"
 #include "config/config.h"
 
 // Corrección para que el corte del conjunto quede en el valor pedido:
@@ -31,6 +32,10 @@ static void pid_clear_state(pid_t *pid) {
     pid->prev_setpoint = 0.0f;
     pid->ff_filtered = 0.0f;
     pid->ff_primed = false;
+    pid->iterm_prev_setpoint = 0.0f;
+    pid->iterm_relax_hold_s = 0.0f;
+    pid->iterm_setpoint_primed = false;
+    pid->i_gain_boost = 1.0f;
 }
 
 void pid_init(pid_t *pid, float kp, float ki, float kd, float max_output, float max_i_term) {
@@ -56,6 +61,23 @@ void pid_set_ff(pid_t *pid, float kff, float max_ff_term) {
     pid->ff_primed = false;
 }
 
+void pid_set_iterm_relax(pid_t *pid, bool enabled, float setpoint_rate_rad_s) {
+    if (pid == NULL) return;
+    pid->iterm_relax_enabled = enabled && isfinite(setpoint_rate_rad_s) &&
+                               setpoint_rate_rad_s > 0.0f;
+    pid->iterm_relax_rate = setpoint_rate_rad_s;
+    pid->iterm_prev_setpoint = 0.0f;
+    pid->iterm_relax_hold_s = 0.0f;
+    pid->iterm_setpoint_primed = false;
+}
+
+void pid_set_i_gain_boost(pid_t *pid, float boost) {
+    if (pid == NULL) return;
+    if (!isfinite(boost) || boost < 1.0f) boost = 1.0f;
+    if (boost > 10.0f) boost = 10.0f;
+    pid->i_gain_boost = boost;
+}
+
 void pid_reset(pid_t *pid) {
     if (pid == NULL) return;
     pid_clear_state(pid);
@@ -66,7 +88,7 @@ float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s) {
                             (q16_16)lrintf(measurement * 65536.0f), dt_s);
 }
 
-float pid_update_fixed(pid_t *pid, float setpoint, float measurement,
+float __not_in_flash_func(pid_update_fixed)(pid_t *pid, float setpoint, float measurement,
                        q16_16 measurement_q, float dt_s) {
     if (pid == NULL || dt_s <= 0.0f) return 0.0f;
 
@@ -75,8 +97,30 @@ float pid_update_fixed(pid_t *pid, float setpoint, float measurement,
     // 1. Término Proporcional
     float p_term = pid->kp * error;
 
-    // 2. Término Integral con anti-windup acotado a la salida
-    pid->integral += error * dt_s;
+    // 2. Término Integral. I-term Relax congela la acumulacion mientras el
+    // setpoint se mueve rapidamente; no elimina la integral ya existente.
+    bool integrate = true;
+    if (pid->iterm_relax_enabled) {
+        if (!pid->iterm_setpoint_primed) {
+            pid->iterm_prev_setpoint = setpoint;
+            pid->iterm_setpoint_primed = true;
+        } else {
+            const float setpoint_rate =
+                fabsf(setpoint - pid->iterm_prev_setpoint) / dt_s;
+            if (setpoint_rate > pid->iterm_relax_rate) {
+                // Mantiene la relajacion entre paquetes RC; sin esta retencion
+                // solo se perderia una muestra a 2 kHz por cada cambio del stick.
+                pid->iterm_relax_hold_s = 0.05f;
+            }
+            pid->iterm_prev_setpoint = setpoint;
+        }
+        if (pid->iterm_relax_hold_s > 0.0f) {
+            integrate = false;
+            pid->iterm_relax_hold_s -= dt_s;
+            if (pid->iterm_relax_hold_s < 0.0f) pid->iterm_relax_hold_s = 0.0f;
+        }
+    }
+    if (integrate) pid->integral += error * dt_s * pid->i_gain_boost;
     float i_term = pid->ki * pid->integral;
 
     if (i_term > pid->max_i_term) {

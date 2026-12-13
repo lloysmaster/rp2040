@@ -1,4 +1,5 @@
 #include "mixer.h"
+#include "pico.h"
 #include "hal/esc/dshot.h"
 
 void mixer_init(void) {
@@ -8,7 +9,7 @@ static inline int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-void mixer_mix(const attitude_cmd_t *attitude, mixer_output_t *output) {
+void __not_in_flash_func(mixer_mix)(const attitude_cmd_t *attitude, mixer_output_t *output) {
     if (attitude == 0 || output == 0) {
         return;
     }
@@ -78,7 +79,13 @@ void mixer_mix(const attitude_cmd_t *attitude, mixer_output_t *output) {
     if (max_val > max_thr) {
         offset = max_val - max_thr;
     } else if (min_val < min_thr) {
+#if AIRMODE_ENABLED
+        // A throttle minimo, desplazar el conjunto conserva autoridad PID.
         offset = min_val - min_thr;
+#else
+        // Sin Airmode se recortan las salidas que caen por debajo del minimo.
+        offset = 0;
+#endif
     }
 
     for (int i = 0; i < 4; ++i) {

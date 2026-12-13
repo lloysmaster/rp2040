@@ -16,6 +16,8 @@
 #include "diag/prearm.h"
 #include "control/motor_check.h"
 #include "msp/msp_usb.h"
+#include "diag/filter_diagnostic.h"
+#include "diag/control_loop_diagnostic.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
 #define MSP_CORE1_HEARTBEAT_TIMEOUT_US 100000u
@@ -28,7 +30,7 @@
 volatile uint32_t drdy_count = 0;
 
 //(MPU DRDY)
-void gpio_callback(uint gpio, uint32_t events) {
+void __not_in_flash_func(gpio_callback)(uint gpio, uint32_t events) {
     if (gpio == MPU_PIN_DRDY) { // Pin DRDY
         drdy_count++;
     }
@@ -83,6 +85,20 @@ int main() {
     vreg_set_voltage(SYS_VREG_VOLTAGE);
     sleep_ms(2);
     set_sys_clock_khz(SYS_CLOCK_KHZ, true);
+#endif
+
+#if FILTER_DIAGNOSTIC_MODE
+    // Modo de banco aislado: no inicializa IMU, receptor ni DShot; no puede armar.
+    msp_usb_start_core1();
+    filter_diagnostic_run();
+    for (;;) tight_loop_contents(); // fail-safe: never fall through to flight initialization
+#endif
+
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    // Banco Dynamic Notch: MPU real + RC sintético; CRSF y DShot nunca se inicializan.
+    msp_usb_start_core1();
+    control_loop_diagnostic_run();
+    for (;;) tight_loop_contents(); // fail-safe: never fall through to flight initialization
 #endif
 
     // --- Inicio del sensor MPU6500
@@ -207,14 +223,23 @@ int main() {
         const uint32_t pending = drdy_count - drdy_seen;
         if (pending != 0) {
             drdy_seen += pending;
-            
-            if (++group < LOOP_DECIMATION) {
-                // Muestra intermedia: solo se lee y acumula el giroscopio
+
+            /*
+             * Mantener la fase de decimacion alineada con los eventos DRDY
+             * transcurridos. Si varias IRQ se agrupan, el MPU solo conserva
+             * la muestra mas reciente: se lee una vez, pero el grupo avanza
+             * por todos los eventos observados.
+             */
+            const uint32_t group_total = (uint32_t)group + pending;
+            const bool control_due = group_total >= LOOP_DECIMATION;
+            group = (uint8_t)(group_total % LOOP_DECIMATION);
+
+            if (!control_due) {
+                // Muestra intermedia disponible: acumular el giroscopio
                 mpu_accumulate_gyro();
             } else {
-                // Ultima muestra del grupo: rafaga de 14 bytes (acelerometro + giro)
+                // Fin del grupo DRDY: leer acelerometro + giroscopio
                 mpu_accumulate_imu();
-                group = 0;
 
                 q16_16 accel_data[3];
                 q16_16 gyro_data[3];

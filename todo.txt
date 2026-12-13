@@ -111,3 +111,19 @@ No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capac
 ## Próxima verificación de banco
 
 Compilar primero con Pico SDK 2.2.0. Las respuestas de `MSP_FILTER_CONFIG(92)`, `MSP_SENSOR_ALIGNMENT(126)` y `MSP2_COMMON_SERIAL_CONFIG(0x1009)` ya fueron confirmadas por USB; continuar con las consultas nuevas que se implementen en tandas posteriores. `MSP_MOTOR_TELEMETRY(139)` ya respondió correctamente por USB en reposo; la validación dinámica de RPM requiere un banco seguro, sin hélices y con el procedimiento de giro controlado. Después continuar con las consultas aún no probadas, carga MSP sostenida, reconexiones USB y medición de jitter/P99 del lazo.
+
+
+
+ideas generales
+-implemetar el comando msp de 4-way-interface y sus consecuentes funciones
+-seguir implementando filtros ->dynamic notch, dterm dynamic and fixed 2 in total
+-ver como implementar cambios en el feedfoward o como se muestran en el configurador
+-definir como seleccionable el iterm relax a roll y pitch
+-antigrabity y su ganancia
+-definir si tengo o no airmode
+-medir temperatura de microcontrolador
+-implementar sector dedicado a la configuracion en memoria similar a betaflight
+-cambio que afecta al bucle, biquad notch dinamico
+-
+
+flujo: tengo o no airmode en terminos generales, iterm relax roll y pitch, antigrabity

@@ -37,4 +37,6 @@ bool msp_usb_is_connected(void);
 uint32_t msp_usb_get_heartbeat_us(void);
 void msp_usb_start_core1(void);
 bool msp_usb_is_ready(void);
+/* Diagnostic-only text mailbox. Isolated diagnostic builds stream it as CDC text. */
+bool msp_usb_diag_write(const char *text);
 #endif
