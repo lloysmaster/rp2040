@@ -44,6 +44,16 @@ void attitude_set_motor_hz(uint8_t motor, bool valid, float mech_hz);
 void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
                      attitude_cmd_t *output, float dt_s);
 
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+// Snapshot of the dynamic-notch path; available only in isolated diagnostic builds.
+bool attitude_get_dynamic_notch_diagnostic(uint8_t axis,
+                                           float *candidate_hz,
+                                           float *center_hz,
+                                           bool *active,
+                                           q16_16 *notch_input,
+                                           q16_16 *notch_output);
+#endif
+
 // Estimación de actitud mediante cuaternión y corrección proporcional del
 // acelerómetro. Necesaria para la telemetría MSP/CRSF; dt_s debe ser el tiempo
 // real acumulado desde la última llamada, independientemente de LOOP_FREQ_HZ.
