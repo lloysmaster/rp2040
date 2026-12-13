@@ -34,6 +34,10 @@ typedef struct {
     uint16_t pid_iterm_relax_rate_dhz[3];
     uint16_t pid_i_gain_boost_milli[3];
     uint8_t pid_iterm_relax_mask;
+    uint16_t rc_base_rate_dps;
+    uint8_t rc_rate_percent;
+    uint8_t rc_expo_percent;
+    uint8_t rc_super_rate_percent;
     uint16_t anti_gravity_config_boost_milli;
     uint16_t anti_gravity_decay_ms;
     bool anti_gravity_enabled;
