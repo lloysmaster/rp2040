@@ -363,6 +363,31 @@ static void test_pid_tuning_read_commands(void)
           (uint16_t)GYRO_LPF2_CUTOFF_HZ,
           "SIMPLIFIED_TUNING gyro LPF2");
 
+    CHECK(request_v1(92u, NULL, 0u), "FILTER_CONFIG sin respuesta");
+    p = reply_v1(92u, &len, &err);
+    CHECK(!err && len == 49u, "FILTER_CONFIG len=%u", len);
+    CHECK(p[20] == (uint8_t)GYRO_PT1_CUTOFF_HZ &&
+          p[22] == (uint8_t)GYRO_LPF2_CUTOFF_HZ,
+          "FILTER_CONFIG gyro LPF cutoffs");
+#if DYNAMIC_NOTCH_ENABLED
+    CHECK((uint16_t)(p[39] | ((uint16_t)p[40] << 8)) ==
+          (uint16_t)(DYNAMIC_NOTCH_Q * 100.0f),
+          "FILTER_CONFIG dynamic notch Q");
+    CHECK((uint16_t)(p[41] | ((uint16_t)p[42] << 8)) == DYNAMIC_NOTCH_MIN_HZ,
+          "FILTER_CONFIG dynamic notch minimum");
+    CHECK((uint16_t)(p[45] | ((uint16_t)p[46] << 8)) == DYNAMIC_NOTCH_MAX_HZ &&
+          p[48] == 1u, "FILTER_CONFIG dynamic notch maximum/count");
+#else
+    CHECK(p[48] == 0u, "FILTER_CONFIG dynamic notch disabled");
+#endif
+#if DSHOT_BIDIRECTIONAL
+    CHECK(p[43] == RPM_FILTER_HARMONICS &&
+          p[44] == (uint8_t)RPM_FILTER_MIN_HZ,
+          "FILTER_CONFIG RPM filter settings");
+#else
+    CHECK(p[43] == 0u && p[44] == 0u, "FILTER_CONFIG RPM disabled");
+#endif
+
     const uint8_t bad_payload = 0u;
     CHECK(request_v1(140u, &bad_payload, 1u), "SIMPLIFIED_TUNING payload inválido sin respuesta");
     (void)reply_v1(140u, &len, &err);
