@@ -82,6 +82,9 @@ int main(void)
     pt1_t pt1[DYN_SDFT_AXIS_COUNT];
     biquad_t lpf[DYN_SDFT_AXIS_COUNT];
     biquad_t dyn_notch[DYN_SDFT_AXIS_COUNT];
+#if GYRO_STATIC_NOTCH_HZ > 0
+    biquad_t static_notch[DYN_SDFT_AXIS_COUNT];
+#endif
 #if DSHOT_BIDIRECTIONAL
     rpm_filter_t rpm;
 #endif
@@ -93,6 +96,11 @@ int main(void)
         biquad_set_lowpass(&lpf[a], GYRO_LPF2_CUTOFF_HZ, LOOP_FREQ_HZ);
         biquad_reset(&dyn_notch[a]);
         biquad_set_notch(&dyn_notch[a], 200.0f, 4.0f, LOOP_FREQ_HZ);
+#if GYRO_STATIC_NOTCH_HZ > 0
+        biquad_reset(&static_notch[a]);
+        biquad_set_notch(&static_notch[a], GYRO_STATIC_NOTCH_HZ,
+                         GYRO_STATIC_NOTCH_Q, LOOP_FREQ_HZ);
+#endif
     }
 
 #if DSHOT_BIDIRECTIONAL
@@ -126,18 +134,14 @@ int main(void)
     for (uint32_t n = 0; n < BENCH_SAMPLES; ++n) {
         deadline = delayed_by_us(deadline, BENCH_SAMPLE_US);
         const uint32_t t0 = time_us_32();
-
         q16_16 input[DYN_SDFT_AXIS_COUNT];
+        q16_16 pre_dynamic[DYN_SDFT_AXIS_COUNT];
+
+        /* Front half of the real gyro chain: RPM notches, then static notch. */
         uint32_t stage_t0 = time_us_32();
         for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
             input[a] = signal_next(a);
-            dyn_sdft_push(&sdft[a], input[a]);
         }
-        uint32_t stage_us = time_us_32() - stage_t0;
-        sdft_push_total_us += stage_us;
-        if (stage_us > sdft_push_max_us) sdft_push_max_us = stage_us;
-
-        stage_t0 = time_us_32();
 #if DSHOT_BIDIRECTIONAL
         rpm_filter_update(&rpm);
 #endif
@@ -147,25 +151,20 @@ int main(void)
             v = rpm_filter_apply(&rpm, a, v);
 #endif
 #if GYRO_STATIC_NOTCH_HZ > 0
-            /* Static notch configured exactly as the flight implementation. */
-            static biquad_t static_notch[DYN_SDFT_AXIS_COUNT];
-            static bool static_ready;
-            if (!static_ready) {
-                for (uint8_t j = 0; j < DYN_SDFT_AXIS_COUNT; ++j) {
-                    biquad_reset(&static_notch[j]);
-                    biquad_set_notch(&static_notch[j], GYRO_STATIC_NOTCH_HZ,
-                                     GYRO_STATIC_NOTCH_Q, LOOP_FREQ_HZ);
-                }
-                static_ready = true;
-            }
             v = biquad_apply(&static_notch[a], v);
 #endif
-            v = biquad_apply(&lpf[a], pt1_apply(&pt1[a], v));
-            (void)biquad_apply(&dyn_notch[a], v);
+            pre_dynamic[a] = v;
         }
-        stage_us = time_us_32() - stage_t0;
-        filter_total_us += stage_us;
-        if (stage_us > filter_max_us) filter_max_us = stage_us;
+        uint32_t filter_pre_us = time_us_32() - stage_t0;
+
+        /* SDFT observes the signal at the intended dynamic-notch insertion point. */
+        stage_t0 = time_us_32();
+        for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
+            dyn_sdft_push(&sdft[a], pre_dynamic[a]);
+        }
+        uint32_t stage_us = time_us_32() - stage_t0;
+        sdft_push_total_us += stage_us;
+        if (stage_us > sdft_push_max_us) sdft_push_max_us = stage_us;
 
         if ((n % BENCH_PEAK_DIV) == 0u) {
             stage_t0 = time_us_32();
@@ -193,6 +192,18 @@ int main(void)
             notch_update_total_us += stage_us;
             if (stage_us > notch_update_max_us) notch_update_max_us = stage_us;
         }
+
+        /* Dynamic notch, PT1 and biquad LPF, matching attitude.c order. */
+        stage_t0 = time_us_32();
+        for (uint8_t a = 0; a < DYN_SDFT_AXIS_COUNT; ++a) {
+            q16_16 v = biquad_apply(&dyn_notch[a], pre_dynamic[a]);
+            v = biquad_apply(&lpf[a], pt1_apply(&pt1[a], v));
+            (void)v;
+        }
+        const uint32_t filter_post_us = time_us_32() - stage_t0;
+        const uint32_t filter_us = filter_pre_us + filter_post_us;
+        filter_total_us += filter_us;
+        if (filter_us > filter_max_us) filter_max_us = filter_us;
 
         const uint32_t elapsed = time_us_32() - t0;
         loop_total_us += elapsed;
