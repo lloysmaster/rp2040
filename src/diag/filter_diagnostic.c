@@ -258,6 +258,236 @@ static void diag_test_chirp(void)
                 (unsigned long)linear.count);
 }
 
+
+/* Ideal rectangular-window DFT response for a pure sinusoid. This is a
+ * diagnostic-only three-bin model fit; it does not alter production code. */
+static float diag_dirichlet_magnitude(float offset_bins)
+{
+    const float x = offset_bins;
+    if (fabsf(x) < 1.0e-6f) return (float)DYN_SDFT_WINDOW;
+    const float numerator = sinf(DIAG_PI_F * x);
+    const float denominator = sinf(DIAG_PI_F * x / (float)DYN_SDFT_WINDOW);
+    if (fabsf(denominator) < 1.0e-7f) return (float)DYN_SDFT_WINDOW;
+    return fabsf(numerator / denominator);
+}
+
+static bool diag_sdft_estimate_model(const dyn_sdft_axis_t *sdft,
+                                     float *frequency_hz)
+{
+    if (sdft == NULL || frequency_hz == NULL ||
+        sdft->samples_seen < DYN_SDFT_WINDOW ||
+        sdft->sample_rate_hz == 0u) return false;
+
+    uint8_t best = 0u;
+    uint64_t best_mag = 0u;
+    float amplitudes[DYN_SDFT_BIN_COUNT];
+    for (uint8_t i = 0; i < DYN_SDFT_BIN_COUNT; ++i) {
+        const int64_t re = sdft->bins[i].real;
+        const int64_t im = sdft->bins[i].imag;
+        const uint64_t mag = (uint64_t)(re * re) + (uint64_t)(im * im);
+        amplitudes[i] = sqrtf((float)mag);
+        if (mag > best_mag) { best_mag = mag; best = i; }
+    }
+    if (best_mag == 0u) return false;
+
+    float offset = 0.0f;
+    if (best > 0u && best + 1u < DYN_SDFT_BIN_COUNT) {
+        const float observed[3] = {
+            amplitudes[best - 1u] / amplitudes[best],
+            1.0f,
+            amplitudes[best + 1u] / amplitudes[best]
+        };
+        float best_error = 1.0e30f;
+        /* Fine deterministic search over the physically valid half-bin. */
+        for (int step = -100; step <= 100; ++step) {
+            const float candidate = (float)step * 0.005f;
+            const float center = diag_dirichlet_magnitude(candidate);
+            const float predicted[3] = {
+                diag_dirichlet_magnitude(candidate + 1.0f) / center,
+                1.0f,
+                diag_dirichlet_magnitude(candidate - 1.0f) / center
+            };
+            float error = 0.0f;
+            for (uint8_t j = 0; j < 3u; ++j) {
+                const float delta = observed[j] - predicted[j];
+                error += delta * delta;
+            }
+            if (error < best_error) {
+                best_error = error;
+                offset = candidate;
+            }
+        }
+    }
+    const float bin = (float)(DYN_SDFT_MIN_BIN + best) + offset;
+    *frequency_hz = bin * (float)sdft->sample_rate_hz /
+                    (float)DYN_SDFT_WINDOW;
+    return true;
+}
+
+static void diag_test_edge_sweep(void)
+{
+    diag_error_stats_t lower = {0};
+    diag_error_stats_t upper = {0};
+    for (uint32_t hz_x10 = 950u; hz_x10 <= 1600u; hz_x10 += 25u) {
+        const float target = (float)hz_x10 / 10.0f;
+        dyn_sdft_axis_t sdft;
+        dyn_sdft_init(&sdft, LOOP_FREQ_HZ);
+        for (uint32_t n = 0; n < DYN_SDFT_WINDOW * 4u; ++n)
+            dyn_sdft_push(&sdft, diag_sine_q16(target, n));
+        float estimate = 0.0f;
+        if (diag_sdft_estimate(&sdft, false, &estimate))
+            diag_error_add(&lower, target, estimate);
+    }
+    for (uint32_t hz_x10 = 3900u; hz_x10 <= 4750u; hz_x10 += 25u) {
+        const float target = (float)hz_x10 / 10.0f;
+        dyn_sdft_axis_t sdft;
+        dyn_sdft_init(&sdft, LOOP_FREQ_HZ);
+        for (uint32_t n = 0; n < DYN_SDFT_WINDOW * 4u; ++n)
+            dyn_sdft_push(&sdft, diag_sine_q16(target, n));
+        float estimate = 0.0f;
+        if (diag_sdft_estimate(&sdft, false, &estimate))
+            diag_error_add(&upper, target, estimate);
+    }
+    diag_printf("Edge sweep 95..160 Hz: MAE=%.2f max=%.2f Hz (%lu tones); 390..475 Hz: MAE=%.2f max=%.2f Hz (%lu tones)\\r\\n",
+        lower.count ? (float)(lower.sum_abs / lower.count) : 0.0f,
+        lower.max_abs, (unsigned long)lower.count,
+        upper.count ? (float)(upper.sum_abs / upper.count) : 0.0f,
+        upper.max_abs, (unsigned long)upper.count);
+}
+
+static void diag_test_two_tones(float f1, float a1, float f2, float a2)
+{
+    dyn_sdft_axis_t sdft;
+    dyn_sdft_init(&sdft, LOOP_FREQ_HZ);
+    for (uint32_t n = 0; n < DYN_SDFT_WINDOW * 8u; ++n) {
+        const float phase1 = 2.0f * DIAG_PI_F * f1 * (float)n / (float)LOOP_FREQ_HZ;
+        const float phase2 = 2.0f * DIAG_PI_F * f2 * (float)n / (float)LOOP_FREQ_HZ;
+        const float value = a1 * sinf(phase1) + a2 * sinf(phase2);
+        dyn_sdft_push(&sdft, (q16_16)lrintf(value * 65536.0f));
+    }
+    float linear = 0.0f, logarithmic = 0.0f, model = 0.0f;
+    const bool ok_l = diag_sdft_estimate(&sdft, false, &linear);
+    const bool ok_g = diag_sdft_estimate(&sdft, true, &logarithmic);
+    const bool ok_m = diag_sdft_estimate_model(&sdft, &model);
+    diag_printf("Two tones %.1f Hz x %.1f + %.1f Hz x %.1f (dominant %.1f): linear %.2f, log %.2f, model %.2f Hz\\r\\n",
+        f1, a1, f2, a2, (a1 >= a2) ? f1 : f2,
+        ok_l ? linear : 0.0f, ok_g ? logarithmic : 0.0f,
+        ok_m ? model : 0.0f);
+}
+
+static void diag_test_noise_sweep(void)
+{
+    const float target = 263.7f;
+    const float snr_values[] = {20.0f, 10.0f, 0.0f};
+    for (uint8_t s = 0; s < 3u; ++s) {
+        diag_error_stats_t linear = {0}, logarithmic = {0}, model = {0};
+        const float noise_peak = (DIAG_SIGNAL_AMPLITUDE * 0.70710678f) /
+            powf(10.0f, snr_values[s] / 20.0f) * 1.7320508f;
+        for (uint32_t trial = 0; trial < 8u; ++trial) {
+            dyn_sdft_axis_t sdft;
+            dyn_sdft_init(&sdft, LOOP_FREQ_HZ);
+            diag_noise_state = 0x6D2B79F5u ^ (0x9E3779B9u * (trial + 1u));
+            for (uint32_t n = 0; n < DYN_SDFT_WINDOW * 8u; ++n) {
+                const float phase = 2.0f * DIAG_PI_F * target *
+                                    (float)n / (float)LOOP_FREQ_HZ;
+                const float value = DIAG_SIGNAL_AMPLITUDE * sinf(phase) +
+                                    diag_noise_uniform() * noise_peak;
+                dyn_sdft_push(&sdft, (q16_16)lrintf(value * 65536.0f));
+            }
+            float estimate = 0.0f;
+            if (diag_sdft_estimate(&sdft, false, &estimate))
+                diag_error_add(&linear, target, estimate);
+            if (diag_sdft_estimate(&sdft, true, &estimate))
+                diag_error_add(&logarithmic, target, estimate);
+            if (diag_sdft_estimate_model(&sdft, &estimate))
+                diag_error_add(&model, target, estimate);
+        }
+        diag_printf("Noise sweep %.0f dB, 8 trials @ %.1f Hz: MAE linear %.2f, log %.2f, model %.2f Hz\\r\\n",
+            snr_values[s], target,
+            linear.count ? (float)(linear.sum_abs / linear.count) : 0.0f,
+            logarithmic.count ? (float)(logarithmic.sum_abs / logarithmic.count) : 0.0f,
+            model.count ? (float)(model.sum_abs / model.count) : 0.0f);
+    }
+}
+
+static void diag_test_accelerating_chirp(void)
+{
+    const uint32_t total = 4096u;
+    const float start_hz = 150.0f;
+    const float end_hz = 390.0f;
+    const float duration = (float)total / (float)LOOP_FREQ_HZ;
+    const float slope = (end_hz - start_hz) / duration;
+    const float center_s = ((float)DYN_SDFT_WINDOW - 1.0f) * 0.5f /
+                           (float)LOOP_FREQ_HZ;
+    dyn_sdft_axis_t sdft;
+    dyn_sdft_init(&sdft, LOOP_FREQ_HZ);
+    float phase = 0.0f;
+    diag_error_stats_t linear = {0}, logarithmic = {0}, model = {0};
+    for (uint32_t n = 0; n < total; ++n) {
+        const float t = (float)n / (float)LOOP_FREQ_HZ;
+        const float frequency = start_hz + slope * t +
+                                28.0f * t * t;
+        const q16_16 sample = (q16_16)lrintf(
+            DIAG_SIGNAL_AMPLITUDE * sinf(phase) * 65536.0f);
+        phase += 2.0f * DIAG_PI_F * frequency / (float)LOOP_FREQ_HZ;
+        if (phase >= 2.0f * DIAG_PI_F) phase -= 2.0f * DIAG_PI_F;
+        dyn_sdft_push(&sdft, sample);
+        if (n >= DYN_SDFT_WINDOW - 1u && (n & 3u) == 0u) {
+            const float tc = t - center_s;
+            const float target = start_hz + slope * tc + 28.0f * tc * tc;
+            float estimate = 0.0f;
+            if (diag_sdft_estimate(&sdft, false, &estimate))
+                diag_error_add(&linear, target, estimate);
+            if (diag_sdft_estimate(&sdft, true, &estimate))
+                diag_error_add(&logarithmic, target, estimate);
+            if (diag_sdft_estimate_model(&sdft, &estimate))
+                diag_error_add(&model, target, estimate);
+        }
+    }
+    diag_printf("Accelerating chirp 150->~%.0f Hz: MAE linear %.2f, log %.2f, model %.2f Hz\\r\\n",
+        end_hz + 28.0f * duration * duration,
+        linear.count ? (float)(linear.sum_abs / linear.count) : 0.0f,
+        logarithmic.count ? (float)(logarithmic.sum_abs / logarithmic.count) : 0.0f,
+        model.count ? (float)(model.sum_abs / model.count) : 0.0f);
+}
+
+static void diag_test_step_latency(void)
+{
+    const uint32_t step_sample = 1024u;
+    const float before_hz = 200.0f, after_hz = 320.0f;
+    dyn_sdft_axis_t sdft;
+    dyn_sdft_init(&sdft, LOOP_FREQ_HZ);
+    float phase = 0.0f;
+    uint32_t first_stable = 0u;
+    uint8_t stable_scans = 0u;
+    float last_estimate = 0.0f;
+    for (uint32_t n = 0; n < step_sample + 512u; ++n) {
+        const float frequency = (n < step_sample) ? before_hz : after_hz;
+        dyn_sdft_push(&sdft, (q16_16)lrintf(
+            DIAG_SIGNAL_AMPLITUDE * sinf(phase) * 65536.0f));
+        phase += 2.0f * DIAG_PI_F * frequency / (float)LOOP_FREQ_HZ;
+        if (phase >= 2.0f * DIAG_PI_F) phase -= 2.0f * DIAG_PI_F;
+        if (n >= step_sample && (n & 3u) == 0u) {
+            dyn_sdft_peak_t peak;
+            if (dyn_sdft_get_peak(&sdft, &peak)) {
+                last_estimate = (float)peak.frequency_q16 / 65536.0f;
+                if (fabsf(last_estimate - after_hz) <= 5.0f) {
+                    if (++stable_scans >= 5u) {
+                        first_stable = n - step_sample;
+                        break;
+                    }
+                } else {
+                    stable_scans = 0u;
+                }
+            }
+        }
+    }
+    diag_printf("Step response 200->320 Hz: first 5 consecutive scans within +/-5 Hz after %lu samples (%.2f ms), last %.2f Hz\\r\\n",
+        (unsigned long)first_stable,
+        (float)first_stable * 1000.0f / (float)LOOP_FREQ_HZ,
+        last_estimate);
+}
+
 static void diag_benchmark_sdft(void)
 {
     for (uint8_t axis = 0; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
@@ -510,8 +740,17 @@ void filter_diagnostic_run(void)
     diag_test_noise(20.0f);
     diag_noise_state = 0x6D2B79F5u;
     diag_test_noise(10.0f);
-    diag_printf("\r\n[1c] SDFT frequency tracking (linear chirp)\r\n");
+    diag_printf("\r\n[1d] Fine sweep around SDFT band edges\r\n");
+    diag_test_edge_sweep();
+    diag_printf("\r\n[1e] Simultaneous tone interference\r\n");
+    diag_test_two_tones(220.0f, 5.0f, 330.0f, 2.0f);
+    diag_test_two_tones(250.0f, 5.0f, 280.0f, 2.0f);
+    diag_printf("\r\n[1f] Multi-trial noise sweep and theoretical response fit\r\n");
+    diag_test_noise_sweep();
+    diag_printf("\r\n[1g] SDFT frequency tracking (linear and accelerating chirps)\r\n");
     diag_test_chirp();
+    diag_test_accelerating_chirp();
+    diag_test_step_latency();
 
     diag_printf("\r\n[2] SDFT execution cost\r\n");
     diag_benchmark_sdft();
