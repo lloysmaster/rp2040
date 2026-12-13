@@ -220,12 +220,12 @@ static void diag_benchmark_combined_filter_path(void)
                     }
                 }
             }
-            rpm_filter_update(&rpm);
+            rpm_filter_update(&diag_combined_rpm);
             for (uint8_t axis = 0; axis < 3u; ++axis) {
                 q16_16 value = rpm_filter_apply(&diag_combined_rpm, axis, sample);
                 value = biquad_apply(&diag_combined_static_notch[axis], value);
-                value = pt1_apply(&pt1[axis], value);
-                value = biquad_apply(&lowpass[axis], value);
+                value = pt1_apply(&diag_combined_pt1[axis], value);
+                value = biquad_apply(&diag_combined_lowpass[axis], value);
                 sink ^= value;
             }
         }
