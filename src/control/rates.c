@@ -7,7 +7,7 @@
 /*
  * The curve is evaluated only when configuration changes. At runtime each
  * incoming RC channel is normalized with integer arithmetic and interpolated
- * in this shared table. 129 points (0..1, step 1/128) use 516 bytes of SRAM.
+ * in this shared table. Each axis has 129 points (0..1, step 1/128), using 1548 bytes of SRAM.
  */
 #define RATE_TABLE_BITS 7u
 #define RATE_TABLE_SIZE (1u << RATE_TABLE_BITS)
@@ -41,7 +41,7 @@ static bool config_valid(const rates_config_t *c)
     }
     return true;
 
- }
+}
 
 static void rebuild_table(void)
 {
@@ -66,7 +66,10 @@ static void rebuild_table(void)
 void rates_init(float base_rate_dps, float rc_rate, float expo, float super_rate)
 {
     const rates_config_t defaults = {
-        base_rate_dps, rc_rate, expo, super_rate
+        .base_rate_dps = base_rate_dps,
+        .rc_rate = rc_rate,
+        .expo = expo,
+        .super_rate = { super_rate, super_rate, super_rate }
     };
 
     /* Compile-time defaults are validated too; safe fallback is linear. */
