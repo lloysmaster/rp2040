@@ -339,6 +339,7 @@ void filter_diagnostic_run(void)
     diag_benchmark_rpm_filter();
 
     diag_printf("[5] Combined candidate filter path (SDFT + RPM + gyro filters)\r\n");
+    diag_printf("Peak scan cadence: every 4 samples (500 Hz); simulated RPM: 4 motors x 3 harmonics.\r\n");
     diag_benchmark_combined_filter_path();
 
     diag_printf("=== END: diagnostic mode remains idle; no motor output ===\r\n");
