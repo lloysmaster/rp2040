@@ -269,7 +269,7 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)stats->dropped_drdy_events);
 
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
-        if (stats->active_samples[axis] != 0u) {
+        if (stats->active_samples[axis] != 0u && stats->input_sq[axis] > 1.0e-12) {
             const double ratio = sqrt(stats->output_sq[axis] /
                                       stats->input_sq[axis]);
             const double db = ratio > 0.0 ? 20.0 * log10(ratio) : -120.0;
