@@ -240,6 +240,49 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 #define GYRO_STATIC_NOTCH_Q 4.0f
 #endif
 
+// Dynamic Notch basado en SDFT. Se integra pero permanece apagado hasta
+// validar su comportamiento con vibraciones reales de motores.
+#ifndef DYNAMIC_NOTCH_ENABLED
+#define DYNAMIC_NOTCH_ENABLED 0
+#endif
+#ifndef DYNAMIC_NOTCH_MIN_HZ
+#define DYNAMIC_NOTCH_MIN_HZ 130u
+#endif
+#ifndef DYNAMIC_NOTCH_MAX_HZ
+#define DYNAMIC_NOTCH_MAX_HZ 420u
+#endif
+#ifndef DYNAMIC_NOTCH_Q
+#define DYNAMIC_NOTCH_Q 5.0f
+#endif
+// Magnitud mínima de la componente detectada, expresada en Q16.16 rad/s.
+// 9830 ~= 0.15 rad/s; se compara en magnitud cuadrática sin sqrt().
+#ifndef DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16
+#define DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16 9830u
+#endif
+#ifndef DYNAMIC_NOTCH_UPDATE_DIV
+#define DYNAMIC_NOTCH_UPDATE_DIV 4u
+#endif
+#ifndef DYNAMIC_NOTCH_STABILITY_SCANS
+#define DYNAMIC_NOTCH_STABILITY_SCANS 3u
+#endif
+#ifndef DYNAMIC_NOTCH_STABILITY_BAND_HZ
+#define DYNAMIC_NOTCH_STABILITY_BAND_HZ 25u
+#endif
+#ifndef DYNAMIC_NOTCH_MAX_SLEW_HZ
+#define DYNAMIC_NOTCH_MAX_SLEW_HZ 5.0f
+#endif
+
+#if (DYNAMIC_NOTCH_ENABLED != 0) && (DYNAMIC_NOTCH_ENABLED != 1)
+#error "DYNAMIC_NOTCH_ENABLED debe ser 0 o 1"
+#endif
+_Static_assert(DYNAMIC_NOTCH_MIN_HZ > 0u &&
+               DYNAMIC_NOTCH_MIN_HZ < DYNAMIC_NOTCH_MAX_HZ &&
+               DYNAMIC_NOTCH_MAX_HZ < LOOP_FREQ_HZ / 2u,
+               "Rango de frecuencia Dynamic Notch invalido");
+_Static_assert(DYNAMIC_NOTCH_UPDATE_DIV > 0u &&
+               DYNAMIC_NOTCH_STABILITY_SCANS > 0u,
+               "Divisores y estabilidad Dynamic Notch deben ser > 0");
+
 // Filtro RPM (solo con DShot bidireccional)
 #define RPM_FILTER_HARMONICS  3
 #define RPM_FILTER_Q          4.0f    // Q inicial; luego se ajusta por armonico:
