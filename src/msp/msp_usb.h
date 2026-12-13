@@ -47,7 +47,7 @@ void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
 bool msp_usb_take_pid_update(uint8_t values[9]);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
-/* MSP2 RP2040 extension: one ESC, DShot direction command 7 or 8, save flag. */
+/* Betaflight MSP2 dshotprog bridge: motor 0..3 or 255=all, command 7/8, save. */
 bool msp_usb_take_motor_direction(uint8_t *motor, uint8_t *direction_command, bool *save);
 bool msp_usb_is_connected(void);
 /* Timestamp of the Core 1 service loop, used by Core 0 as a fail-stop watchdog. */
