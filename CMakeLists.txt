@@ -111,17 +111,7 @@ target_link_options(rp2040 PRIVATE
     "-Wl,--print-memory-usage"
 )
 
-# Isolated hardware test: real MPU, synthetic RC and vibration tones.
-# DShot and CRSF are not initialized by this firmware mode.
-option(BUILD_CONTROL_LOOP_DIAGNOSTIC "Build full control-loop + Dynamic Notch bench firmware" OFF)
-if(BUILD_CONTROL_LOOP_DIAGNOSTIC)
-    target_compile_definitions(rp2040 PRIVATE
-        CONTROL_LOOP_DIAGNOSTIC_MODE=1
-        DYNAMIC_NOTCH_ENABLED=1
-    )
-endif()
-
-
+# Control-loop diagnostic selection is configured in config/config.h.
 
 # Standalone synthetic benchmark. Enable explicitly so the normal flight
 # firmware remains the default target and its main() is never replaced.
