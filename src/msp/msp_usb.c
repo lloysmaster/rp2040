@@ -87,6 +87,7 @@ static volatile uint32_t motor_test_pending;
 static volatile bool usb_connected;
 static volatile uint32_t core1_heartbeat_us;
 
+#if FILTER_DIAGNOSTIC_MODE
 #define DIAG_USB_QUEUE_SIZE 4096u
 static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
 static volatile uint32_t diag_usb_write_index;
@@ -131,6 +132,8 @@ static void consume_diag_usb_text(void)
         tud_cdc_n_write_flush(0u);
     }
 }
+#endif
+
 #endif
 
 static void send_response(msp_protocol_version_t version,
