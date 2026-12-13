@@ -136,6 +136,26 @@ static void test_parser_basic(void)
     CHECK(host_tx[0] == '$' && host_tx[1] == 'X' && host_tx[2] == '>', "v2 cabecera");
     CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 5u) == host_tx[13], "crc v2");
 
+    /* RP2040 custom MSPv2 filter telemetry: schema and little-endian axis fields. */
+    msp_snapshot_t snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.dynamic_notch_active_mask = 0x05u;
+    snap.dynamic_notch_candidate_dhz[0] = 1734u;
+    snap.dynamic_notch_center_dhz[0] = 1700u;
+    snap.dynamic_notch_candidate_dhz[2] = 3210u;
+    snap.dynamic_notch_center_dhz[2] = 3200u;
+    msp_usb_publish_snapshot(&snap);
+    consume_snapshots();
+    const uint16_t filter_n = build_v2(f2, 0x300Bu, NULL, 0u);
+    host_tx_len = 0u;
+    msp_parser_feed(&parser, f2, filter_n, on_msp_request, NULL);
+    CHECK(host_tx_len == 9u + 17u, "RP2040_FILTER_STATUS len=%u", host_tx_len);
+    CHECK(host_tx[2] == '>' && host_tx[8] == 17u, "RP2040_FILTER_STATUS v2 framing");
+    CHECK(host_tx[9] == 1u && host_tx[10] == 0x05u, "filter schema/mask");
+    CHECK(host_tx[11] == 1u && host_tx[12] == 0xC6u && host_tx[13] == 0x06u &&
+          host_tx[14] == 0xA4u && host_tx[15] == 0x06u, "roll notch frequencies");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 22u) == host_tx[25], "filter status CRC");
+
     /* payload sobredimensionado: se descarta sin respuesta */
     uint8_t big[8] = { '$', 'M', '<', 255u, 1u };
     host_tx_len = 0;
