@@ -87,6 +87,52 @@ static volatile uint32_t motor_test_pending;
 static volatile bool usb_connected;
 static volatile uint32_t core1_heartbeat_us;
 
+#define DIAG_USB_QUEUE_SIZE 4096u
+static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
+static volatile uint32_t diag_usb_write_index;
+static volatile uint32_t diag_usb_read_index;
+
+bool msp_usb_diag_write(const char *text)
+{
+    if (text == NULL) return false;
+    const uint32_t length = (uint32_t)strlen(text);
+    const uint32_t write_index = __atomic_load_n(&diag_usb_write_index, __ATOMIC_RELAXED);
+    const uint32_t read_index = __atomic_load_n(&diag_usb_read_index, __ATOMIC_ACQUIRE);
+    if (length > DIAG_USB_QUEUE_SIZE - (uint32_t)(write_index - read_index)) {
+        return false;
+    }
+    for (uint32_t i = 0; i < length; ++i) {
+        diag_usb_queue[(write_index + i) % DIAG_USB_QUEUE_SIZE] = (uint8_t)text[i];
+    }
+    __atomic_store_n(&diag_usb_write_index, write_index + length, __ATOMIC_RELEASE);
+    return true;
+}
+
+#if FILTER_DIAGNOSTIC_MODE
+static void consume_diag_usb_text(void)
+{
+    if (!tud_cdc_n_connected(0u)) return;
+    uint32_t available = tud_cdc_n_write_available(0u);
+    if (available == 0u) return;
+
+    const uint32_t read_index = __atomic_load_n(&diag_usb_read_index, __ATOMIC_RELAXED);
+    const uint32_t write_index = __atomic_load_n(&diag_usb_write_index, __ATOMIC_ACQUIRE);
+    uint32_t count = write_index - read_index;
+    if (count > sizeof(tx_frame)) count = sizeof(tx_frame);
+    if (count > available) count = available;
+    if (count == 0u) return;
+
+    for (uint32_t i = 0; i < count; ++i) {
+        tx_frame[i] = diag_usb_queue[(read_index + i) % DIAG_USB_QUEUE_SIZE];
+    }
+    const uint32_t sent = tud_cdc_n_write(0u, tx_frame, count);
+    if (sent != 0u) {
+        __atomic_store_n(&diag_usb_read_index, read_index + sent, __ATOMIC_RELEASE);
+        tud_cdc_n_write_flush(0u);
+    }
+}
+#endif
+
 static void send_response(msp_protocol_version_t version,
                           uint16_t command,
                           const uint8_t *payload,
@@ -1078,6 +1124,17 @@ static void msp_usb_core1(void)
     }
 
     usb_ready = true;
+#if FILTER_DIAGNOSTIC_MODE
+    /* Raw CDC text is enabled only in the isolated diagnostic firmware. */
+    for (;;) {
+        tud_task();
+        __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
+        const bool connected = tud_cdc_n_connected(0u);
+        __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
+        consume_diag_usb_text();
+        tight_loop_contents();
+    }
+#else
     for (;;) {
         tud_task();
         __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
@@ -1097,6 +1154,7 @@ static void msp_usb_core1(void)
         }
         tight_loop_contents();
     }
+#endif
 }
 bool msp_usb_take_motor_test(uint16_t values[4])
 {
