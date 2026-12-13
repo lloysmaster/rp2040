@@ -583,38 +583,38 @@ static void on_msp_request(void *context,
 
             /*
              * Betaflight 4.5.2 / MSP API 1.46 FILTER_CONFIG (49 bytes).
-             * Report the actual fixed filter chain:
-             * gyro: RPM notch -> optional static notch (disabled) -> PT1 -> biquad LPF.
-             * D-term: two cascaded PT1 sections configured as a PT2.
-             * No yaw LPF, soft notches, dynamic LPF or dynamic notch are active.
+             * Values mirror the implemented signal path:
+             * RPM harmonics (when bidirectional DShot is enabled), SDFT dynamic
+             * notch, optional static notch, gyro PT1 + biquad LPF, and D-term PT2.
+             * The SDFT notch is not Betaflight's algorithm; these legacy fields
+             * expose its configured band/Q/count only. Live per-axis frequency
+             * and activation are provided by MSP2 0x300B.
              */
             static const uint8_t filter_config[49] = {
-                (uint8_t)GYRO_PT1_CUTOFF_HZ,                 /* gyro_lpf1_static_hz U8 */
-                (uint8_t)PID_D_FILTER_CUTOFF_HZ, 0u,        /* dterm_lpf1_static_hz U16 */
-                0u, 0u,                                      /* yaw_lowpass_hz */
-                0u, 0u, 0u, 0u,                              /* gyro soft notch 1 */
-                0u, 0u, 0u, 0u,                              /* D-term notch */
-                0u, 0u, 0u, 0u,                          /* gyro soft notch 2 */
-                2u,                                         /* dterm_lpf1_type = PT2 */
-                3u,                                         /* gyro_hardware_lpf = EXPERIMENTAL; MPU DLPF_CFG=7 */
-                0u,                                         /* deprecated 32 kHz LPF */
-                (uint8_t)GYRO_PT1_CUTOFF_HZ, 0u,            /* gyro_lpf1_static_hz U16 */
-                (uint8_t)GYRO_LPF2_CUTOFF_HZ, 0u,            /* gyro_lpf2_static_hz U16 */
-                0u,                                         /* gyro_lpf1_type = PT1 */
-                1u,                                         /* gyro_lpf2_type = BIQUAD */
-                0u, 0u,                                     /* dterm_lpf2_static_hz */
-                0u,                                         /* dterm_lpf2_type */
-                0u, 0u, 0u, 0u,                             /* gyro dyn LPF min/max */
-                0u, 0u, 0u, 0u,                             /* D-term dyn LPF min/max */
-                0u, 0u,                                     /* deprecated dyn notch range/width */
-                0u, 0u, 0u, 0u,                             /* dyn notch Q/min Hz */
-#if DSHOT_BIDIRECTIONAL
-                RPM_FILTER_HARMONICS, (uint8_t)RPM_FILTER_MIN_HZ,
-#else
-                0u, 0u,
+                [0] = (uint8_t)GYRO_PT1_CUTOFF_HZ, /* legacy gyro LPF1 */
+                [1] = (uint8_t)PID_D_FILTER_CUTOFF_HZ,
+                [2] = (uint8_t)((uint16_t)PID_D_FILTER_CUTOFF_HZ >> 8),
+                [17] = 2u, /* D-term: two cascaded PT1 stages (PT2 response) */
+                [18] = 3u, /* MPU6500 DLPF_CFG=7, represented as experimental */
+                [20] = (uint8_t)GYRO_PT1_CUTOFF_HZ,
+                [21] = (uint8_t)((uint16_t)GYRO_PT1_CUTOFF_HZ >> 8),
+                [22] = (uint8_t)GYRO_LPF2_CUTOFF_HZ,
+                [23] = (uint8_t)((uint16_t)GYRO_LPF2_CUTOFF_HZ >> 8),
+                [24] = 0u, /* gyro LPF1: PT1 */
+                [25] = 1u, /* gyro LPF2: biquad */
+#if DYNAMIC_NOTCH_ENABLED
+                [39] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f)),
+                [40] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f) >> 8),
+                [41] = (uint8_t)DYNAMIC_NOTCH_MIN_HZ,
+                [42] = (uint8_t)(DYNAMIC_NOTCH_MIN_HZ >> 8),
+                [45] = (uint8_t)DYNAMIC_NOTCH_MAX_HZ,
+                [46] = (uint8_t)(DYNAMIC_NOTCH_MAX_HZ >> 8),
+                [48] = 1u, /* one SDFT-controlled notch per gyro axis */
 #endif
-                0u, 0u, 0u,                                /* dyn notch max Hz, dyn LPF expo */
-                0u                                          /* dyn notch count */
+#if DSHOT_BIDIRECTIONAL
+                [43] = RPM_FILTER_HARMONICS,
+                [44] = (uint8_t)RPM_FILTER_MIN_HZ,
+#endif
             };
             send_response(version, command, filter_config,
                           sizeof(filter_config), false);
