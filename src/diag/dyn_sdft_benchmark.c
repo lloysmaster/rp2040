@@ -10,6 +10,7 @@
 #include <stdbool.h>
 
 #include "pico/stdlib.h"
+#include "pico/stdio_usb.h"
 #include "hardware/clocks.h"
 #include "hardware/vreg.h"
 #include "config/config.h"
@@ -65,7 +66,12 @@ int main(void)
 {
     clock_setup();
     stdio_init_all();
-    sleep_ms(1200);
+    absolute_time_t usb_wait_deadline = make_timeout_time_ms(10000u);
+    while (!stdio_usb_connected() &&
+           absolute_time_diff_us(get_absolute_time(), usb_wait_deadline) > 0) {
+        tight_loop_contents();
+    }
+    sleep_ms(100);
 
     printf("\r\n=== RP2040 SDFT / GYRO FILTER BENCHMARK ===\r\n");
     printf("CPU=%lu kHz loop=%u Hz period=%u us samples=%u\r\n",
