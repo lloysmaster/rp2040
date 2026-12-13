@@ -171,19 +171,11 @@ int main(void)
         loop_total_us += elapsed;
         if (elapsed > max_loop_us) max_loop_us = elapsed;
 
-        const uint32_t now = time_us_32();
-        if (absolute_time_diff_us(get_absolute_time(), deadline) < 0) {
+        /* Positive means the scheduled deadline has already passed. */
+        if (absolute_time_diff_us(deadline, get_absolute_time()) > 0) {
             ++late_loops;
         }
         busy_wait_until(deadline);
-
-        if ((uint32_t)(now - last_report) >= BENCH_REPORT_US) {
-            last_report = now;
-            /* Reporting occurs after the measured work; USB is not in the hot path. */
-            printf("progress %lu/%u loops, last-loop=%lu us, late=%lu\r\n",
-                   (unsigned long)(n + 1u), (unsigned)BENCH_SAMPLES,
-                   (unsigned long)elapsed, (unsigned long)late_loops);
-        }
     }
 
     printf("\r\n--- RESULTS ---\r\n");
