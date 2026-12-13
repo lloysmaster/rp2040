@@ -109,7 +109,6 @@ bool msp_usb_diag_write(const char *text)
     return true;
 }
 
-#if FILTER_DIAGNOSTIC_MODE
 static void consume_diag_usb_text(void)
 {
     if (!tud_cdc_n_connected(0u)) return;
@@ -132,8 +131,6 @@ static void consume_diag_usb_text(void)
         tud_cdc_n_write_flush(0u);
     }
 }
-#endif
-
 #endif
 
 static void send_response(msp_protocol_version_t version,
