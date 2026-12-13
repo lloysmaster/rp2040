@@ -13,6 +13,8 @@
 #include "control/gyro_filter.h"
 #include "control/rpm_filter.h"
 #include "msp/msp_usb.h"
+#include "hal/mpu/mpu.h"
+#include "hardware/gpio.h"
 #include "pico/stdlib.h"
 
 #define DIAG_PI_F 3.14159265358979323846f
@@ -718,6 +720,207 @@ static void diag_benchmark_rpm_filter(void)
 #endif
 }
 
+
+/* Real-sensor bench: only the MPU is initialized. No RX, DShot, mixer or
+ * flight-control loop is started. RPM values are synthetic and injected
+ * directly into the existing RPM filter API.
+ */
+static volatile uint32_t diag_live_drdy_count;
+static dyn_sdft_axis_t diag_live_sdft[3];
+static rpm_filter_t diag_live_rpm;
+static pt1_t diag_live_pt1[3];
+static biquad_t diag_live_static_notch[3];
+static biquad_t diag_live_lpf[3];
+
+static void diag_live_gpio_callback(uint gpio, uint32_t events)
+{
+    if (gpio == MPU_PIN_DRDY && (events & GPIO_IRQ_EDGE_RISE)) {
+        ++diag_live_drdy_count;
+    }
+}
+
+static void diag_test_live_gyro_path(void)
+{
+    mpu_config_t cfg = {
+        .spi = MPU_SPI_INST,
+        .pin_cs = MPU_PIN_CS,
+        .pin_sck = MPU_PIN_SCK,
+        .pin_mosi = MPU_PIN_MOSI,
+        .pin_miso = MPU_PIN_MISO,
+        .pin_drdy = MPU_PIN_DRDY,
+        .gyro_full_scale_dps = GYRO_FULL_SCALE_DPS,
+        .gyro_sensitivity_lsb_per_dps = GYRO_SENSITIVITY_LSB_PER_DPS
+    };
+
+    diag_printf("\r\n[6] Semi-real benchmark: MPU gyro + synthetic RPM\r\n");
+    diag_printf("Initializing MPU only; RX, DShot, mixer and flight loop stay disabled.\r\n");
+    if (!mpu_init(&cfg)) {
+        diag_printf("ERROR: MPU not detected/configuration failed (WHO_AM_I=0x%02X).\r\n",
+                    mpu_get_who_am_i());
+        return;
+    }
+
+    diag_live_drdy_count = 0u;
+    mpu_enable_drdy();
+    gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE,
+                                       true, &diag_live_gpio_callback);
+
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        dyn_sdft_init(&diag_live_sdft[axis], LOOP_FREQ_HZ);
+        pt1_init(&diag_live_pt1[axis], GYRO_PT1_CUTOFF_HZ, LOOP_FREQ_HZ);
+        biquad_set_lowpass(&diag_live_lpf[axis], GYRO_LPF2_CUTOFF_HZ,
+                           LOOP_FREQ_HZ);
+#if GYRO_STATIC_NOTCH_HZ > 0
+        biquad_set_notch(&diag_live_static_notch[axis],
+                         (float)GYRO_STATIC_NOTCH_HZ,
+                         GYRO_STATIC_NOTCH_Q, LOOP_FREQ_HZ);
+#endif
+    }
+
+    rpm_filter_init(&diag_live_rpm, (float)LOOP_FREQ_HZ,
+                    RPM_FILTER_Q, RPM_FILTER_MIN_HZ);
+    rpm_filter_set_harmonic_q(&diag_live_rpm, 0u, RPM_FILTER_Q_H1);
+    rpm_filter_set_harmonic_q(&diag_live_rpm, 1u, RPM_FILTER_Q_H2);
+    rpm_filter_set_harmonic_q(&diag_live_rpm, 2u, RPM_FILTER_Q_H3);
+
+    const uint32_t test_samples = 2048u;
+    uint32_t drdy_seen = diag_live_drdy_count;
+    uint8_t group = 0u;
+    uint32_t acquisition_sum_us = 0u;
+    uint32_t filter_sum_us = 0u;
+    uint32_t total_sum_us = 0u;
+    uint32_t max_total_us = 0u;
+    uint32_t block_sum_us = 0u;
+    uint32_t max_block_sum_us = 0u;
+    uint32_t max_block_count = 0u;
+    uint32_t max_drdy_backlog = 0u;
+    uint32_t samples = 0u;
+    uint32_t block_samples = 0u;
+    uint32_t missed_events = 0u;
+    volatile q16_16 sink = 0;
+    uint32_t sample_acquisition_us = 0u;
+
+    for (uint8_t motor = 0u; motor < RPM_FILTER_MOTORS; ++motor) {
+        rpm_filter_set_motor_hz(&diag_live_rpm, motor, 100.0f + 5.0f * motor);
+    }
+    for (uint8_t i = 0u; i < RPM_FILTER_MOTORS * RPM_FILTER_HARMONICS; ++i) {
+        rpm_filter_update(&diag_live_rpm);
+    }
+
+    diag_printf("Collecting %lu real gyro control samples at %u Hz...\r\n",
+                (unsigned long)test_samples, (unsigned)LOOP_FREQ_HZ);
+
+    while (samples < test_samples) {
+        uint32_t current = diag_live_drdy_count;
+        if (current == drdy_seen) {
+            tight_loop_contents();
+            continue;
+        }
+
+        const uint32_t pending = current - drdy_seen;
+        if (pending > max_drdy_backlog) max_drdy_backlog = pending;
+        if (pending > 1u) missed_events += pending - 1u;
+
+        while (drdy_seen != current) {
+            ++drdy_seen;
+            const uint32_t read_start = time_us_32();
+            if (++group < LOOP_DECIMATION) {
+                mpu_accumulate_gyro();
+            } else {
+                mpu_accumulate_imu();
+                group = 0u;
+            }
+            sample_acquisition_us += time_us_32() - read_start;
+
+            if (group != 0u) continue;
+
+            q16_16 accel[3];
+            q16_16 gyro[3];
+            const uint32_t conversion_start = time_us_32();
+            mpu_take_averaged_imu_fixed(accel, gyro);
+            sample_acquisition_us += time_us_32() - conversion_start;
+            const uint32_t acquisition_us = sample_acquisition_us;
+            acquisition_sum_us += acquisition_us;
+            sample_acquisition_us = 0u;
+
+            const uint32_t sample_index = samples;
+            const float ramp = (float)(sample_index % 1000u) / 1000.0f;
+            const float motor_base_hz = 100.0f + 25.0f * ramp;
+            for (uint8_t motor = 0u; motor < RPM_FILTER_MOTORS; ++motor) {
+                rpm_filter_set_motor_hz(&diag_live_rpm, motor,
+                                        motor_base_hz + 5.0f * motor);
+            }
+
+            const uint32_t filter_start = time_us_32();
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                dyn_sdft_push(&diag_live_sdft[axis], gyro[axis]);
+                if ((sample_index & 3u) == 0u) {
+                    dyn_sdft_peak_t peak;
+                    if (dyn_sdft_get_peak(&diag_live_sdft[axis], &peak)) {
+                        sink ^= (q16_16)peak.frequency_q16;
+                    }
+                }
+            }
+
+            rpm_filter_update(&diag_live_rpm);
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                q16_16 value = rpm_filter_apply(&diag_live_rpm, axis, gyro[axis]);
+#if GYRO_STATIC_NOTCH_HZ > 0
+                value = biquad_apply(&diag_live_static_notch[axis], value);
+#endif
+                value = pt1_apply(&diag_live_pt1[axis], value);
+                value = biquad_apply(&diag_live_lpf[axis], value);
+                sink ^= value;
+            }
+            const uint32_t filter_us = time_us_32() - filter_start;
+            filter_sum_us += filter_us;
+
+            const uint32_t total_us = acquisition_us + filter_us;
+            total_sum_us += total_us;
+            block_sum_us += total_us;
+            if (total_us > max_total_us) max_total_us = total_us;
+            ++block_samples;
+            ++samples;
+
+            if (block_samples >= 64u) {
+                if (block_sum_us > max_block_sum_us) {
+                    max_block_sum_us = block_sum_us;
+                    max_block_count = block_samples;
+                }
+                block_sum_us = 0u;
+                block_samples = 0u;
+            }
+            if (samples >= test_samples) break;
+        }
+    }
+
+    if (block_samples != 0u && block_sum_us > max_block_sum_us) {
+        max_block_sum_us = block_sum_us;
+        max_block_count = block_samples;
+    }
+
+    const float acquisition_avg = (float)acquisition_sum_us / (float)samples;
+    const float filter_avg = (float)filter_sum_us / (float)samples;
+    const float total_avg = (float)total_sum_us / (float)samples;
+    const float block_avg = (float)max_block_sum_us /
+                            (float)(max_block_count ? max_block_count : 1u);
+    diag_printf("Real MPU acquisition + conversion: %.2f us/control sample avg\r\n",
+                acquisition_avg);
+    diag_printf("SDFT + RPM(fake) + gyro filters: %.2f us/control sample avg\r\n",
+                filter_avg);
+    diag_printf("Measured combined work: %.2f us/sample avg, %lu us max observed sample\r\n",
+                total_avg, (unsigned long)max_total_us);
+    diag_printf("Worst block average: %.2f us/sample; %.1f%% of %u us budget\r\n",
+                block_avg, total_avg * 100.0f / (float)TARGET_LOOP_US,
+                (unsigned)TARGET_LOOP_US);
+    diag_printf("DRDY backlog max=%lu, missed edge count=%lu, sink=%ld\r\n",
+                (unsigned long)max_drdy_backlog,
+                (unsigned long)missed_events, (long)sink);
+    gpio_set_irq_enabled(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, false);
+    diag_printf("Live gyro test complete. No motor output was initialized.\r\n");
+}
+
+
 void filter_diagnostic_run(void)
 {
     /* Let Core 1 finish USB enumeration before queuing the report. */
@@ -769,6 +972,7 @@ void filter_diagnostic_run(void)
     diag_printf("[5] Combined candidate filter path (SDFT + RPM + gyro filters)\r\n");
     diag_printf("Peak scan cadence: every 4 samples (500 Hz); simulated RPM: 4 motors x 3 harmonics.\r\n");
     diag_benchmark_combined_filter_path();
+    diag_test_live_gyro_path();
 
     diag_printf("=== END: diagnostic mode remains idle; no motor output ===\r\n");
     /* Keep Core 0 alive; Core 1 drains the USB text queue when the terminal opens. */
