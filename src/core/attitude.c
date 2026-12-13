@@ -3,6 +3,7 @@
 #include "pico.h"
 #include "attitude.h"
 #include "control/pid.h"
+#include "control/rates.h"
 #include "control/mixer.h"
 #include "control/gyro_filter.h"
 #include "control/dynamic_sdft.h"
@@ -41,8 +42,6 @@ static q16_16 dynamic_notch_diag_input[DYN_SDFT_AXIS_COUNT];
 static q16_16 dynamic_notch_diag_output[DYN_SDFT_AXIS_COUNT];
 #endif
 #endif
-static uint16_t rc_cache_ch[3] = { 0xFFFF, 0xFFFF, 0xFFFF };
-static float rc_cache_rate[3];
 
 // Estado de Anti-Gravity. El throttle CRSF cambia a la cadencia del receptor,
 // no a la frecuencia del bucle PID.
@@ -85,6 +84,14 @@ void attitude_reset_pids(void) {
     pid_reset(&yaw_pid);
     // El filtro del giro no se resetea acá: sigue corriendo estando desarmado.
 }
+bool attitude_set_rate_config(const rates_config_t *config) {
+    return rates_set_config(config);
+}
+
+void attitude_get_rate_config(rates_config_t *config) {
+    rates_get_config(config);
+}
+
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) {
     if (axis > 2) return PID_STATUS_BAD_AXIS;
     if (!isfinite(kp) || !isfinite(ki) || !isfinite(kd) || !isfinite(kff) ||
@@ -150,45 +157,6 @@ bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
                               (value > 0.0f ? (uint16_t)value : 0u);
     }
     return true;
-}
-
-static float rc_to_rate(uint16_t channel) {
-    // 1. Clampear a límites físicos del receptor
-    if (channel < CRSF_CHANNEL_MIN) channel = CRSF_CHANNEL_MIN;
-    if (channel > CRSF_CHANNEL_MAX) channel = CRSF_CHANNEL_MAX;
-
-    // 2. Normalizar de -1.0f a +1.0f centrado en CRSF_CHANNEL_MID
-    float rcCommand = 0.0f;
-    if (channel >= CRSF_CHANNEL_MID) {
-        rcCommand = (float)(channel - CRSF_CHANNEL_MID) / (float)(CRSF_CHANNEL_MAX - CRSF_CHANNEL_MID);
-    } else {
-        rcCommand = (float)(channel - CRSF_CHANNEL_MID) / (float)(CRSF_CHANNEL_MID - CRSF_CHANNEL_MIN);
-    }
-
-    // Guardrail por si hay jitter fuera de rango
-    if (rcCommand > 1.0f) rcCommand = 1.0f;
-    if (rcCommand < -1.0f) rcCommand = -1.0f;
-
-    // Guardamos el signo para aplicarlo al final
-    float sign = (rcCommand < 0.0f) ? -1.0f : 1.0f;
-    float absRc = fabsf(rcCommand);
-
-    // 3. Cálculo de Expo estilo Betaflight
-    // Fórmula: rcCommand * (rcCommand^2 * expo + 1 - expo)
-    float rcFactor = 1.0f - RC_EXPO + (RC_EXPO * absRc * absRc);
-    float expoCommand = absRc * rcFactor;
-
-    // 4. Cálculo de Super Rate (Agilidad extra en extremos)
-    // Fórmula Betaflight rates: anglular_velocity = rcRate * expoCommand / (1 - (absRc * superRate))
-    float superFactor = 1.0f - (absRc * RC_SUPER_RATE);
-    if (superFactor < 0.01f) {
-        superFactor = 0.01f; // Evitar división por cero
-    }
-    
-    float finalRate = (RC_RATE * expoCommand) / superFactor;
-
-    // 5. Mapeo final a rad/s usando tu MAX_RATE_RAD_S como referencia máxima
-    return sign * finalRate * RC_BASE_RATE_RAD_S;
 }
 
 // Cadena (todas las etapas se alimentan en todos los modos para que el estado
@@ -392,17 +360,8 @@ void attitude_set_motor_hz(uint8_t motor, bool valid, float mech_hz) {
 #endif
 }
 
-// rc_to_rate cuesta mucho en float por software y el canal cambia a la cadencia
-// de CRSF, no a la del bucle: se recalcula solo si el valor cambió.
-static float rc_rate_cached(uint8_t i, uint16_t channel) {
-    if (channel != rc_cache_ch[i]) {
-        rc_cache_ch[i] = channel;
-        rc_cache_rate[i] = rc_to_rate(channel);
-    }
-    return rc_cache_rate[i];
-}
-
 void attitude_init(void) {
+    rates_init(RC_BASE_RATE_DPS, RC_RATE, RC_EXPO, RC_SUPER_RATE);
     pid_init(&roll_pid, ROLL_KP, ROLL_KI, ROLL_KD, ROLL_MAX_OUTPUT, ROLL_MAX_I);
     pid_init(&pitch_pid, PITCH_KP, PITCH_KI, PITCH_KD, PITCH_MAX_OUTPUT, PITCH_MAX_I);
     pid_init(&yaw_pid, YAW_KP, YAW_KI, YAW_KD, YAW_MAX_OUTPUT, YAW_MAX_I);
@@ -605,9 +564,9 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
     const float pitch_rate = q16_to_float(filtered_q[1]);
     const float yaw_rate = q16_to_float(filtered_q[2]);
 
-    const float desired_roll  = RC_SIGN_ROLL  * rc_rate_cached(0, rc_data->channels[RC_CHANNEL_ROLL]);
-    const float desired_pitch = RC_SIGN_PITCH * rc_rate_cached(1, rc_data->channels[RC_CHANNEL_PITCH]);
-    const float desired_yaw   = RC_SIGN_YAW   * rc_rate_cached(2, rc_data->channels[RC_CHANNEL_YAW]);
+    const float desired_roll  = RC_SIGN_ROLL  * rates_get_axis(0u, rc_data->channels[RC_CHANNEL_ROLL]);
+    const float desired_pitch = RC_SIGN_PITCH * rates_get_axis(1u, rc_data->channels[RC_CHANNEL_PITCH]);
+    const float desired_yaw   = RC_SIGN_YAW   * rates_get_axis(2u, rc_data->channels[RC_CHANNEL_YAW]);
 
     const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
 
