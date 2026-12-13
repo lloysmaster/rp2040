@@ -11,9 +11,9 @@
  * Input: gyro samples in Q16.16, one sample per control-loop iteration.
  * Internal complex bins: Q16.16; rotators: Q2.30.
  *
- * This module is deliberately standalone for the first hardware benchmark.
- * It does not modify the flight-control filter chain until its numerical
- * behavior and execution time have been measured on the RP2040.
+ * The flight integration is guarded by DYNAMIC_NOTCH_ENABLED (default OFF).
+ * The caller owns one instance per gyro axis and supplies one sample per
+ * control-loop iteration at the configured sample rate.
  */
 
 #define DYN_SDFT_WINDOW       72u
