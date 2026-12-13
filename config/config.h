@@ -243,7 +243,7 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 // Diagnóstico de bucle completo: 1 = firmware de banco con Dynamic Notch;
 // 0 = firmware normal de vuelo. No inicializa receptor ni DShot.
 #ifndef CONTROL_LOOP_DIAGNOSTIC_MODE
-#define CONTROL_LOOP_DIAGNOSTIC_MODE 0
+#define CONTROL_LOOP_DIAGNOSTIC_MODE 1
 #endif
 
 // Dynamic Notch basado en SDFT. En el firmware normal permanece apagado;
