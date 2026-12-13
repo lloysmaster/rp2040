@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include <math.h>
+#include "pico/platform.h"
 #include "attitude.h"
 #include "control/pid.h"
 #include "control/mixer.h"
@@ -487,7 +488,7 @@ void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad) {
     if (yaw_rad != NULL) *yaw_rad = angle_yaw;
 }
 
-void attitude_update(const crsf_data_t *rc_data, const q16_16 gyro[3],
+void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_16 gyro[3],
                     attitude_cmd_t *output, float dt_s) {
     if (!attitude_ready || rc_data == NULL || gyro == NULL || output == NULL ||
         dt_s <= 0.0f) {
