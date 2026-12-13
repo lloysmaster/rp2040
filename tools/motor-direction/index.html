@@ -222,7 +222,7 @@ label{display:block;margin:8px 0}
     if(!$("propsOff").checked && writer) stopAll().catch(e=>status(e.message));
   });
   if("serial" in navigator) navigator.serial.addEventListener("disconnect",()=>disconnect());
-  window.addEventListener("beforeunload",()=>{if(writer) writer.write(new Uint8Array([36,77,60,8,214,232,3,232,3,232,3,232,3,0])).catch(()=>{});});
+  window.addEventListener("beforeunload",()=>{if(writer) writer.write(new Uint8Array([36,77,60,8,214,232,3,232,3,232,3,232,3,222])).catch(()=>{});});
 })();
 </script>
 </body>
