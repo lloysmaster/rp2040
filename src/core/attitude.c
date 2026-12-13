@@ -36,6 +36,10 @@ static dyn_sdft_axis_t dynamic_sdft[DYN_SDFT_AXIS_COUNT];
 static biquad_t dynamic_notch[DYN_SDFT_AXIS_COUNT];
 static dynamic_notch_axis_state_t dynamic_notch_state[DYN_SDFT_AXIS_COUNT];
 static uint8_t dynamic_notch_update_count;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+static q16_16 dynamic_notch_diag_input[DYN_SDFT_AXIS_COUNT];
+static q16_16 dynamic_notch_diag_output[DYN_SDFT_AXIS_COUNT];
+#endif
 #endif
 static uint16_t rc_cache_ch[3] = { 0xFFFF, 0xFFFF, 0xFFFF };
 static float rc_cache_rate[3];
@@ -268,10 +272,16 @@ static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
 
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         q16_16 v = filter_input[axis];
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        dynamic_notch_diag_input[axis] = v;
+#endif
 #if DYNAMIC_NOTCH_ENABLED
         if (dynamic_notch_state[axis].active) {
             v = biquad_apply(&dynamic_notch[axis], v);
         }
+#endif
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        dynamic_notch_diag_output[axis] = v;
 #endif
 #if GYRO_STATIC_NOTCH_HZ > 0
         v = biquad_apply(&gyro_notch[axis], v);
@@ -281,6 +291,33 @@ static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
         filtered_q[axis] = (current_mode == FLIGHT_MODE_KALMAN) ? gyro[axis] : lp;
     }
 }
+
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+bool attitude_get_dynamic_notch_diagnostic(uint8_t axis,
+                                           float *candidate_hz,
+                                           float *center_hz,
+                                           bool *active,
+                                           q16_16 *notch_input,
+                                           q16_16 *notch_output)
+{
+#if DYNAMIC_NOTCH_ENABLED
+    if (axis >= DYN_SDFT_AXIS_COUNT) return false;
+    const dynamic_notch_axis_state_t *state = &dynamic_notch_state[axis];
+    if (candidate_hz != NULL) {
+        *candidate_hz = (float)state->candidate_hz_q16 / 65536.0f;
+    }
+    if (center_hz != NULL) *center_hz = state->center_hz;
+    if (active != NULL) *active = state->active != 0u;
+    if (notch_input != NULL) *notch_input = dynamic_notch_diag_input[axis];
+    if (notch_output != NULL) *notch_output = dynamic_notch_diag_output[axis];
+    return true;
+#else
+    (void)axis; (void)candidate_hz; (void)center_hz; (void)active;
+    (void)notch_input; (void)notch_output;
+    return false;
+#endif
+}
+#endif
 
 // Con DShot normal no hay RPM: la función existe para no cambiar la API, pero
 // no hace nada.

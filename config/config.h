@@ -240,10 +240,16 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 #define GYRO_STATIC_NOTCH_Q 4.0f
 #endif
 
+// Diagnóstico de bucle completo: compilar por separado; no habilita hardware de motor.
+#ifndef CONTROL_LOOP_DIAGNOSTIC_MODE
+#define CONTROL_LOOP_DIAGNOSTIC_MODE 0
+#endif
+
 // Dynamic Notch basado en SDFT. Se integra pero permanece apagado hasta
 // validar su comportamiento con vibraciones reales de motores.
 #ifndef DYNAMIC_NOTCH_ENABLED
 #define DYNAMIC_NOTCH_ENABLED 1
+#endif
 #endif
 #ifndef DYNAMIC_NOTCH_MIN_HZ
 #define DYNAMIC_NOTCH_MIN_HZ 130u
@@ -479,6 +485,9 @@ _Static_assert(
 // Mains de diagnostico (src/diag/)
 #ifndef FILTER_DIAGNOSTIC_MODE
 #define FILTER_DIAGNOSTIC_MODE 0  // 1 = ejecuta benchmark aislado y bloquea el arranque de vuelo
+#endif
+#if CONTROL_LOOP_DIAGNOSTIC_MODE && FILTER_DIAGNOSTIC_MODE
+#error "Seleccione solo un modo de diagnóstico por compilación"
 #endif
 #ifndef DIAG_SIMULATE_BLOCKING
 #define DIAG_SIMULATE_BLOCKING 1

@@ -17,6 +17,7 @@
 #include "control/motor_check.h"
 #include "msp/msp_usb.h"
 #include "diag/filter_diagnostic.h"
+#include "diag/control_loop_diagnostic.h"
 
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
 #define MSP_CORE1_HEARTBEAT_TIMEOUT_US 100000u
@@ -90,6 +91,13 @@ int main() {
     // Modo de banco aislado: no inicializa IMU, receptor ni DShot; no puede armar.
     msp_usb_start_core1();
     filter_diagnostic_run();
+    for (;;) tight_loop_contents(); // fail-safe: never fall through to flight initialization
+#endif
+
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    // Banco Dynamic Notch: MPU real + RC sintético; CRSF y DShot nunca se inicializan.
+    msp_usb_start_core1();
+    control_loop_diagnostic_run();
     for (;;) tight_loop_contents(); // fail-safe: never fall through to flight initialization
 #endif
 
