@@ -7,6 +7,7 @@
 #include "hal/rx/crossfire.h"
 #include "core/flighMode.h"
 #include "config/config.h"
+#include "control/rates.h"
 
 
 #define DEG_TO_RAD_F        0.01745329252f
@@ -24,6 +25,8 @@ typedef struct {
 #define PID_STATUS_ARMED      1
 #define PID_STATUS_BAD_RANGE  2
 #define PID_STATUS_BAD_AXIS   3
+bool attitude_set_rate_config(const rates_config_t *config);
+void attitude_get_rate_config(rates_config_t *config);
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff);
 bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff);
 bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
