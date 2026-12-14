@@ -1,4 +1,5 @@
 #include "msp/msp_usb.h"
+#include "../esc/four_way/four_way.h"
 
 #include <string.h>
 #include "pico/multicore.h"
@@ -59,6 +60,7 @@
 #define MSP_CMD_CURRENT_METERS 129u
 #define MSP_CMD_SET_PID     202u
 #define MSP_CMD_SET_MOTOR   214u
+#define MSP_CMD_SET_PASSTHROUGH 245u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_ACC   0x0001u
 #define MSP_SENSOR_GYRO  0x0020u
@@ -92,6 +94,8 @@ static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
 static volatile uint32_t motor_direction_pending;
 static volatile bool usb_connected;
 static volatile uint32_t core1_heartbeat_us;
+static volatile uint32_t passthrough_state;
+static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 
 #if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE
 #define DIAG_USB_QUEUE_SIZE 4096u
@@ -1285,13 +1289,74 @@ static void on_msp_request(void *context,
             send_response(version, command, analog, sizeof(analog), false);
             break;
         }
+        case MSP_CMD_SET_PASSTHROUGH: {
+            /* Betaflight: payload vacío (formato legacy) o [0xFF, argumento]
+             * para seleccionar ESC 4-Way. El argumento no se usa para 4 ESC. */
+            const bool valid = payload_len == 0u ||
+                (payload != NULL && payload_len == 2u && payload[0] == 0xFFu);
+            uint32_t expected = MSP_USB_PASSTHROUGH_IDLE;
+            passthrough_request_version = version;
+            if (!valid || !tud_cdc_n_connected(0u) ||
+                !__atomic_compare_exchange_n(&passthrough_state, &expected,
+                    MSP_USB_PASSTHROUGH_REQUESTED, false,
+                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Core 0 stops and releases DShot before Core 1 acknowledges. */
+            __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+            __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
+            break;
+        }
+
         default:
             send_response(version, command, NULL, 0u, true);
             break;
     }
 }
 
-static void msp_usb_core1(void)
+static static void service_passthrough(void)
+{
+    const uint32_t state =
+        __atomic_load_n(&passthrough_state, __ATOMIC_ACQUIRE);
+
+    if (state == MSP_USB_PASSTHROUGH_REQUESTED &&
+        !tud_cdc_n_connected(0u)) {
+        uint32_t expected = MSP_USB_PASSTHROUGH_REQUESTED;
+        (void)__atomic_compare_exchange_n(&passthrough_state, &expected,
+            MSP_USB_PASSTHROUGH_IDLE, false, __ATOMIC_ACQ_REL,
+            __ATOMIC_ACQUIRE);
+        return;
+    }
+
+    if (state == MSP_USB_PASSTHROUGH_ACTIVE) {
+        if (tud_cdc_n_connected(0u)) {
+            const uint8_t esc_count = 4u;
+            send_response(passthrough_request_version,
+                          MSP_CMD_SET_PASSTHROUGH, &esc_count, 1u, false);
+            four_way_run();
+        }
+        __atomic_store_n(&passthrough_state,
+            MSP_USB_PASSTHROUGH_EXIT_REQUESTED, __ATOMIC_RELEASE);
+        return;
+    }
+
+    if (state == MSP_USB_PASSTHROUGH_REJECTED) {
+        send_response(passthrough_request_version,
+                      MSP_CMD_SET_PASSTHROUGH, NULL, 0u, true);
+        __atomic_store_n(&passthrough_state,
+            MSP_USB_PASSTHROUGH_IDLE, __ATOMIC_RELEASE);
+        return;
+    }
+
+    if (state == MSP_USB_PASSTHROUGH_RESTORED ||
+        state == MSP_USB_PASSTHROUGH_RESTORE_FAILED) {
+        __atomic_store_n(&passthrough_state,
+            MSP_USB_PASSTHROUGH_IDLE, __ATOMIC_RELEASE);
+    }
+}
+
+void msp_usb_core1(void)
 {
     msp_parser_init(&parser);
 
@@ -1330,6 +1395,7 @@ static void msp_usb_core1(void)
                 msp_parser_feed(&parser, rx, count, on_msp_request, NULL);
             }
         }
+        service_passthrough();
         tight_loop_contents();
     }
 #endif
