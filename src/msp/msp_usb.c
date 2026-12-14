@@ -98,6 +98,9 @@ static volatile uint32_t motor_test_pending;
 static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
 static volatile uint32_t motor_direction_pending;
 static volatile uint32_t dshotprog_status; /* enum msp_dshotprog_status_t */
+/* Last Configurator MSP2_SEND_DSHOT_COMMAND payload, retained for CLI diagnosis. */
+static uint8_t last_msp_dshot_payload[19];
+static uint8_t last_msp_dshot_payload_len;
 static volatile bool usb_connected;
 static volatile uint32_t core1_heartbeat_us;
 /* Minimal Betaflight Configurator CLI transport for the DShot direction wizard. */
@@ -344,9 +347,31 @@ static void usb_cli_execute_line(void)
             case MSP_DSHOTPROG_REJECTED: name = "rejected"; break;
             default: break;
         }
-        snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\r\n",
+        snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\\r\\n",
                  name, (unsigned long)status);
         usb_cli_write(output);
+        if (last_msp_dshot_payload_len >= 3u) {
+            char payload_line[128];
+            uint8_t used = (uint8_t)snprintf(payload_line, sizeof(payload_line),
+                "Last Configurator DShot MSP2: type=%u motor=%u count=%u commands=",
+                last_msp_dshot_payload[0], last_msp_dshot_payload[1],
+                last_msp_dshot_payload[2]);
+            for (uint8_t i = 0u; i < last_msp_dshot_payload[2] &&
+                                  i < (uint8_t)(last_msp_dshot_payload_len - 3u) &&
+                                  used < sizeof(payload_line) - 6u; ++i) {
+                used = (uint8_t)(used + (uint8_t)snprintf(&payload_line[used],
+                    sizeof(payload_line) - used, "%s%u", i == 0u ? "" : ",",
+                    last_msp_dshot_payload[3u + i]));
+            }
+            if (used < sizeof(payload_line) - 3u) {
+                payload_line[used++] = '\\r';
+                payload_line[used++] = '\\n';
+                payload_line[used] = '\\0';
+                usb_cli_write(payload_line);
+            }
+        } else {
+            usb_cli_write("No Configurator DShot MSP2 request captured.\\r\\n");
+        }
     } else if (parse_dshotprog_direction((const uint8_t *)usb_cli_line,
                                          usb_cli_line_length,
                                          &motor, &command, &save)) {
@@ -1017,6 +1042,12 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP2_CMD_SEND_DSHOT_COMMAND: {
+            last_msp_dshot_payload_len =
+                (payload != NULL && payload_len <= sizeof(last_msp_dshot_payload))
+                    ? (uint8_t)payload_len : 0u;
+            if (last_msp_dshot_payload_len != 0u) {
+                memcpy(last_msp_dshot_payload, payload, last_msp_dshot_payload_len);
+            }
             /*
              * Betaflight Motors -> Motor direction uses the standard
              * MSP2_SEND_DSHOT_COMMAND request:
