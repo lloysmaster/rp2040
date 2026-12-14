@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "hal.h"
+#include <stddef.h>
 #include "pins_check.h"
 
 #include "hardware/gpio.h"
@@ -66,7 +67,9 @@ void hal_usb_write(const uint8_t *data, int len)
     }
 
     int sent = 0;
-    while (sent < len && tud_cdc_n_connected(0u)) {
+    const uint32_t start = time_us_32();
+    while (sent < len && tud_cdc_n_connected(0u) &&
+           (uint32_t)(time_us_32() - start) < 500000u) {
         tud_task();
         uint32_t available = tud_cdc_n_write_available(0u);
         if (available == 0u) {
