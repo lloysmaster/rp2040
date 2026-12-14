@@ -16,7 +16,7 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Estado y progreso
 
-- 39 comandos implementados en total: 32 MSPv1 y 7 MSPv2 (incluye `MSP2_SEND_DSHOT_COMMAND(0x3003)` para dirección individual).
+- 39 comandos implementados en total: 32 MSPv1 y 7 MSPv2 (incluye `MSP2_SEND_DSHOT_COMMAND(0x3003)` para dirección individual). El handler ahora procesa `commandCount` validando la longitud del payload y espera la finalización real en Core 0 antes de responder, respetando la semántica blocking de Betaflight. Pendiente prueba física desde Motors → Motor direction.
 - `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
 - `MSP_STATUS`/`MSP_STATUS_EX` exportan los motivos de inhibición de armado (7 bits de Betaflight 4.5.2, ver docs). Revisión contra el código fuente de Betaflight 4.5.2: layouts de los 38 comandos implementados revisados; corregidos `RC_TUNING` (gas neutro y límites de tasa) y el parser.
 - Pruebas de PC en `tools/host_test/` (parser, CRC, STATUS, RC_TUNING).
