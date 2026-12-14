@@ -37,6 +37,8 @@ bool dshot_send_raw_packet(uint8_t motor, uint16_t packet_value, bool telemetry)
 bool dshot_send_command(uint16_t command);
 /* Programa el sentido persistente de un ESC (comando 7/8 + SAVE_SETTINGS). */
 bool dshot_set_motor_direction(uint8_t motor, uint8_t direction_command, bool save);
+/* Envia un comando de beep DShot (1..5) a un ESC o a todos (255). */
+bool dshot_send_program_beep(uint8_t motor, uint8_t command);
 
 bool dshot_arm(void);
 bool dshot_disarm(void);
