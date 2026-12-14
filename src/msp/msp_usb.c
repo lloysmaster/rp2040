@@ -2,6 +2,7 @@
 #include "../esc/four_way/four_way.h"
 
 #include <string.h>
+#include <stdio.h>
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
@@ -94,6 +95,7 @@ static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
 static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
 static volatile uint32_t motor_direction_pending;
+static volatile uint32_t dshotprog_status; /* enum msp_dshotprog_status_t */
 static volatile bool usb_connected;
 static volatile uint32_t core1_heartbeat_us;
 static volatile uint32_t passthrough_state;
@@ -286,6 +288,18 @@ static bool parse_dshotprog_direction(const uint8_t *payload, uint16_t payload_l
     return true;
 }
 
+static void send_cli_command_text(const char *output, uint8_t flags)
+{
+    const uint16_t length = (uint16_t)strlen(output);
+    uint8_t response[3u + 160u];
+    response[0] = (uint8_t)length;
+    response[1] = (uint8_t)(length >> 8);
+    response[2] = flags;
+    if (length != 0u) memcpy(&response[3], output, length);
+    send_response(MSP_PROTOCOL_V2, MSP2_CMD_CLI_COMMAND,
+                  response, (uint16_t)(3u + length), false);
+}
+
 static bool queue_motor_direction(uint8_t motor, uint8_t direction, bool save)
 {
     uint32_t expected = 0u;
@@ -296,10 +310,14 @@ static bool queue_motor_direction(uint8_t motor, uint8_t direction, bool save)
          (latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
           latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX)) ||
         !__atomic_compare_exchange_n(&motor_direction_pending, &expected, 2u, false,
-                                     __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return false;
+                                     __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+        __atomic_store_n(&dshotprog_status, MSP_DSHOTPROG_REJECTED, __ATOMIC_RELEASE);
+        return false;
+    }
     motor_direction_mailbox[0] = motor;
     motor_direction_mailbox[1] = direction;
     motor_direction_mailbox[2] = save ? 1u : 0u;
+    __atomic_store_n(&dshotprog_status, MSP_DSHOTPROG_QUEUED, __ATOMIC_RELEASE);
     __atomic_store_n(&motor_direction_pending, 1u, __ATOMIC_RELEASE);
     return true;
 }
@@ -910,20 +928,46 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP2_CMD_CLI_COMMAND: {
-            /* Betaflight App's Motor Direction wizard issues dshotprog through
-             * the standard MSP2 CLI command channel. Return the standard
-             * <total-output-len U16><flags U8><output> response. */
             uint8_t motor = 0u, direction = 0u;
             bool save = false;
-            if (version != MSP_PROTOCOL_V2 ||
-                !parse_dshotprog_direction(payload, payload_len, &motor, &direction, &save) ||
-                !queue_motor_direction(motor, direction, save)) {
-                const uint8_t refused[3] = {0u, 0u, 1u}; /* CLI_COMMAND_FLAG_REFUSED */
-                send_response(version, command, refused, sizeof(refused), false);
+            if (version != MSP_PROTOCOL_V2 || payload == NULL || payload_len == 0u) {
+                send_cli_command_text("ERROR: invalid CLI request\\r\\n", 0u);
                 break;
             }
-            const uint8_t accepted[3] = {0u, 0u, 0u};
-            send_response(version, command, accepted, sizeof(accepted), false);
+            char line[96];
+            if (payload_len >= sizeof(line)) {
+                send_cli_command_text("ERROR: command too long\\r\\n", 0u);
+                break;
+            }
+            memcpy(line, payload, payload_len);
+            line[payload_len] = '\\0';
+            if (strcmp(line, "dshotstatus") == 0) {
+                char output[160];
+                const uint32_t status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
+                const char *name = "idle";
+                switch (status) {
+                    case MSP_DSHOTPROG_QUEUED: name = "queued"; break;
+                    case MSP_DSHOTPROG_RUNNING: name = "running"; break;
+                    case MSP_DSHOTPROG_COMPLETE: name = "complete"; break;
+                    case MSP_DSHOTPROG_FAILED: name = "failed"; break;
+                    case MSP_DSHOTPROG_REJECTED: name = "rejected"; break;
+                    default: break;
+                }
+                snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\\r\\n",
+                         name, (unsigned long)status);
+                send_cli_command_text(output, 0u);
+                break;
+            }
+            if (!parse_dshotprog_direction((const uint8_t *)line, (uint16_t)strlen(line),
+                                           &motor, &direction, &save)) {
+                send_cli_command_text("ERROR: use dshotprog <motor> <1..5|7|8> [12] or dshotstatus\\r\\n", 0u);
+                break;
+            }
+            if (!queue_motor_direction(motor, direction, save)) {
+                send_cli_command_text("REFUSED: check disarmed state, DShot and pending requests; run dshotstatus\\r\\n", 0u);
+                break;
+            }
+            send_cli_command_text("DShot command queued. Run dshotstatus to check execution.\\r\\n", 0u);
             break;
         }
         case MSP2_CMD_RP2040_PID_STATUS: {
@@ -1470,7 +1514,13 @@ bool msp_usb_take_motor_direction(uint8_t *motor,
     *direction_command = motor_direction_mailbox[1];
     *save = motor_direction_mailbox[2] != 0u;
     __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&dshotprog_status, MSP_DSHOTPROG_RUNNING, __ATOMIC_RELEASE);
     return true;
+}
+
+void msp_usb_set_dshotprog_status(msp_dshotprog_status_t status)
+{
+    __atomic_store_n(&dshotprog_status, (uint32_t)status, __ATOMIC_RELEASE);
 }
 
 bool msp_usb_claim_passthrough_request(void)
