@@ -98,6 +98,11 @@ static volatile uint32_t motor_direction_pending;
 static volatile uint32_t dshotprog_status; /* enum msp_dshotprog_status_t */
 static volatile bool usb_connected;
 static volatile uint32_t core1_heartbeat_us;
+/* Minimal Betaflight Configurator CLI transport for the DShot direction wizard. */
+static bool usb_cli_mode;
+static char usb_cli_line[96];
+static uint8_t usb_cli_line_length;
+static bool usb_cli_last_was_cr;
 static volatile uint32_t passthrough_state;
 static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 
@@ -286,6 +291,95 @@ static bool parse_dshotprog_direction(const uint8_t *payload, uint16_t payload_l
     *direction = (uint8_t)values[1];
     *save = (count == 3u);
     return true;
+}
+
+static void usb_cli_write(const char *text)
+{
+    if (text == NULL || !tud_cdc_n_connected(0u)) return;
+    const uint32_t length = (uint32_t)strlen(text);
+    if (length == 0u || tud_cdc_n_write_available(0u) < length) return;
+    tud_cdc_n_write(0u, text, length);
+    tud_cdc_n_write_flush(0u);
+}
+
+static void usb_cli_prompt(void)
+{
+    usb_cli_write("# ");
+}
+
+static void usb_cli_execute_line(void)
+{
+    uint8_t motor = 0u, command = 0u;
+    bool save = false;
+    usb_cli_line[usb_cli_line_length] = '\0';
+
+    if (usb_cli_line_length == 0u) {
+        usb_cli_prompt();
+        return;
+    }
+    if (strcmp(usb_cli_line, "exit") == 0) {
+        usb_cli_mode = false;
+        usb_cli_line_length = 0u;
+        usb_cli_write("Leaving CLI\r\n");
+        return;
+    }
+    if (strcmp(usb_cli_line, "help") == 0) {
+        usb_cli_write("Supported commands: help, dshotstatus, dshotprog <motor 0..3|255> <beep 1..5|direction 7|8> [12], exit\r\n");
+    } else if (strcmp(usb_cli_line, "dshotstatus") == 0) {
+        char output[128];
+        const uint32_t status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
+        const char *name = "idle";
+        switch (status) {
+            case MSP_DSHOTPROG_QUEUED: name = "queued"; break;
+            case MSP_DSHOTPROG_RUNNING: name = "running"; break;
+            case MSP_DSHOTPROG_COMPLETE: name = "complete"; break;
+            case MSP_DSHOTPROG_FAILED: name = "failed"; break;
+            case MSP_DSHOTPROG_REJECTED: name = "rejected"; break;
+            default: break;
+        }
+        snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\r\n",
+                 name, (unsigned long)status);
+        usb_cli_write(output);
+    } else if (parse_dshotprog_direction((const uint8_t *)usb_cli_line,
+                                         usb_cli_line_length,
+                                         &motor, &command, &save)) {
+        if (queue_motor_direction(motor, command, save)) {
+            usb_cli_write("DShot command queued. Run dshotstatus to check execution.\r\n");
+        } else {
+            usb_cli_write("REFUSED: check disarmed state, DShot and pending requests; run dshotstatus\r\n");
+        }
+    } else {
+        usb_cli_write("ERROR: unsupported command. Type 'help'.\r\n");
+    }
+
+    usb_cli_line_length = 0u;
+    usb_cli_prompt();
+}
+
+static void usb_cli_feed_byte(uint8_t byte)
+{
+    if (byte == '\r' || byte == '\n') {
+        if (byte == '\n' && usb_cli_last_was_cr) {
+            usb_cli_last_was_cr = false;
+            return;
+        }
+        usb_cli_last_was_cr = (byte == '\r');
+        usb_cli_execute_line();
+        return;
+    }
+    usb_cli_last_was_cr = false;
+    if (byte == 8u || byte == 127u) {
+        if (usb_cli_line_length != 0u) --usb_cli_line_length;
+        return;
+    }
+    if (byte < 0x20u || byte > 0x7Eu) return;
+    if (usb_cli_line_length >= sizeof(usb_cli_line) - 1u) {
+        usb_cli_line_length = 0u;
+        usb_cli_write("\r\nERROR: command too long\r\n");
+        usb_cli_prompt();
+        return;
+    }
+    usb_cli_line[usb_cli_line_length++] = (char)byte;
 }
 
 static void send_cli_command_text(const char *output, uint8_t flags)
@@ -1478,7 +1572,18 @@ void msp_usb_core1(void)
             uint8_t rx[64];
             const uint32_t count = tud_cdc_n_read(0, rx, sizeof(rx));
             for (uint32_t i = 0u; i < count; ++i) {
-                msp_parser_feed(&parser, &rx[i], 1u, on_msp_request, NULL);
+                const uint8_t byte = rx[i];
+                if (usb_cli_mode) {
+                    usb_cli_feed_byte(byte);
+                } else if (parser.used == 0u && byte == '#') {
+                    usb_cli_mode = true;
+                    usb_cli_line_length = 0u;
+                    usb_cli_last_was_cr = false;
+                    usb_cli_write("RP2040-FC limited CLI\\r\\n");
+                    usb_cli_prompt();
+                } else {
+                    msp_parser_feed(&parser, &byte, 1u, on_msp_request, NULL);
+                }
                 if (msp_usb_get_passthrough_state() != MSP_USB_PASSTHROUGH_IDLE) {
                     break;
                 }
