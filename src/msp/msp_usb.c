@@ -1388,11 +1388,20 @@ void msp_usb_core1(void)
         }
         consume_snapshots();
 
-        if (tud_cdc_n_available(0) != 0u) {
+        /*
+         * Once a passthrough request is accepted, stop parsing MSP until
+         * Core 0 has restored DShot. Feed one byte at a time so a second MSP
+         * frame in the same USB packet cannot slip through after command 245.
+         */
+        if (msp_usb_get_passthrough_state() == MSP_USB_PASSTHROUGH_IDLE &&
+            tud_cdc_n_available(0) != 0u) {
             uint8_t rx[64];
             const uint32_t count = tud_cdc_n_read(0, rx, sizeof(rx));
-            if (count != 0u) {
-                msp_parser_feed(&parser, rx, count, on_msp_request, NULL);
+            for (uint32_t i = 0u; i < count; ++i) {
+                msp_parser_feed(&parser, &rx[i], 1u, on_msp_request, NULL);
+                if (msp_usb_get_passthrough_state() != MSP_USB_PASSTHROUGH_IDLE) {
+                    break;
+                }
             }
         }
         service_passthrough();
