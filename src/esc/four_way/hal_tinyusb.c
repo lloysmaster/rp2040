@@ -18,12 +18,14 @@ void hal_delay_ms(uint32_t ms)
 
 void hal_pin_input_pullup(unsigned pin)
 {
+    gpio_set_function(pin, GPIO_FUNC_SIO);
     gpio_set_dir(pin, GPIO_IN);
     gpio_pull_up(pin);
 }
 
 void hal_pin_output(unsigned pin, bool level)
 {
+    gpio_set_function(pin, GPIO_FUNC_SIO);
     gpio_put(pin, level);
     gpio_set_dir(pin, GPIO_OUT);
 }
