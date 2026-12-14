@@ -4,7 +4,7 @@
 #include <string.h>
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
-#include "pico/unique_id.h""
+#include "pico/unique_id.h"
 #include "tusb.h"
 #include "msp/msp_protocol.h"
 #include "config/config.h"
