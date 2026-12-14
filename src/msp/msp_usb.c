@@ -366,7 +366,7 @@ static void usb_cli_execute_line(void)
             if (used < sizeof(payload_line) - 3u) {
                 payload_line[used++] = '\r';
                 payload_line[used++] = '\n';
-                payload_line[used] = '\\0';
+                payload_line[used] = '\0';
                 usb_cli_write(payload_line);
             }
         } else {
