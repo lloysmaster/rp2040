@@ -1,4 +1,5 @@
 #include "msp/msp_usb.h"
+#include "hal/esc/dshot.h"
 #include "../esc/four_way/four_way.h"
 
 #include <string.h>
