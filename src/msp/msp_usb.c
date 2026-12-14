@@ -347,7 +347,7 @@ static void usb_cli_execute_line(void)
             case MSP_DSHOTPROG_REJECTED: name = "rejected"; break;
             default: break;
         }
-        snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\\r\\n",
+        snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\r\n",
                  name, (unsigned long)status);
         usb_cli_write(output);
         if (last_msp_dshot_payload_len >= 3u) {
@@ -364,13 +364,13 @@ static void usb_cli_execute_line(void)
                     last_msp_dshot_payload[3u + i]));
             }
             if (used < sizeof(payload_line) - 3u) {
-                payload_line[used++] = '\\r';
-                payload_line[used++] = '\\n';
+                payload_line[used++] = '\r';
+                payload_line[used++] = '\n';
                 payload_line[used] = '\\0';
                 usb_cli_write(payload_line);
             }
         } else {
-            usb_cli_write("No Configurator DShot MSP2 request captured.\\r\\n");
+            usb_cli_write("No Configurator DShot MSP2 request captured.\r\n");
         }
     } else if (parse_dshotprog_direction((const uint8_t *)usb_cli_line,
                                          usb_cli_line_length,
