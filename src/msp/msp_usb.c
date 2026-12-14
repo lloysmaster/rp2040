@@ -1559,6 +1559,9 @@ void msp_usb_core1(void)
         if (!connected) {
             __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
             __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
+            usb_cli_mode = false;
+            usb_cli_line_length = 0u;
+            usb_cli_last_was_cr = false;
         }
         consume_snapshots();
 
@@ -1579,7 +1582,7 @@ void msp_usb_core1(void)
                     usb_cli_mode = true;
                     usb_cli_line_length = 0u;
                     usb_cli_last_was_cr = false;
-                    usb_cli_write("RP2040-FC limited CLI\\r\\n");
+                    usb_cli_write("RP2040-FC limited CLI\r\n");
                     usb_cli_prompt();
                 } else {
                     msp_parser_feed(&parser, &byte, 1u, on_msp_request, NULL);
