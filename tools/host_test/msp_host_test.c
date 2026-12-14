@@ -342,6 +342,8 @@ static void test_pid_tuning_read_commands(void)
 
     msp_snapshot_t tuning_snapshot;
     memset(&tuning_snapshot, 0, sizeof(tuning_snapshot));
+    tuning_snapshot.anti_gravity_enabled = true;
+    tuning_snapshot.anti_gravity_config_boost_milli = 2000u;
     tuning_snapshot.pid_ff_gain_milli[0] = 250u;
     tuning_snapshot.pid_ff_gain_milli[1] = 250u;
     tuning_snapshot.pid_ff_gain_milli[2] = 120u;
@@ -352,13 +354,15 @@ static void test_pid_tuning_read_commands(void)
     CHECK(request_v1(94u, NULL, 0u), "PID_ADVANCED sin respuesta");
     p = reply_v1(94u, &len, &err);
     CHECK(!err && len == 61u, "PID_ADVANCED len=%u", len);
-    CHECK(p[28] == 1u && p[29] == 1u,
-          "PID_ADVANCED I-term Relax RP/SETPOINT: %u/%u", p[28], p[29]);
-    CHECK((uint16_t)(p[33] | ((uint16_t)p[34] << 8)) == 250u &&
-          (uint16_t)(p[35] | ((uint16_t)p[36] << 8)) == 250u &&
-          (uint16_t)(p[37] | ((uint16_t)p[38] << 8)) == 120u,
+    CHECK((uint16_t)(p[21] | ((uint16_t)p[22] << 8)) == 2000u,
+          "PID_ADVANCED Anti-Gravity gain/boost");
+    CHECK(p[27] == 1u && p[28] == 1u,
+          "PID_ADVANCED I-term Relax RP/SETPOINT: %u/%u", p[27], p[28]);
+    CHECK((uint16_t)(p[32] | ((uint16_t)p[33] << 8)) == 250u &&
+          (uint16_t)(p[34] | ((uint16_t)p[35] << 8)) == 250u &&
+          (uint16_t)(p[36] | ((uint16_t)p[37] << 8)) == 120u,
           "PID_ADVANCED FF per-axis values");
-    CHECK(p[47] == 0u && p[48] == 0u,
+    CHECK(p[46] == 0u && p[47] == 0u,
           "PID_ADVANCED must not misreport relax cutoff or motor output limit");
 
     CHECK(request_v1(36u, NULL, 0u), "FEATURE_CONFIG sin respuesta");
