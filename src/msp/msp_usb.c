@@ -715,16 +715,33 @@ static void on_msp_request(void *context,
 
             /*
              * Betaflight 4.5.2 / API 1.46 PID_ADVANCED: 61 bytes.
-             * El firmware sí tiene Feedforward, I-term Relax y Anti-Gravity,
-             * pero sus algoritmos/parametrización no son equivalentes a los
-             * controles Betaflight (por ejemplo, Relax usa un umbral de
-             * velocidad de setpoint y Anti-Gravity un multiplicador temporal).
-             * No se inventan conversiones: los campos BF sin equivalencia
-             * permanecen en cero. No hay límite porcentual de salida de motor.
+             * Exportamos solo los parámetros con una representación útil:
+             * - F por eje: ganancia propia en milésimas (0.25 -> 250). Es una
+             *   escala de visualización, NO equivalencia con el algoritmo BF.
+             * - iterm_relax: modo RP/RPY y tipo SETPOINT, que coincide con la
+             *   señal usada por nuestro detector de movimiento del setpoint.
+             * - iterm_relax_cutoff (byte 47) queda en cero: nuestro umbral en
+             *   rad/s no es un cutoff en Hz y no debe convertirse como tal.
+             * El resto de campos sin equivalente real permanece neutro.
              */
-            static const uint8_t pid_advanced[61] = {
-                [47] = 100u
-            };
+            uint8_t pid_advanced[61] = {0};
+            if (latest_snapshot_valid) {
+                const uint8_t relax_mask = latest_snapshot.pid_iterm_relax_mask & 0x07u;
+                if (relax_mask == 0x07u) {
+                    pid_advanced[28] = 2u; /* ITERM_RELAX_RPY */
+                } else if ((relax_mask & 0x03u) == 0x03u) {
+                    pid_advanced[28] = 1u; /* ITERM_RELAX_RP */
+                }
+                if (pid_advanced[28] != 0u) {
+                    pid_advanced[29] = 1u; /* ITERM_RELAX_SETPOINT */
+                }
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint16_t ff = latest_snapshot.pid_ff_gain_milli[axis];
+                    const uint8_t offset = (uint8_t)(33u + axis * 2u);
+                    pid_advanced[offset] = (uint8_t)ff;
+                    pid_advanced[offset + 1u] = (uint8_t)(ff >> 8);
+                }
+            }
             send_response(version, command, pid_advanced,
                           sizeof(pid_advanced), false);
             break;
@@ -925,8 +942,21 @@ static void on_msp_request(void *context,
                 break;
             }
 
-            /* No Betaflight feature-bit flags are enabled by this firmware. */
-            static const uint8_t feature_config[4] = { 0u, 0u, 0u, 0u };
+            /*
+             * Betaflight feature bits: AIRMODE=22, ANTI_GRAVITY=28.
+             * Both are permanent build-time features in this firmware; they
+             * are not AUX modes. Report the real compile-time state so the
+             * Configuration tab does not hide them.
+             */
+            const uint32_t enabled_features =
+                (AIRMODE_ENABLED ? (1u << 22) : 0u) |
+                (ANTI_GRAVITY_ENABLED ? (1u << 28) : 0u);
+            const uint8_t feature_config[4] = {
+                (uint8_t)enabled_features,
+                (uint8_t)(enabled_features >> 8),
+                (uint8_t)(enabled_features >> 16),
+                (uint8_t)(enabled_features >> 24)
+            };
             send_response(version, command, feature_config, sizeof(feature_config), false);
             break;
         }
