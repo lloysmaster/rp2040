@@ -1315,7 +1315,7 @@ static void on_msp_request(void *context,
     }
 }
 
-static static void service_passthrough(void)
+static void service_passthrough(void)
 {
     const uint32_t state =
         __atomic_load_n(&passthrough_state, __ATOMIC_ACQUIRE);
