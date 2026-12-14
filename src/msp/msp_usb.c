@@ -41,6 +41,7 @@
 #define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0x300Du
 #define MSP2_CMD_CLI_COMMAND 0x3012u
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
+#define MSP2_CMD_SEND_DSHOT_COMMAND 0x3003u
 #define MSP2_CMD_GET_TEXT 0x3006u
 #define MSP2_CMD_COMMON_SERIAL_CONFIG 0x1009u
 #define MSP_SENSOR_NOT_AVAILABLE 0xFFu
@@ -1012,6 +1013,30 @@ static void on_msp_request(void *context,
                 }
             }
             send_response(version, command, status, sizeof(status), false);
+            break;
+        }
+        case MSP2_CMD_SEND_DSHOT_COMMAND: {
+            /*
+             * Betaflight Motors -> Motor direction uses the standard
+             * MSP2_SEND_DSHOT_COMMAND request:
+             *   commandType, motorIndex, commandCount, command[commandCount]
+             * Direction wizard requests are blocking (type 1), one command
+             * per click. The DShot layer performs the required ten repeats.
+             *
+             * Do not accept inline requests here: this operation must run
+             * with motor output stopped and is executed by Core 0.
+             */
+            if (version != MSP_PROTOCOL_V2 || payload == NULL ||
+                payload_len != 4u || payload[0] != 1u ||
+                !(payload[1] < 4u || payload[1] == 255u) ||
+                payload[2] != 1u ||
+                (payload[3] != DSHOT_CMD_SPIN_DIRECTION_NORMAL &&
+                 payload[3] != DSHOT_CMD_SPIN_DIRECTION_REVERSED) ||
+                !queue_motor_direction(payload[1], payload[3], false)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            send_response(version, command, NULL, 0u, false);
             break;
         }
         case MSP2_CMD_RP2040_SET_MOTOR_DIRECTION: {
