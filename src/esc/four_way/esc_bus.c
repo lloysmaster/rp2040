@@ -21,6 +21,7 @@ static void wait_until(uint32_t t)
 
 void esc_bus_init(void)
 {
+    pin = motor_pins[0];
     for (int i = 0; i < MOTOR_COUNT; i++) {
         hal_pin_input_pullup(motor_pins[i]);
     }
