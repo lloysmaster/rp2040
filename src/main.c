@@ -205,6 +205,21 @@ int main() {
             }
         }
 
+        // Rates recibidos por MSP: aplicar en Core 0 y conservar el base rate
+        // propio del controlador. La validación final se repite aquí.
+        uint8_t msp_rate_update[5];
+        if (msp_usb_take_rate_update(msp_rate_update) && !esc_armed) {
+            rates_config_t rate_config;
+            attitude_get_rate_config(&rate_config);
+            rate_config.rc_rate = (float)msp_rate_update[0] / 100.0f;
+            rate_config.expo = (float)msp_rate_update[1] / 100.0f;
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                rate_config.super_rate[axis] =
+                    (float)msp_rate_update[2u + axis] / 100.0f;
+            }
+            (void)attitude_set_rate_config(&rate_config);
+        }
+
         // 1. Procesar datos del receptor Crossfire (No bloqueante)
         const crsf_data_t* rc_data = crsf_get_data();
         if (crsf_update()) {
