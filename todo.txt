@@ -16,7 +16,7 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Estado y progreso
 
-- 38 comandos implementados en total: 32 MSPv1 y 6 MSPv2.
+- 39 comandos implementados en total: 32 MSPv1 y 7 MSPv2 (incluye `MSP2_SEND_DSHOT_COMMAND(0x3003)` para dirección individual).
 - `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
 - `MSP_STATUS`/`MSP_STATUS_EX` exportan los motivos de inhibición de armado (7 bits de Betaflight 4.5.2, ver docs). Revisión contra el código fuente de Betaflight 4.5.2: layouts de los 38 comandos implementados revisados; corregidos `RC_TUNING` (gas neutro y límites de tasa) y el parser.
 - Pruebas de PC en `tools/host_test/` (parser, CRC, STATUS, RC_TUNING).
@@ -37,8 +37,9 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 `VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `MOTOR_TELEMETRY(139)`, `STATUS_EX(150)`,
 `ACC_TRIM(240)`, `SET_PID(202)`.
 
-### MSPv2 (4)
+### MSPv2 (7)
 `MSP2_MOTOR_OUTPUT_REORDERING(0x3001)`,
+`MSP2_SEND_DSHOT_COMMAND(0x3003)` (solo comandos blocking de dirección 20/21),
 `MSP2_GET_TEXT(0x3006)`,
 `MSP2_SENSOR_CONFIG_ACTIVE(0x300A)`,
 `MSP2_COMMON_SERIAL_CONFIG(0x1009)`,
@@ -139,7 +140,8 @@ flujo: tengo o no airmode en terminos generales, iterm relax roll y pitch, antig
 - [ ] Compilar con Pico SDK 2.2.0 y comprobar entrada/salida CLI desde la pestaña CLI de Betaflight Configurator.
 - [ ] Verificar `dshotstatus` en reposo y después de `dshotprog 0 1`; `complete` solo confirma que la rutina local terminó, no que el ESC haya aceptado el comando.
 - [x] Validar por CLI ASCII que `dshotprog <motor> 1` hace sonar el ESC y que `dshotprog <motor> 8 12` cambia la dirección persistente.
-- [ ] Validar que el selector Normal/Reversed de Betaflight envíe `dshotprog <motor> 20|21` y cambie la dirección temporal; confirmar si el configurador requiere una secuencia adicional.
+- [x] Identificar que Betaflight Motors usa `MSP2_SEND_DSHOT_COMMAND(0x3003)`, no `MSP2_CLI_COMMAND`; implementar el handler estándar para requests blocking individuales 20/21.
+- [ ] Compilar y probar desde Motors → Motor direction → Individually → M1..M4 → Normal/Reversed. Confirmar el giro físico con hélices retiradas; el cambio debe ser temporal, sin guardar flash.
 
 ## 4-Way ESC passthrough (integración inicial)
 
