@@ -43,6 +43,15 @@ typedef struct {
     bool anti_gravity_enabled;
 } msp_snapshot_t;
 typedef enum {
+    MSP_DSHOTPROG_IDLE = 0u,
+    MSP_DSHOTPROG_QUEUED = 1u,
+    MSP_DSHOTPROG_RUNNING = 2u,
+    MSP_DSHOTPROG_COMPLETE = 3u,
+    MSP_DSHOTPROG_FAILED = 4u,
+    MSP_DSHOTPROG_REJECTED = 5u
+} msp_dshotprog_status_t;
+
+typedef enum {
     MSP_USB_PASSTHROUGH_IDLE = 0u,
     MSP_USB_PASSTHROUGH_REQUESTED = 1u,
     MSP_USB_PASSTHROUGH_ENTERING = 2u,
@@ -67,6 +76,7 @@ bool msp_usb_take_pid_update(uint8_t values[9]);
 bool msp_usb_take_motor_test(uint16_t values[4]);
 /* Betaflight MSP2 dshotprog bridge: motor 0..3 or 255=all, command 7/8, save. */
 bool msp_usb_take_motor_direction(uint8_t *motor, uint8_t *direction_command, bool *save);
+void msp_usb_set_dshotprog_status(msp_dshotprog_status_t status);
 bool msp_usb_is_connected(void);
 /* Timestamp of the Core 1 service loop, used by Core 0 as a fail-stop watchdog. */
 uint32_t msp_usb_get_heartbeat_us(void);
