@@ -55,7 +55,8 @@
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
-| SET_PID | 202 | Acepta 15 bytes; exige LEVEL/MAG en cero y encola los 9 bytes R/P/Y; Core 0 aplica solo si continúa desarmado |\n| MSP2_RP2040_SET_PID_TUNING | 0x3013 | Setter privado schema v1, 16 bytes: máscara I-term Relax, umbral en 0.1 rad/s y FF gain/cap por eje; validación completa y aplicación en Core 0 solo desarmado |
+| SET_PID | 202 | Acepta 15 bytes; exige LEVEL/MAG en cero y encola los 9 bytes R/P/Y; Core 0 aplica solo si continúa desarmado |
+| MSP2_RP2040_SET_PID_TUNING | 0x3013 | Setter privado schema v1, 16 bytes: máscara I-term Relax, umbral en 0.1 rad/s y FF gain/cap por eje; validación completa y aplicación en Core 0 solo desarmado |
 
 ## Consultas evaluadas y no implementadas
 
