@@ -16,7 +16,7 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Estado y progreso
 
-- 39 comandos implementados en total: 32 MSPv1 y 7 MSPv2 (incluye `MSP2_SEND_DSHOT_COMMAND(0x3003)` para dirección individual). El handler ahora procesa `commandCount` validando la longitud del payload y espera la finalización real en Core 0 antes de responder, respetando la semántica blocking de Betaflight. Pendiente prueba física desde Motors → Motor direction.
+- 39 comandos implementados en total: 32 MSPv1 y 7 MSPv2 (incluye `MSP2_SEND_DSHOT_COMMAND(0x3003)` para dirección individual). El handler acepta las secuencias blocking observadas del Configurator `[7,12]` y `[8,12]`, además de la extensión temporal `[20]`/`[21]`; valida longitud y espera la finalización de Core 0 antes de responder. Pendiente prueba física desde Motors → Motor direction.
 - `MSP_SET_PID` (202) es el único setter de configuración actualmente admitido; el resto de los comandos implementados son consultas.
 - `MSP_STATUS`/`MSP_STATUS_EX` exportan los motivos de inhibición de armado (7 bits de Betaflight 4.5.2, ver docs). Revisión contra el código fuente de Betaflight 4.5.2: layouts de los 38 comandos implementados revisados; corregidos `RC_TUNING` (gas neutro y límites de tasa) y el parser.
 - Pruebas de PC en `tools/host_test/` (parser, CRC, STATUS, RC_TUNING).
@@ -39,7 +39,7 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ### MSPv2 (7)
 `MSP2_MOTOR_OUTPUT_REORDERING(0x3001)`,
-`MSP2_SEND_DSHOT_COMMAND(0x3003)` (solo comandos blocking de dirección 20/21),
+`MSP2_SEND_DSHOT_COMMAND(0x3003)` (secuencias blocking persistentes 7/8+12 y extensión temporal 20/21),
 `MSP2_GET_TEXT(0x3006)`,
 `MSP2_SENSOR_CONFIG_ACTIVE(0x300A)`,
 `MSP2_COMMON_SERIAL_CONFIG(0x1009)`,
@@ -140,8 +140,9 @@ flujo: tengo o no airmode en terminos generales, iterm relax roll y pitch, antig
 - [ ] Compilar con Pico SDK 2.2.0 y comprobar entrada/salida CLI desde la pestaña CLI de Betaflight Configurator.
 - [ ] Verificar `dshotstatus` en reposo y después de `dshotprog 0 1`; `complete` solo confirma que la rutina local terminó, no que el ESC haya aceptado el comando.
 - [x] Validar por CLI ASCII que `dshotprog <motor> 1` hace sonar el ESC y que `dshotprog <motor> 8 12` cambia la dirección persistente.
-- [x] Identificar que Betaflight Motors usa `MSP2_SEND_DSHOT_COMMAND(0x3003)`, no `MSP2_CLI_COMMAND`; implementar el handler estándar para requests blocking individuales 20/21.
-- [ ] Compilar y probar desde Motors → Motor direction → Individually → M1..M4 → Normal/Reversed. Confirmar el giro físico con hélices retiradas; el cambio debe ser temporal, sin guardar flash.
+- [x] Identificar que Betaflight Motors usa `MSP2_SEND_DSHOT_COMMAND(0x3003)`, no `MSP2_CLI_COMMAND`; capturar los payloads reales: Reversed=`[8,12]`, Normal=`[7,12]`, `commandType=1`, `motorIndex=0`.
+- [x] Adaptar el handler para traducir cada pareja 7/8+12 a una única operación persistente Core 0 (selección de slot + SAVE_SETTINGS), sin enviar 12 por separado.
+- [ ] Compilar con Pico SDK 2.2.0 y probar desde Motors → Motor direction → Individually → M1..M4 → Normal/Reversed. Confirmar el giro físico con hélices retiradas; el Configurator escribe el ajuste en la memoria no volátil del ESC.
 
 ## 4-Way ESC passthrough (integración inicial)
 
