@@ -74,7 +74,7 @@ void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
 bool msp_usb_take_pid_update(uint8_t values[9]);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
-/* Betaflight MSP2 dshotprog bridge: motor 0..3 or 255=all, command 7/8, save. */
+/* ESC command mailbox: legacy private CLI bridge and standard MSP2_SEND_DSHOT_COMMAND; motor 0..3 or 255=all. */
 bool msp_usb_take_motor_direction(uint8_t *motor, uint8_t *direction_command, bool *save);
 void msp_usb_set_dshotprog_status(msp_dshotprog_status_t status);
 bool msp_usb_is_connected(void);
