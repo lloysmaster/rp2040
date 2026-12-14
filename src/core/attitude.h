@@ -33,6 +33,11 @@ bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
                                 uint16_t *ff_limit, bool *iterm_relax_enabled,
                                 uint16_t *iterm_relax_rate_dhz,
                                 uint16_t *i_gain_boost_milli);
+/* Runtime MSP tuning: per-axis FF gain/cap and I-term Relax mask/threshold. */
+bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
+                                 const uint16_t ff_limit[3],
+                                 uint8_t iterm_relax_mask,
+                                 uint16_t iterm_relax_rate_dhz);
 
 void attitude_init(void);
 void attitude_set_mode(flight_mode_t mode);
