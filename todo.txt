@@ -131,3 +131,18 @@ ideas generales
 -
 
 flujo: tengo o no airmode en terminos generales, iterm relax roll y pitch, antigrabity
+
+## 4-Way ESC passthrough (integración inicial)
+
+- [x] Añadir protocolo 4-Way y bootloader BLHeli_S/SiLabs del repositorio donante.
+- [x] Reutilizar TinyUSB CDC existente en Core 1; no iniciar un segundo stack USB.
+- [x] Implementar handoff atómico Core 1 → Core 0 para detener DShot, liberar GP18..GP21 y restaurarlos al salir.
+- [x] Aceptar MSP_SET_PASSTHROUGH legacy (payload vacío) y formato Betaflight actual ([0xFF, argumento]).
+- [x] Mantener el camino de salida de motores inhibido mientras 4-Way tiene los GPIO y durante la reinicialización DShot.
+- [ ] Compilar en Pico SDK 2.2.0 y resolver cualquier error de integración.
+- [ ] Verificar en banco que los cuatro GPIO cambien correctamente de PIO a SIO y regresen a PIO.
+- [ ] Probar detección/lectura de los cuatro ESC con hélices retiradas.
+- [ ] Validar borrado y flasheo Bluejay en un ESC de prueba; no asumir que el protocolo donante funciona en hardware hasta completar esta prueba.
+- [ ] Verificar recuperación tras salir normalmente, cerrar el puerto USB y desconectar el cable durante 4-Way.
+
+**Seguridad:** el modo solo se admite desarmado y con el switch de armado abajo si hay receptor conectado. No se ha validado aún con ESC físico. El código 4-Way añadido está bajo GPL-3.0-or-later; consultar README y LICENSE-GPL-3.0.
