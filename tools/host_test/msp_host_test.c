@@ -340,10 +340,36 @@ static void test_pid_tuning_read_commands(void)
     const uint8_t *p;
     msp_parser_init(&parser);
 
+    msp_snapshot_t tuning_snapshot;
+    memset(&tuning_snapshot, 0, sizeof(tuning_snapshot));
+    tuning_snapshot.pid_ff_gain_milli[0] = 250u;
+    tuning_snapshot.pid_ff_gain_milli[1] = 250u;
+    tuning_snapshot.pid_ff_gain_milli[2] = 120u;
+    tuning_snapshot.pid_iterm_relax_mask = 0x03u;
+    msp_usb_publish_snapshot(&tuning_snapshot);
+    consume_snapshots();
+
     CHECK(request_v1(94u, NULL, 0u), "PID_ADVANCED sin respuesta");
     p = reply_v1(94u, &len, &err);
     CHECK(!err && len == 61u, "PID_ADVANCED len=%u", len);
-    CHECK(p[47] == 100u, "PID_ADVANCED motor_output_limit=%u", p[47]);
+    CHECK(p[28] == 1u && p[29] == 1u,
+          "PID_ADVANCED I-term Relax RP/SETPOINT: %u/%u", p[28], p[29]);
+    CHECK((uint16_t)(p[33] | ((uint16_t)p[34] << 8)) == 250u &&
+          (uint16_t)(p[35] | ((uint16_t)p[36] << 8)) == 250u &&
+          (uint16_t)(p[37] | ((uint16_t)p[38] << 8)) == 120u,
+          "PID_ADVANCED FF per-axis values");
+    CHECK(p[47] == 0u && p[48] == 0u,
+          "PID_ADVANCED must not misreport relax cutoff or motor output limit");
+
+    CHECK(request_v1(36u, NULL, 0u), "FEATURE_CONFIG sin respuesta");
+    p = reply_v1(36u, &len, &err);
+    CHECK(!err && len == 4u, "FEATURE_CONFIG len=%u", len);
+    const uint32_t feature_mask = (uint32_t)p[0] |
+        ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    CHECK(((feature_mask >> 22) & 1u) == (AIRMODE_ENABLED ? 1u : 0u),
+          "FEATURE_CONFIG Airmode bit");
+    CHECK(((feature_mask >> 28) & 1u) == (ANTI_GRAVITY_ENABLED ? 1u : 0u),
+          "FEATURE_CONFIG Anti-Gravity bit");
 
     CHECK(request_v1(90u, NULL, 0u), "ADVANCED_CONFIG sin respuesta");
     p = reply_v1(90u, &len, &err);
