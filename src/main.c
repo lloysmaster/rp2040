@@ -132,7 +132,7 @@ int main() {
     attitude_set_mode(FLIGHT_MODE_ACRO);
     mixer_init();
     
-    const bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
+    bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
     for (int i = 0; i < 4; ++i) {
         msp_dshot_set_throttle((uint8_t)i, 0u);
     }
@@ -147,6 +147,7 @@ int main() {
     static mixer_output_t last_motor_cmd = {0};
     uint16_t esc_throttle[4] = {0, 0, 0, 0};
     bool msp_motor_test_active = false;
+    bool esc_passthrough_active = false;
     uint16_t msp_motor_test_values[4] = {1000u, 1000u, 1000u, 1000u};
 
     bool imu_fault = false;
@@ -328,7 +329,7 @@ int main() {
 
         // Condiciones de armado (las mismas que usan los diagnósticos). Tras
         // arrancar o tras una falla hay que ver el switch abajo antes de armar.
-        const prearm_in_t pin = {
+        prearm_in_t pin = {
             .rc_connected = rc_data->is_connected,
             .imu_ok = imu_detected && !imu_fault,
             .cal_ok = mpu_get_calibration()->valid,
@@ -409,6 +410,61 @@ int main() {
             }
         }
 
+        /*
+         * ESC 4-Way takes GP18..GP21 away from the DShot PIO driver.
+         * Only Core 0 changes peripheral ownership; Core 1 never touches
+         * PIO or motor GPIOs. Entry and exit are explicit atomic handshakes.
+         */
+        if (msp_usb_claim_passthrough_request()) {
+            const bool passthrough_safe =
+                !esc_armed && dshot_ok &&
+                (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low));
+            if (passthrough_safe) {
+                msp_motor_test_active = false;
+                beep_step = 0u;
+                for (uint8_t motor = 0u; motor < 4u; ++motor) {
+                    (void)dshot_set_throttle(motor, 0u);
+                    msp_motor_output[motor] = 0u;
+                }
+
+                /* Send a full disarm stop burst before releasing the PIO. */
+                if (dshot_disarm()) {
+                    dshot_deinit();
+                    dshot_ok = false;
+                    pin.dshot_ok = false;
+                    esc_passthrough_active = true;
+                    prearm = prearm_check(&pin);
+                    msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_ACTIVE);
+                } else {
+                    msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_REJECTED);
+                }
+            } else {
+                msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_REJECTED);
+            }
+        }
+
+        if (msp_usb_claim_passthrough_exit()) {
+            if (esc_passthrough_active) {
+                /* dshot_init includes the ESC stop/startup sequence (~1 s).
+                 * Keep the flight output path inhibited until it completes. */
+                dshot_ok = dshot_init(MOTOR_BASE_PIN);
+                esc_passthrough_active = false;
+                pin.dshot_ok = dshot_ok;
+#if DSHOT_BIDIRECTIONAL
+                mcheck = (motor_check_t){0};
+                esc_silent = 1;
+                motor_failed = 0;
+#endif
+                resync_imu = true;
+                prearm = prearm_check(&pin);
+                msp_usb_set_passthrough_state(
+                    dshot_ok ? MSP_USB_PASSTHROUGH_RESTORED
+                             : MSP_USB_PASSTHROUGH_RESTORE_FAILED);
+            } else {
+                msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_RESTORE_FAILED);
+            }
+        }
+
         const uint32_t core1_heartbeat = msp_usb_get_heartbeat_us();
         if (msp_motor_test_active &&
             (!msp_usb_is_connected() || core1_heartbeat == 0u ||
@@ -423,7 +479,7 @@ int main() {
         // el bucle despierta a 8 kHz y reenviar en cada despertar cortaria la
         // trama (y, en bidireccional, la respuesta del ESC). Con falla de IMU
         // no hay ciclos de control, asi que se sigue enviando en cada despertar.
-        if (control_ran || imu_fault) {
+        if ((control_ran || imu_fault) && !esc_passthrough_active) {
             for (int i = 0; i < 4; ++i) {
                 if (!esc_armed) {
                     esc_throttle[i] = 0;
