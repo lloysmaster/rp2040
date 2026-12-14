@@ -715,29 +715,35 @@ static void on_msp_request(void *context,
 
             /*
              * Betaflight 4.5.2 / API 1.46 PID_ADVANCED: 61 bytes.
-             * Exportamos solo los parámetros con una representación útil:
-             * - F por eje: ganancia propia en milésimas (0.25 -> 250). Es una
-             *   escala de visualización, NO equivalencia con el algoritmo BF.
-             * - iterm_relax: modo RP/RPY y tipo SETPOINT, que coincide con la
-             *   señal usada por nuestro detector de movimiento del setpoint.
-             * - iterm_relax_cutoff (byte 47) queda en cero: nuestro umbral en
-             *   rad/s no es un cutoff en Hz y no debe convertirse como tal.
-             * El resto de campos sin equivalente real permanece neutro.
+             * Offsets verificados contra el orden de sbufWrite* de Betaflight:
+             * anti_gravity_gain=21, iterm_relax=27, iterm_relax_type=28,
+             * F roll/pitch/yaw=32/34/36, iterm_relax_cutoff=46.
+             * FF se expresa en milésimas propias (0.25 -> 250), no equivale
+             * al algoritmo Betaflight. Anti-Gravity expone el boost propio
+             * como valor informativo; no implica equivalencia algorítmica.
+             * El umbral I-term Relax propio está en rad/s, no Hz: cutoff=0.
              */
             uint8_t pid_advanced[61] = {0};
             if (latest_snapshot_valid) {
+                if (latest_snapshot.anti_gravity_enabled) {
+                    const uint16_t boost = latest_snapshot.anti_gravity_config_boost_milli;
+                    pid_advanced[21] = (uint8_t)boost;
+                    pid_advanced[22] = (uint8_t)(boost >> 8);
+                }
+
                 const uint8_t relax_mask = latest_snapshot.pid_iterm_relax_mask & 0x07u;
                 if (relax_mask == 0x07u) {
-                    pid_advanced[28] = 2u; /* ITERM_RELAX_RPY */
+                    pid_advanced[27] = 2u; /* ITERM_RELAX_RPY */
                 } else if ((relax_mask & 0x03u) == 0x03u) {
-                    pid_advanced[28] = 1u; /* ITERM_RELAX_RP */
+                    pid_advanced[27] = 1u; /* ITERM_RELAX_RP */
                 }
-                if (pid_advanced[28] != 0u) {
-                    pid_advanced[29] = 1u; /* ITERM_RELAX_SETPOINT */
+                if (pid_advanced[27] != 0u) {
+                    pid_advanced[28] = 1u; /* ITERM_RELAX_SETPOINT */
                 }
+
                 for (uint8_t axis = 0u; axis < 3u; ++axis) {
                     const uint16_t ff = latest_snapshot.pid_ff_gain_milli[axis];
-                    const uint8_t offset = (uint8_t)(33u + axis * 2u);
+                    const uint8_t offset = (uint8_t)(32u + axis * 2u);
                     pid_advanced[offset] = (uint8_t)ff;
                     pid_advanced[offset + 1u] = (uint8_t)(ff >> 8);
                 }
