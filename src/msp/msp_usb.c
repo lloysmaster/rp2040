@@ -293,6 +293,8 @@ static bool parse_dshotprog_direction(const uint8_t *payload, uint16_t payload_l
     return true;
 }
 
+static bool queue_motor_direction(uint8_t motor, uint8_t direction, bool save);
+
 static void usb_cli_write(const char *text)
 {
     if (text == NULL || !tud_cdc_n_connected(0u)) return;
