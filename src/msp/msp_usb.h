@@ -72,6 +72,8 @@ void msp_usb_set_passthrough_state(msp_usb_passthrough_state_t state);
 /* Core 0 producer, Core 1 consumer. A full queue drops snapshots, never blocks Core 0. */
 void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
 bool msp_usb_take_pid_update(uint8_t values[9]);
+/* MSP_SET_RC_TUNING mailbox: first five Betaflight rate fields, Core 1 -> Core 0. */
+bool msp_usb_take_rate_update(uint8_t values[5]);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
 /* ESC command mailbox: legacy private CLI bridge and standard MSP2_SEND_DSHOT_COMMAND; motor 0..3 or 255=all. */
