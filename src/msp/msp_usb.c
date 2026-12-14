@@ -1049,15 +1049,19 @@ static void on_msp_request(void *context,
                 memcpy(last_msp_dshot_payload, payload, last_msp_dshot_payload_len);
             }
             /*
-             * Betaflight Motors -> Motor direction uses the standard
-             * MSP2_SEND_DSHOT_COMMAND request:
+             * Betaflight Motors -> Motor direction sends the standard
+             * MSP2_SEND_DSHOT_COMMAND payload:
              *   commandType, motorIndex, commandCount, command[commandCount]
              *
-             * DSHOT_CMD_TYPE_BLOCKING is synchronous from the Configurator's
-             * point of view: Betaflight disables motor output, completes each
-             * command, then re-enables output before replying. Core 1 cannot
-             * drive PIO, so it queues each command for Core 0 and waits for the
-             * completion status before acknowledging the MSP request.
+             * The Configurator's observed individual-direction requests are
+             * blocking sequences [7, 12] (Normal) and [8, 12] (Reversed):
+             * select a direction slot, then save ESC settings. The DShot
+             * driver performs the complete sequence from one Core-0 mailbox
+             * operation; command 12 must not be queued as a direction itself.
+             *
+             * Keep support for the firmware's existing single-command 20/21
+             * temporary direction extension, but accept only the exact
+             * sequence shapes understood here.
              */
             bool command_ok = version == MSP_PROTOCOL_V2 &&
                               payload != NULL &&
@@ -1068,39 +1072,48 @@ static void on_msp_request(void *context,
                               payload[2] <= 16u &&
                               payload_len == (uint16_t)(3u + payload[2]);
 
+            uint8_t direction_command = 0u;
+            bool save_direction = false;
             if (command_ok) {
-                for (uint8_t i = 0u; i < payload[2]; ++i) {
-                    const uint8_t dshot_command = payload[3u + i];
-                    if (dshot_command != DSHOT_CMD_SPIN_DIRECTION_NORMAL &&
-                        dshot_command != DSHOT_CMD_SPIN_DIRECTION_REVERSED) {
-                        command_ok = false;
-                        break;
-                    }
-
-                    if (!queue_motor_direction(payload[1], dshot_command, false)) {
-                        command_ok = false;
-                        break;
-                    }
-
-                    /* Wait for Core 0 to finish the blocking ESC operation.
-                     * The 250 ms guard prevents a stalled mailbox from
-                     * freezing USB/MSP service indefinitely. */
-                    const uint32_t start_us = time_us_32();
-                    uint32_t status;
-                    do {
-                        status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
-                        if (status != MSP_DSHOTPROG_QUEUED &&
-                            status != MSP_DSHOTPROG_RUNNING) {
-                            break;
-                        }
-                        sleep_ms(1u);
-                    } while ((uint32_t)(time_us_32() - start_us) < 250000u);
-
-                    if (status != MSP_DSHOTPROG_COMPLETE) {
-                        command_ok = false;
-                        break;
-                    }
+                if (payload[2] == 1u &&
+                    (payload[3] == DSHOT_CMD_SPIN_DIRECTION_NORMAL ||
+                     payload[3] == DSHOT_CMD_SPIN_DIRECTION_REVERSED)) {
+                    direction_command = payload[3];
+                } else if (payload[2] == 2u &&
+                           payload[3] == DSHOT_CMD_SPIN_DIRECTION_1 &&
+                           payload[4] == DSHOT_CMD_SAVE_SETTINGS) {
+                    direction_command = DSHOT_CMD_SPIN_DIRECTION_1;
+                    save_direction = true;
+                } else if (payload[2] == 2u &&
+                           payload[3] == DSHOT_CMD_SPIN_DIRECTION_2 &&
+                           payload[4] == DSHOT_CMD_SAVE_SETTINGS) {
+                    direction_command = DSHOT_CMD_SPIN_DIRECTION_2;
+                    save_direction = true;
+                } else {
+                    command_ok = false;
                 }
+            }
+
+            if (command_ok) {
+                command_ok = queue_motor_direction(payload[1], direction_command,
+                                                   save_direction);
+            }
+
+            if (command_ok) {
+                /* Blocking MSP request: acknowledge only after Core 0 has
+                 * completed the whole temporary or persistent operation. */
+                const uint32_t start_us = time_us_32();
+                uint32_t status;
+                do {
+                    status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
+                    if (status != MSP_DSHOTPROG_QUEUED &&
+                        status != MSP_DSHOTPROG_RUNNING) {
+                        break;
+                    }
+                    sleep_ms(1u);
+                } while ((uint32_t)(time_us_32() - start_us) < 250000u);
+
+                command_ok = (status == MSP_DSHOTPROG_COMPLETE);
             }
 
             send_response(version, command, NULL, 0u, !command_ok);
