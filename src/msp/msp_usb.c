@@ -931,12 +931,12 @@ static void on_msp_request(void *context,
             uint8_t motor = 0u, direction = 0u;
             bool save = false;
             if (version != MSP_PROTOCOL_V2 || payload == NULL || payload_len == 0u) {
-                send_cli_command_text("ERROR: invalid CLI request\r\\n", 0u);
+                send_cli_command_text("ERROR: invalid CLI request\r\n", 0u);
                 break;
             }
             char line[96];
             if (payload_len >= sizeof(line)) {
-                send_cli_command_text("ERROR: command too long\r\\n", 0u);
+                send_cli_command_text("ERROR: command too long\r\n", 0u);
                 break;
             }
             memcpy(line, payload, payload_len);
@@ -953,21 +953,21 @@ static void on_msp_request(void *context,
                     case MSP_DSHOTPROG_REJECTED: name = "rejected"; break;
                     default: break;
                 }
-                snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\r\\n",
+                snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\r\n",
                          name, (unsigned long)status);
                 send_cli_command_text(output, 0u);
                 break;
             }
             if (!parse_dshotprog_direction((const uint8_t *)line, (uint16_t)strlen(line),
                                            &motor, &direction, &save)) {
-                send_cli_command_text("ERROR: use dshotprog <motor> <1..5|7|8> [12] or dshotstatus\r\\n", 0u);
+                send_cli_command_text("ERROR: use dshotprog <motor> <1..5|7|8> [12] or dshotstatus\r\n", 0u);
                 break;
             }
             if (!queue_motor_direction(motor, direction, save)) {
-                send_cli_command_text("REFUSED: check disarmed state, DShot and pending requests; run dshotstatus\r\\n", 0u);
+                send_cli_command_text("REFUSED: check disarmed state, DShot and pending requests; run dshotstatus\r\n", 0u);
                 break;
             }
-            send_cli_command_text("DShot command queued. Run dshotstatus to check execution.\r\\n", 0u);
+            send_cli_command_text("DShot command queued. Run dshotstatus to check execution.\r\n", 0u);
             break;
         }
         case MSP2_CMD_RP2040_PID_STATUS: {
