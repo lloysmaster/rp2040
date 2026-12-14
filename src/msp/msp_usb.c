@@ -40,6 +40,7 @@
 #define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
 #define MSP2_CMD_RP2040_PID_STATUS 0x300Cu
 #define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0x300Du
+#define MSP2_CMD_RP2040_SET_PID_TUNING 0x3013u
 #define MSP2_CMD_CLI_COMMAND 0x3012u
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
 #define MSP2_CMD_SEND_DSHOT_COMMAND 0x3003u
@@ -96,6 +97,8 @@ static uint8_t pid_update_mailbox[9];
 static volatile uint32_t pid_update_pending;
 static uint8_t rate_update_mailbox[5]; /* rcRate, expo, roll/pitch/yaw superRate */
 static volatile uint32_t rate_update_pending;
+static uint8_t pid_tuning_mailbox[16];
+static volatile uint32_t pid_tuning_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
 static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
@@ -1214,6 +1217,49 @@ static void on_msp_request(void *context,
             send_cli_command_text("DShot command queued. Run dshotstatus to check execution.\r\n", 0u);
             break;
         }
+        case MSP2_CMD_RP2040_SET_PID_TUNING: {
+            /* Private RP2040 MSPv2 schema v1 (16 bytes):
+             * [0] schema=1, [1] I-term-relax axis mask,
+             * [2..3] threshold in 0.1 rad/s,
+             * then three axis records [FF gain milli U16, FF cap U16].
+             * Only accepts a complete validated configuration while disarmed.
+             */
+            uint32_t expected = 0u;
+            bool valid = version == MSP_PROTOCOL_V2 && payload != NULL &&
+                         payload_len == 16u && payload[0] == 1u &&
+                         (payload[1] & 0xF8u) == 0u &&
+                         latest_snapshot_valid && !latest_snapshot.armed;
+            const uint16_t threshold = valid
+                ? (uint16_t)(payload[2] | ((uint16_t)payload[3] << 8)) : 0u;
+            if (threshold < 1u || threshold > 1000u) valid = false;
+            const uint16_t max_gain[3] = {
+                (uint16_t)(PID_KFF_MAX * 1000.0f),
+                (uint16_t)(PID_KFF_MAX * 1000.0f),
+                (uint16_t)(PID_KFF_MAX * 1000.0f)
+            };
+            const uint16_t max_cap[3] = {
+                (uint16_t)ROLL_MAX_FF, (uint16_t)PITCH_MAX_FF, (uint16_t)YAW_MAX_FF
+            };
+            for (uint8_t axis = 0u; axis < 3u && valid; ++axis) {
+                const uint8_t offset = (uint8_t)(4u + axis * 4u);
+                const uint16_t gain = (uint16_t)(payload[offset] |
+                    ((uint16_t)payload[offset + 1u] << 8));
+                const uint16_t cap = (uint16_t)(payload[offset + 2u] |
+                    ((uint16_t)payload[offset + 3u] << 8));
+                if (gain > max_gain[axis] || cap == 0u || cap > max_cap[axis]) valid = false;
+            }
+            if (!valid ||
+                !__atomic_compare_exchange_n(&pid_tuning_pending, &expected, 2u,
+                                             false, __ATOMIC_ACQUIRE,
+                                             __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(pid_tuning_mailbox, payload, sizeof(pid_tuning_mailbox));
+            __atomic_store_n(&pid_tuning_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
         case MSP2_CMD_RP2040_PID_STATUS: {
             if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
                 send_response(version, command, NULL, 0u, true);
@@ -1865,6 +1911,17 @@ bool msp_usb_take_rate_update(uint8_t values[5])
     }
     memcpy(values, rate_update_mailbox, sizeof(rate_update_mailbox));
     __atomic_store_n(&rate_update_pending, 0u, __ATOMIC_RELEASE);
+    return true;
+}
+
+bool msp_usb_take_pid_tuning(uint8_t values[16])
+{
+    if (values == NULL ||
+        __atomic_load_n(&pid_tuning_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    memcpy(values, pid_tuning_mailbox, sizeof(pid_tuning_mailbox));
+    __atomic_store_n(&pid_tuning_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
