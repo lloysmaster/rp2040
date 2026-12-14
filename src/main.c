@@ -408,11 +408,16 @@ int main() {
                 }
                 if (direction_programmed) {
                     resync_imu = true;
+                    msp_usb_set_dshotprog_status(MSP_DSHOTPROG_COMPLETE);
+                } else {
+                    msp_usb_set_dshotprog_status(MSP_DSHOTPROG_FAILED);
                 }
                 /* Keep every ESC at MOTOR_STOP after the programming sequence. */
                 for (uint8_t motor = 0u; motor < 4u; ++motor) {
                     msp_dshot_set_throttle(motor, 0u);
                 }
+            } else {
+                msp_usb_set_dshotprog_status(MSP_DSHOTPROG_FAILED);
             }
         }
 
