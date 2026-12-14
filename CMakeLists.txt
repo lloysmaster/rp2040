@@ -69,6 +69,10 @@ add_executable(rp2040
                       src/telemetry/telemetry.c
                       src/msp/msp_protocol.c
                       src/msp/msp_usb.c
+                      src/esc/four_way/four_way.c
+                      src/esc/four_way/blheli_boot.c
+                      src/esc/four_way/esc_bus.c
+                      src/esc/four_way/hal_tinyusb.c
                       src/msp/usb_descriptors.c
                       src/diag/prearm.h
                       src/diag/diag_common.h
@@ -97,7 +101,8 @@ target_link_libraries(rp2040
         hardware_pio
         hardware_uart
         hardware_adc
-        hardware_vreg)
+        hardware_vreg
+        hardware_gpio)
 
 # Add the standard include files to the build
 target_include_directories(rp2040 PRIVATE
