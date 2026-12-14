@@ -25,6 +25,8 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 - `MOTOR_TELEMETRY` (139) integrado y probado por USB: respuesta de 53 bytes con cuatro entradas; RPM U32 en cero en la consulta realizada, `invalidPct=10000` y campos ESC extendidos en cero. Falta probar RPM no nulas con giro seguro y pérdida/recuperación de telemetría.
 - No se afirma compatibilidad completa con Betaflight ni que todas las páginas del Configurator estén disponibles.
 
+- Extensión privada `MSP2_RP2040_SET_PID_TUNING(0x3013)`: escritura atómica de FF gain/cap por eje e I-term Relax (máscara de ejes y umbral); payload schema 1 de 16 bytes, solo desarmado. Falta prueba host/USB y validación en Configurator/CLI propio.
+
 ## Comandos implementados
 
 ### MSPv1 (32)
