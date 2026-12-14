@@ -1428,6 +1428,32 @@ bool msp_usb_take_motor_direction(uint8_t *motor,
     return true;
 }
 
+bool msp_usb_claim_passthrough_request(void)
+{
+    uint32_t expected = MSP_USB_PASSTHROUGH_REQUESTED;
+    return __atomic_compare_exchange_n(&passthrough_state, &expected,
+        MSP_USB_PASSTHROUGH_ENTERING, false, __ATOMIC_ACQ_REL,
+        __ATOMIC_ACQUIRE);
+}
+
+bool msp_usb_claim_passthrough_exit(void)
+{
+    uint32_t expected = MSP_USB_PASSTHROUGH_EXIT_REQUESTED;
+    return __atomic_compare_exchange_n(&passthrough_state, &expected,
+        MSP_USB_PASSTHROUGH_EXITING, false, __ATOMIC_ACQ_REL,
+        __ATOMIC_ACQUIRE);
+}
+
+uint32_t msp_usb_get_passthrough_state(void)
+{
+    return __atomic_load_n(&passthrough_state, __ATOMIC_ACQUIRE);
+}
+
+void msp_usb_set_passthrough_state(msp_usb_passthrough_state_t state)
+{
+    __atomic_store_n(&passthrough_state, (uint32_t)state, __ATOMIC_RELEASE);
+}
+
 bool msp_usb_is_connected(void)
 {
     return __atomic_load_n(&usb_connected, __ATOMIC_ACQUIRE);
