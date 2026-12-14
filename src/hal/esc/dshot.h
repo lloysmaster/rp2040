@@ -28,6 +28,8 @@
 #define DSHOT_CMD_SPIN_DIRECTION_2 8u
 #define DSHOT_CMD_SAVE_SETTINGS  12u
 #define DSHOT_CMD_RESET          13u
+#define DSHOT_CMD_SPIN_DIRECTION_NORMAL   20u
+#define DSHOT_CMD_SPIN_DIRECTION_REVERSED 21u
 
 bool dshot_init(uint32_t base_pin);
 void dshot_deinit(void);
