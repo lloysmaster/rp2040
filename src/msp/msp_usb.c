@@ -239,7 +239,8 @@ static uint16_t crsf_to_pwm(uint16_t value)
 
 /* Parse the small, deliberately restricted subset of Betaflight's
  * MSP2_CLI_COMMAND used by the Motors tab direction wizard:
- *     dshotprog <motor-index> <7|8> 12
+ *     dshotprog <motor-index> <1..5>  (diagnostic beeper)
+ *     dshotprog <motor-index> <7|8> [12]
  * This is not a general-purpose CLI implementation. */
 static bool parse_dshotprog_direction(const uint8_t *payload, uint16_t payload_len,
                                       uint8_t *motor, uint8_t *direction, bool *save)
@@ -275,8 +276,9 @@ static bool parse_dshotprog_direction(const uint8_t *payload, uint16_t payload_l
 
     if ((count != 2u && count != 3u) ||
         !(values[0] < 4u || values[0] == 255u) ||
-        (values[1] != 7u && values[1] != 8u) ||
-        (count == 3u && values[2] != 12u)) return false;
+        !((values[1] >= 1u && values[1] <= 5u) ||
+          values[1] == 7u || values[1] == 8u) ||
+        (count == 3u && (values[1] < 7u || values[2] != 12u))) return false;
 
     *motor = (uint8_t)values[0];
     *direction = (uint8_t)values[1];
@@ -288,6 +290,8 @@ static bool queue_motor_direction(uint8_t motor, uint8_t direction, bool save)
 {
     uint32_t expected = 0u;
     if (!latest_snapshot_valid || latest_snapshot.armed || !latest_snapshot.dshot_ok ||
+        !((direction >= 1u && direction <= 5u) || direction == 7u || direction == 8u) ||
+        (save && direction < 7u) ||
         (latest_snapshot.rc_connected &&
          (latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
           latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX)) ||
