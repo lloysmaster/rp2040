@@ -132,6 +132,14 @@ ideas generales
 
 flujo: tengo o no airmode en terminos generales, iterm relax roll y pitch, antigrabity
 
+## CLI USB mínimo para diagnóstico DShot
+
+- [x] Añadido modo CLI ASCII limitado en CDC: el carácter `#` inicia el modo y muestra prompt `# `; `exit` vuelve al parser MSP.
+- [x] Comandos soportados: `help`, `dshotstatus` y `dshotprog <motor> <1..5|7|8> [12]`. No es una CLI Betaflight completa.
+- [ ] Compilar con Pico SDK 2.2.0 y comprobar entrada/salida CLI desde la pestaña CLI de Betaflight Configurator.
+- [ ] Verificar `dshotstatus` en reposo y después de `dshotprog 0 1`; `complete` solo confirma que la rutina local terminó, no que el ESC haya aceptado el comando.
+- [ ] Validar el beep y, posteriormente, la inversión de dirección en banco sin hélices.
+
 ## 4-Way ESC passthrough (integración inicial)
 
 - [x] Añadir protocolo 4-Way y bootloader BLHeli_S/SiLabs del repositorio donante.
