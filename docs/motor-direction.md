@@ -11,10 +11,13 @@ The request payload is:
 commandType (U8), motorIndex (U8), commandCount (U8), command[commandCount]
 ```
 
-For the direction wizard, only the blocking command type (`1`), one command
-per request, and DShot command `20` (Normal) or `21` (Reversed) are accepted.
-The motor index is zero-based: 0..3 selects M1..M4; 255 selects all four ESCs.
-The DShot layer sends the selected command ten times at 1 ms intervals and
+For the direction wizard, only the blocking command type (`1`) and DShot
+commands `20` (Normal) or `21` (Reversed) are accepted. `commandCount` is
+validated against the actual payload length and each command is executed in
+order. The motor index is zero-based: 0..3 selects M1..M4; 255 selects all four
+ESCs. Core 1 waits for Core 0 to complete each blocking ESC operation before
+sending the MSP response, matching Betaflight's blocking request semantics.
+The DShot layer sends each selected command ten times at 1 ms intervals and
 sends MOTOR_STOP to the non-selected ESCs.
 
 ## Separate persistent programming path
