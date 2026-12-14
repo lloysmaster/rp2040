@@ -271,6 +271,21 @@ Se enviaron las 11 consultas únicas previstas. En la captura inicial, `VOLTAGE_
 
 La tanda valida framing, longitudes, XOR y correspondencia de los payloads con el firmware para las diez respuestas completas. No valida metrología, recepción RC, DShot, ESC ni dinámica de vuelo.
 
+## ESC 4-Way passthrough
+
+La integración añade `MSP_SET_PASSTHROUGH(245)` para ESC 4-Way:
+
+- Formato legacy aceptado: payload vacío.
+- Formato Betaflight actual aceptado: dos bytes `[0xFF, argumento]`, donde `0xFF` selecciona ESC 4-Way.
+- La respuesta MSP contiene un byte con el número de canales (4). Solo después de liberar DShot desde Core 0, Core 1 entrega el CDC a la máquina de estados 4-Way.
+- El protocolo 4-Way usa la misma instancia TinyUSB/CDC; no se crea otro stack USB ni se cambia el descriptor USB.
+- Core 0 valida desarmado y, si el receptor está conectado, switch ARM abajo y throttle bajo. Luego envía un burst MOTOR_STOP, deshabilita DShot y libera las GPIO de motor. Core 1 ejecuta el protocolo 4-Way por UART semidúplex software a 19200 baudios.
+- Al recibir EXIT o detectar desconexión USB, Core 1 solicita el retorno. Core 0 vuelve a inicializar DShot; la salida de vuelo permanece inhibida durante la secuencia de arranque de ESC.
+
+El módulo de protocolo está orientado a ESC BLHeli_S / Bluejay con bootloader SiLabs EFM8. No admite AM32 ni BLHeli_32. Los GPIO de motor quedan compartidos en exclusión mutua entre DShot PIO y 4-Way SIO.
+
+**Validación pendiente:** esta integración todavía no está compilada ni probada en hardware. El código donante declara pruebas de protocolo en PC con ESC simulado, no una prueba física en RP2040. Antes de flashear, compilar y revisar el handoff PIO/SIO; después probar primero lectura/detección de ESC, y solo luego borrado/escritura con hélices retiradas. Mantener el USB conectado al RP2040 y alimentar el ESC desde su batería; nunca llevar VBAT a un GPIO. El módulo está bajo GPL-3.0-or-later (ver `LICENSE-GPL-3.0`).
+
 ## Pruebas de banco pendientes
 
 La próxima ronda se hará por tandas, no mediante consultas sueltas. Se mantiene el alcance en MSP/Configurator: no se incluyen pruebas de vuelo, receptor/RX, DShot ni ESC.
