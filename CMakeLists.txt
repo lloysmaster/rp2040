@@ -94,6 +94,7 @@ target_include_directories(rp2040 PRIVATE
 
 target_link_libraries(rp2040
         pico_stdlib
+        pico_unique_id
         pico_multicore
         tinyusb_device
         hardware_spi
