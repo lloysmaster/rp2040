@@ -490,16 +490,20 @@ bool dshot_send_program_beep(uint8_t motor, uint8_t command)
 }
 
 /*
- * Programa la direccion persistente del ESC. Replica la secuencia blocking
- * de Betaflight: 10 ms de reposo inicial, 10 repeticiones a 1 ms, y lo mismo
- * para SAVE_SETTINGS. El indice 255 programa los cuatro ESC simultaneamente.
- * El llamador debe garantizar motores detenidos y firmware desarmado.
+ * Programa direccion persistente (7/8 + SAVE_SETTINGS) o temporal (20/21).
+ * Los comandos 20/21 corresponden al selector Normal/Reversed de Betaflight:
+ * no escriben flash y se aplican diez veces. El indice 255 programa los cuatro
+ * ESC simultaneamente. El llamador garantiza motores detenidos y firmware desarmado.
  */
 bool dshot_set_motor_direction(uint8_t motor, uint8_t direction_command, bool save)
 {
     if (!s_initialized || s_armed ||
         (motor >= DSHOT_MOTOR_COUNT && motor != 255u) ||
         (direction_command != DSHOT_CMD_SPIN_DIRECTION_1 &&
+         direction_command != DSHOT_CMD_SPIN_DIRECTION_2 &&
+         direction_command != DSHOT_CMD_SPIN_DIRECTION_NORMAL &&
+         direction_command != DSHOT_CMD_SPIN_DIRECTION_REVERSED) ||
+        (save && direction_command != DSHOT_CMD_SPIN_DIRECTION_1 &&
          direction_command != DSHOT_CMD_SPIN_DIRECTION_2)) {
         return false;
     }
