@@ -57,7 +57,9 @@ static uint16_t motor_hz_age[RPM_FILTER_MOTORS];
 static pid_t * const axis_pid[3] = { &roll_pid, &pitch_pid, &yaw_pid };
 static float ff_gain[3] = { ATT_FF_ROLL, ATT_FF_PITCH, ATT_FF_YAW };
 // Tope de la contribución FF de cada eje
-static const float ff_max[3]  = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
+static float ff_max[3]  = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
+static uint8_t runtime_iterm_relax_mask = (ITERM_RELAX_MODE == 1 ? 0x03u : (ITERM_RELAX_MODE == 2 ? 0x07u : 0u));
+static float runtime_iterm_relax_rate = ITERM_RELAX_SETPOINT_RATE_RAD_S;
 
 // Ángulos estimados en radianes (referencia para la telemetría)
 static float angle_roll = 0.0f;
@@ -110,13 +112,9 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) 
     }
         // pid_init puso kff en 0: se vuelve a aplicar el feedforward de ese eje
     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
-#if ITERM_RELAX_MODE == 1
-    pid_set_iterm_relax(axis_pid[axis], axis < 2u, ITERM_RELAX_SETPOINT_RATE_RAD_S);
-#elif ITERM_RELAX_MODE == 2
-    pid_set_iterm_relax(axis_pid[axis], true, ITERM_RELAX_SETPOINT_RATE_RAD_S);
-#else
-    pid_set_iterm_relax(axis_pid[axis], false, ITERM_RELAX_SETPOINT_RATE_RAD_S);
-#endif
+pid_set_iterm_relax(axis_pid[axis],
+        (runtime_iterm_relax_mask & (uint8_t)(1u << axis)) != 0u,
+        runtime_iterm_relax_rate);
     return PID_STATUS_OK;
 }
 bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff) {
@@ -126,6 +124,35 @@ bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff)
     if (ki != NULL) *ki = pid->ki;
     if (kd != NULL) *kd = pid->kd;
     if (kff != NULL) *kff = pid->kff;
+    return true;
+}
+
+bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
+                                 const uint16_t ff_limit[3],
+                                 uint8_t iterm_relax_mask,
+                                 uint16_t iterm_relax_rate_dhz) {
+    if (ff_gain_milli == NULL || ff_limit == NULL ||
+        (iterm_relax_mask & 0xF8u) != 0u ||
+        iterm_relax_rate_dhz < 1u || iterm_relax_rate_dhz > 1000u) {
+        return false;
+    }
+    const float axis_limit[3] = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        if (ff_gain_milli[axis] > (uint16_t)(PID_KFF_MAX * 1000.0f) ||
+            ff_limit[axis] == 0u || ff_limit[axis] > (uint16_t)axis_limit[axis]) {
+            return false;
+        }
+    }
+    runtime_iterm_relax_mask = iterm_relax_mask;
+    runtime_iterm_relax_rate = (float)iterm_relax_rate_dhz / 10.0f;
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        ff_gain[axis] = (float)ff_gain_milli[axis] / 1000.0f;
+        ff_max[axis] = (float)ff_limit[axis];
+        pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
+        pid_set_iterm_relax(axis_pid[axis],
+            (runtime_iterm_relax_mask & (uint8_t)(1u << axis)) != 0u,
+            runtime_iterm_relax_rate);
+    }
     return true;
 }
 
@@ -369,13 +396,9 @@ void attitude_init(void) {
     anti_gravity_remaining_s = 0.0f;
     for (int i = 0; i < 3; ++i) {
         pid_set_ff(axis_pid[i], ff_gain[i], ff_max[i]);
-#if ITERM_RELAX_MODE == 1
-        pid_set_iterm_relax(axis_pid[i], i < 2, ITERM_RELAX_SETPOINT_RATE_RAD_S);
-#elif ITERM_RELAX_MODE == 2
-        pid_set_iterm_relax(axis_pid[i], true, ITERM_RELAX_SETPOINT_RATE_RAD_S);
-#else
-        pid_set_iterm_relax(axis_pid[i], false, ITERM_RELAX_SETPOINT_RATE_RAD_S);
-#endif
+pid_set_iterm_relax(axis_pid[i],
+            (runtime_iterm_relax_mask & (uint8_t)(1u << i)) != 0u,
+            runtime_iterm_relax_rate);
     }
 #if DYNAMIC_NOTCH_ENABLED
     dynamic_notch_update_count = 0u;
