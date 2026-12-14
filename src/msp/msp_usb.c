@@ -64,6 +64,7 @@
 #define MSP_CMD_VOLTAGE_METERS 128u
 #define MSP_CMD_CURRENT_METERS 129u
 #define MSP_CMD_SET_PID     202u
+#define MSP_CMD_SET_RC_TUNING 204u
 #define MSP_CMD_SET_MOTOR   214u
 #define MSP_CMD_SET_PASSTHROUGH 245u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
@@ -93,6 +94,8 @@ static msp_snapshot_t latest_snapshot;
 static bool latest_snapshot_valid;
 static uint8_t pid_update_mailbox[9];
 static volatile uint32_t pid_update_pending;
+static uint8_t rate_update_mailbox[5]; /* rcRate, expo, roll/pitch/yaw superRate */
+static volatile uint32_t rate_update_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
 static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
@@ -1500,6 +1503,46 @@ static void on_msp_request(void *context,
             send_response(version, command, NULL, 0u, false);
             break;
         }
+        case MSP_CMD_SET_RC_TUNING: {
+            /*
+             * Betaflight 4.5.x legacy RC tuning payload (23 bytes).
+             * This controller consumes the first five fields: RC rate, expo
+             * and per-axis super rates. Throttle curve / TPA fields are not
+             * part of its rate model and are deliberately ignored.
+             * Apply on Core 0 at the main-loop boundary, never from USB/Core 1.
+             */
+            uint32_t expected = 0u;
+            bool valid = version == MSP_PROTOCOL_V1 && payload != NULL &&
+                         payload_len == 23u && latest_snapshot_valid &&
+                         !latest_snapshot.armed &&
+                         payload[0] >= 1u && payload[0] <= 200u &&
+                         payload[1] <= 100u &&
+                         payload[2] <= 95u && payload[3] <= 95u &&
+                         payload[4] <= 95u;
+            if (valid && latest_snapshot.rc_base_rate_dps != 0u) {
+                const float rc_rate = (float)payload[0] / 100.0f;
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const float super_rate = (float)payload[2u + axis] / 100.0f;
+                    const float max_rate =
+                        ((float)latest_snapshot.rc_base_rate_dps * rc_rate) /
+                        (1.0f - super_rate);
+                    if (max_rate >= (0.85f * GYRO_FULL_SCALE_DPS)) valid = false;
+                }
+            } else {
+                valid = false;
+            }
+            if (!valid ||
+                !__atomic_compare_exchange_n(&rate_update_pending, &expected, 2u,
+                                             false, __ATOMIC_ACQUIRE,
+                                             __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(rate_update_mailbox, payload, sizeof(rate_update_mailbox));
+            __atomic_store_n(&rate_update_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
         case MSP_CMD_RC_TUNING: {
             /* Betaflight 4.5.x legacy profile; values reflect the active
              * runtime rate configuration, not only compile-time defaults. */
@@ -1812,6 +1855,17 @@ bool msp_usb_is_connected(void)
 uint32_t msp_usb_get_heartbeat_us(void)
 {
     return __atomic_load_n(&core1_heartbeat_us, __ATOMIC_ACQUIRE);
+}
+
+bool msp_usb_take_rate_update(uint8_t values[5])
+{
+    if (values == NULL ||
+        __atomic_load_n(&rate_update_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    memcpy(values, rate_update_mailbox, sizeof(rate_update_mailbox));
+    __atomic_store_n(&rate_update_pending, 0u, __ATOMIC_RELEASE);
+    return true;
 }
 
 bool msp_usb_take_pid_update(uint8_t values[9])
