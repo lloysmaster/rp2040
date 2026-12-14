@@ -205,6 +205,24 @@ int main() {
             }
         }
 
+        // FF e I-term Relax llegan por mailbox desde Core 1. Core 0
+        // aplica el bloque completo en la frontera del bucle y solo desarmado.
+        uint8_t msp_pid_tuning[16];
+        if (msp_usb_take_pid_tuning(msp_pid_tuning) && !esc_armed) {
+            uint16_t ff_gain_milli[3], ff_limit[3];
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                const uint8_t offset = (uint8_t)(4u + axis * 4u);
+                ff_gain_milli[axis] = (uint16_t)(msp_pid_tuning[offset] |
+                    ((uint16_t)msp_pid_tuning[offset + 1u] << 8));
+                ff_limit[axis] = (uint16_t)(msp_pid_tuning[offset + 2u] |
+                    ((uint16_t)msp_pid_tuning[offset + 3u] << 8));
+            }
+            const uint16_t relax_rate = (uint16_t)(msp_pid_tuning[2] |
+                ((uint16_t)msp_pid_tuning[3] << 8));
+            (void)attitude_set_msp_pid_tuning(ff_gain_milli, ff_limit,
+                                               msp_pid_tuning[1], relax_rate);
+        }
+
         // Rates recibidos por MSP: aplicar en Core 0 y conservar el base rate
         // propio del controlador. La validación final se repite aquí.
         uint8_t msp_rate_update[5];
