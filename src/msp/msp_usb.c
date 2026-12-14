@@ -1021,23 +1021,58 @@ static void on_msp_request(void *context,
              * Betaflight Motors -> Motor direction uses the standard
              * MSP2_SEND_DSHOT_COMMAND request:
              *   commandType, motorIndex, commandCount, command[commandCount]
-             * Direction wizard requests are blocking (type 1), one command
-             * per click. The DShot layer performs the required ten repeats.
              *
-             * Do not accept inline requests here: this operation must run
-             * with motor output stopped and is executed by Core 0.
+             * DSHOT_CMD_TYPE_BLOCKING is synchronous from the Configurator's
+             * point of view: Betaflight disables motor output, completes each
+             * command, then re-enables output before replying. Core 1 cannot
+             * drive PIO, so it queues each command for Core 0 and waits for the
+             * completion status before acknowledging the MSP request.
              */
-            if (version != MSP_PROTOCOL_V2 || payload == NULL ||
-                payload_len != 4u || payload[0] != 1u ||
-                !(payload[1] < 4u || payload[1] == 255u) ||
-                payload[2] != 1u ||
-                (payload[3] != DSHOT_CMD_SPIN_DIRECTION_NORMAL &&
-                 payload[3] != DSHOT_CMD_SPIN_DIRECTION_REVERSED) ||
-                !queue_motor_direction(payload[1], payload[3], false)) {
-                send_response(version, command, NULL, 0u, true);
-                break;
+            bool command_ok = version == MSP_PROTOCOL_V2 &&
+                              payload != NULL &&
+                              payload_len >= 4u &&
+                              payload[0] == 1u &&
+                              (payload[1] < 4u || payload[1] == 255u) &&
+                              payload[2] > 0u &&
+                              payload[2] <= 16u &&
+                              payload_len == (uint16_t)(3u + payload[2]);
+
+            if (command_ok) {
+                for (uint8_t i = 0u; i < payload[2]; ++i) {
+                    const uint8_t dshot_command = payload[3u + i];
+                    if (dshot_command != DSHOT_CMD_SPIN_DIRECTION_NORMAL &&
+                        dshot_command != DSHOT_CMD_SPIN_DIRECTION_REVERSED) {
+                        command_ok = false;
+                        break;
+                    }
+
+                    if (!queue_motor_direction(payload[1], dshot_command, false)) {
+                        command_ok = false;
+                        break;
+                    }
+
+                    /* Wait for Core 0 to finish the blocking ESC operation.
+                     * The 250 ms guard prevents a stalled mailbox from
+                     * freezing USB/MSP service indefinitely. */
+                    const uint32_t start_us = time_us_32();
+                    uint32_t status;
+                    do {
+                        status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
+                        if (status != MSP_DSHOTPROG_QUEUED &&
+                            status != MSP_DSHOTPROG_RUNNING) {
+                            break;
+                        }
+                        sleep_ms(1u);
+                    } while ((uint32_t)(time_us_32() - start_us) < 250000u);
+
+                    if (status != MSP_DSHOTPROG_COMPLETE) {
+                        command_ok = false;
+                        break;
+                    }
+                }
             }
-            send_response(version, command, NULL, 0u, false);
+
+            send_response(version, command, NULL, 0u, !command_ok);
             break;
         }
         case MSP2_CMD_RP2040_SET_MOTOR_DIRECTION: {
