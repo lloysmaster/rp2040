@@ -11,14 +11,21 @@ The request payload is:
 commandType (U8), motorIndex (U8), commandCount (U8), command[commandCount]
 ```
 
-For the direction wizard, only the blocking command type (`1`) and DShot
-commands `20` (Normal) or `21` (Reversed) are accepted. `commandCount` is
-validated against the actual payload length and each command is executed in
-order. The motor index is zero-based: 0..3 selects M1..M4; 255 selects all four
-ESCs. Core 1 waits for Core 0 to complete each blocking ESC operation before
-sending the MSP response, matching Betaflight's blocking request semantics.
-The DShot layer sends each selected command ten times at 1 ms intervals and
-sends MOTOR_STOP to the non-selected ESCs.
+For the individual direction wizard, the observed Configurator requests
+use the blocking command type (`1`) and two-command sequences:
+
+- `[7, 12]`: select direction slot 1 (Normal).
+- `[8, 12]`: select direction slot 2 (Reversed).
+- `[20]` / `[21]`: retained as the firmware's temporary Normal/Reversed
+  extension; these are not the sequences observed from the current wizard.
+
+The handler validates the exact payload length and accepts only these sequence
+shapes. It maps `[7, 12]` or `[8, 12]` to one Core-0 operation with
+`save=true`; command 12 is not sent as a separate direction operation. The
+DShot layer sends the selected direction command ten times, then SAVE_SETTINGS
+ten times, and waits 35 ms for the ESC's nonvolatile write. The motor index is
+zero-based: 0..3 selects M1..M4; 255 selects all four ESCs. Core 1 waits for Core
+0 to complete the whole blocking operation before sending the MSP response.
 
 ## Separate persistent programming path
 
@@ -52,8 +59,11 @@ used by the Configurator's individual direction buttons.
 - The firmware sends MOTOR_STOP to all ESCs for 10 ms before the direction
   command. Each direction command is sent ten times at 1 ms intervals, with
   the telemetry bit set. Non-target ESCs receive MOTOR_STOP throughout.
-- Direction commands 20/21 are temporary and do not write ESC flash.
-  Persistent 7/8 + 12 programming is a separate operation.
+- The Configurator's observed 7/8 + 12 direction sequences are persistent:
+  they write the ESC setting to nonvolatile memory.
+- The retained 20/21 extension is temporary and does not write ESC flash.
+- Physical direction change from the Configurator still requires bench
+  confirmation; an MSP success response only confirms local operation completion.
 
 ## Important distinction
 
