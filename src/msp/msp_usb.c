@@ -1,14 +1,19 @@
 #include "msp/msp_usb.h"
+#include "hal/esc/dshot.h"
+#include "../esc/four_way/four_way.h"
 
 #include <string.h>
+#include <stdio.h>
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
+#include "pico/unique_id.h"
 #include "tusb.h"
 #include "msp/msp_protocol.h"
 #include "config/config.h"
 #include "diag/prearm.h"
 
 #define MSP_CMD_API_VERSION  1u
+#define MSP_CMD_UID          160u
 #define MSP_CMD_MODE_RANGES  34u
 #define MSP_CMD_RX_CONFIG    44u
 #define MSP_CMD_RSSI_CONFIG  50u
@@ -32,7 +37,12 @@
 #define MSP_CMD_ACC_TRIM 240u
 #define MSP_CMD_SENSOR_CONFIG 96u
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
+#define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
+#define MSP2_CMD_RP2040_PID_STATUS 0x300Cu
+#define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0x300Du
+#define MSP2_CMD_CLI_COMMAND 0x3012u
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
+#define MSP2_CMD_SEND_DSHOT_COMMAND 0x3003u
 #define MSP2_CMD_GET_TEXT 0x3006u
 #define MSP2_CMD_COMMON_SERIAL_CONFIG 0x1009u
 #define MSP_SENSOR_NOT_AVAILABLE 0xFFu
@@ -55,6 +65,7 @@
 #define MSP_CMD_CURRENT_METERS 129u
 #define MSP_CMD_SET_PID     202u
 #define MSP_CMD_SET_MOTOR   214u
+#define MSP_CMD_SET_PASSTHROUGH 245u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_ACC   0x0001u
 #define MSP_SENSOR_GYRO  0x0020u
@@ -84,8 +95,21 @@ static uint8_t pid_update_mailbox[9];
 static volatile uint32_t pid_update_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
+static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
+static volatile uint32_t motor_direction_pending;
+static volatile uint32_t dshotprog_status; /* enum msp_dshotprog_status_t */
+/* Last Configurator MSP2_SEND_DSHOT_COMMAND payload, retained for CLI diagnosis. */
+static uint8_t last_msp_dshot_payload[19];
+static uint8_t last_msp_dshot_payload_len;
 static volatile bool usb_connected;
 static volatile uint32_t core1_heartbeat_us;
+/* Minimal Betaflight Configurator CLI transport for the DShot direction wizard. */
+static bool usb_cli_mode;
+static char usb_cli_line[96];
+static uint8_t usb_cli_line_length;
+static bool usb_cli_last_was_cr;
+static volatile uint32_t passthrough_state;
+static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 
 #if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE
 #define DIAG_USB_QUEUE_SIZE 4096u
@@ -225,6 +249,206 @@ static uint16_t crsf_to_pwm(uint16_t value)
     return (uint16_t)(1000u + ((uint32_t)(value - 172u) * 1000u) / 1639u);
 }
 
+/* Parse the small, deliberately restricted subset of Betaflight's
+ * MSP2_CLI_COMMAND used by the Motors tab direction wizard:
+ *     dshotprog <motor-index> <1..5>   (diagnostic beeper)
+ *     dshotprog <motor-index> <7|8> [12] (persistent direction)
+ *     dshotprog <motor-index> <20|21>  (temporary Normal/Reversed)
+ * This is not a general-purpose CLI implementation. */
+static bool parse_dshotprog_direction(const uint8_t *payload, uint16_t payload_len,
+                                      uint8_t *motor, uint8_t *direction, bool *save)
+{
+    char command[96];
+    if (payload == NULL || payload_len == 0u || payload_len >= sizeof(command) ||
+        motor == NULL || direction == NULL || save == NULL) return false;
+    memcpy(command, payload, payload_len);
+    command[payload_len] = '\0';
+
+    char *p = command;
+    while (*p == ' ' || *p == '\t') ++p;
+    static const char prefix[] = "dshotprog";
+    if (strncmp(p, prefix, sizeof(prefix) - 1u) != 0 ||
+        (p[sizeof(prefix) - 1u] != ' ' && p[sizeof(prefix) - 1u] != '\t')) return false;
+    p += sizeof(prefix) - 1u;
+
+    unsigned long values[3] = {0u, 0u, 0u};
+    unsigned count = 0u;
+    while (*p != '\0') {
+        while (*p == ' ' || *p == '\t') ++p;
+        if (*p == '\0') break;
+        if (count >= 3u || *p < '0' || *p > '9') return false;
+        unsigned long value = 0u;
+        do {
+            value = value * 10u + (unsigned long)(*p - '0');
+            if (value > 255u) return false;
+            ++p;
+        } while (*p >= '0' && *p <= '9');
+        if (*p != '\0' && *p != ' ' && *p != '\t') return false;
+        values[count++] = value;
+    }
+
+    if ((count != 2u && count != 3u) ||
+        !(values[0] < 4u || values[0] == 255u) ||
+        !((values[1] >= 1u && values[1] <= 5u) ||
+          values[1] == 7u || values[1] == 8u ||
+          values[1] == 20u || values[1] == 21u) ||
+        (count == 3u &&
+         ((values[1] != 7u && values[1] != 8u) || values[2] != 12u))) return false;
+
+    *motor = (uint8_t)values[0];
+    *direction = (uint8_t)values[1];
+    *save = (count == 3u);
+    return true;
+}
+
+static bool queue_motor_direction(uint8_t motor, uint8_t direction, bool save);
+
+static void usb_cli_write(const char *text)
+{
+    if (text == NULL || !tud_cdc_n_connected(0u)) return;
+    const uint32_t length = (uint32_t)strlen(text);
+    if (length == 0u || tud_cdc_n_write_available(0u) < length) return;
+    tud_cdc_n_write(0u, text, length);
+    tud_cdc_n_write_flush(0u);
+}
+
+static void usb_cli_prompt(void)
+{
+    usb_cli_write("# ");
+}
+
+static void usb_cli_execute_line(void)
+{
+    uint8_t motor = 0u, command = 0u;
+    bool save = false;
+    usb_cli_line[usb_cli_line_length] = '\0';
+
+    if (usb_cli_line_length == 0u) {
+        usb_cli_prompt();
+        return;
+    }
+    if (strcmp(usb_cli_line, "exit") == 0) {
+        usb_cli_mode = false;
+        usb_cli_line_length = 0u;
+        usb_cli_write("Leaving CLI\r\n");
+        return;
+    }
+    if (strcmp(usb_cli_line, "help") == 0) {
+        usb_cli_write("Supported commands: help, dshotstatus, dshotprog <motor 0..3|255> <beep 1..5|stored direction 7|8 [12]|temporary direction 20|21>, exit\r\n");
+    } else if (strcmp(usb_cli_line, "dshotstatus") == 0) {
+        char output[128];
+        const uint32_t status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
+        const char *name = "idle";
+        switch (status) {
+            case MSP_DSHOTPROG_QUEUED: name = "queued"; break;
+            case MSP_DSHOTPROG_RUNNING: name = "running"; break;
+            case MSP_DSHOTPROG_COMPLETE: name = "complete"; break;
+            case MSP_DSHOTPROG_FAILED: name = "failed"; break;
+            case MSP_DSHOTPROG_REJECTED: name = "rejected"; break;
+            default: break;
+        }
+        snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\r\n",
+                 name, (unsigned long)status);
+        usb_cli_write(output);
+        if (last_msp_dshot_payload_len >= 3u) {
+            char payload_line[128];
+            uint8_t used = (uint8_t)snprintf(payload_line, sizeof(payload_line),
+                "Last Configurator DShot MSP2: type=%u motor=%u count=%u commands=",
+                last_msp_dshot_payload[0], last_msp_dshot_payload[1],
+                last_msp_dshot_payload[2]);
+            for (uint8_t i = 0u; i < last_msp_dshot_payload[2] &&
+                                  i < (uint8_t)(last_msp_dshot_payload_len - 3u) &&
+                                  used < sizeof(payload_line) - 6u; ++i) {
+                used = (uint8_t)(used + (uint8_t)snprintf(&payload_line[used],
+                    sizeof(payload_line) - used, "%s%u", i == 0u ? "" : ",",
+                    last_msp_dshot_payload[3u + i]));
+            }
+            if (used < sizeof(payload_line) - 3u) {
+                payload_line[used++] = '\r';
+                payload_line[used++] = '\n';
+                payload_line[used] = '\0';
+                usb_cli_write(payload_line);
+            }
+        } else {
+            usb_cli_write("No Configurator DShot MSP2 request captured.\r\n");
+        }
+    } else if (parse_dshotprog_direction((const uint8_t *)usb_cli_line,
+                                         usb_cli_line_length,
+                                         &motor, &command, &save)) {
+        if (queue_motor_direction(motor, command, save)) {
+            usb_cli_write("DShot command queued. Run dshotstatus to check execution.\r\n");
+        } else {
+            usb_cli_write("REFUSED: check disarmed state, DShot and pending requests; run dshotstatus\r\n");
+        }
+    } else {
+        usb_cli_write("ERROR: unsupported command. Type 'help'.\r\n");
+    }
+
+    usb_cli_line_length = 0u;
+    usb_cli_prompt();
+}
+
+static void usb_cli_feed_byte(uint8_t byte)
+{
+    if (byte == '\r' || byte == '\n') {
+        if (byte == '\n' && usb_cli_last_was_cr) {
+            usb_cli_last_was_cr = false;
+            return;
+        }
+        usb_cli_last_was_cr = (byte == '\r');
+        usb_cli_execute_line();
+        return;
+    }
+    usb_cli_last_was_cr = false;
+    if (byte == 8u || byte == 127u) {
+        if (usb_cli_line_length != 0u) --usb_cli_line_length;
+        return;
+    }
+    if (byte < 0x20u || byte > 0x7Eu) return;
+    if (usb_cli_line_length >= sizeof(usb_cli_line) - 1u) {
+        usb_cli_line_length = 0u;
+        usb_cli_write("\r\nERROR: command too long\r\n");
+        usb_cli_prompt();
+        return;
+    }
+    usb_cli_line[usb_cli_line_length++] = (char)byte;
+}
+
+static void send_cli_command_text(const char *output, uint8_t flags)
+{
+    const uint16_t length = (uint16_t)strlen(output);
+    uint8_t response[3u + 160u];
+    response[0] = (uint8_t)length;
+    response[1] = (uint8_t)(length >> 8);
+    response[2] = flags;
+    if (length != 0u) memcpy(&response[3], output, length);
+    send_response(MSP_PROTOCOL_V2, MSP2_CMD_CLI_COMMAND,
+                  response, (uint16_t)(3u + length), false);
+}
+
+static bool queue_motor_direction(uint8_t motor, uint8_t direction, bool save)
+{
+    uint32_t expected = 0u;
+    if (!latest_snapshot_valid || latest_snapshot.armed || !latest_snapshot.dshot_ok ||
+        !((direction >= 1u && direction <= 5u) || direction == 7u || direction == 8u ||
+          direction == 20u || direction == 21u) ||
+        (save && direction != 7u && direction != 8u) ||
+        (latest_snapshot.rc_connected &&
+         (latest_snapshot.rc_channels[RC_CHANNEL_ARM] > PREARM_ARM_SWITCH_MIN ||
+          latest_snapshot.rc_channels[RC_CHANNEL_THROTTLE] >= PREARM_THROTTLE_MAX)) ||
+        !__atomic_compare_exchange_n(&motor_direction_pending, &expected, 2u, false,
+                                     __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+        __atomic_store_n(&dshotprog_status, MSP_DSHOTPROG_REJECTED, __ATOMIC_RELEASE);
+        return false;
+    }
+    motor_direction_mailbox[0] = motor;
+    motor_direction_mailbox[1] = direction;
+    motor_direction_mailbox[2] = save ? 1u : 0u;
+    __atomic_store_n(&dshotprog_status, MSP_DSHOTPROG_QUEUED, __ATOMIC_RELEASE);
+    __atomic_store_n(&motor_direction_pending, 1u, __ATOMIC_RELEASE);
+    return true;
+}
+
 static void on_msp_request(void *context,
                            msp_protocol_version_t version,
                            uint16_t command,
@@ -241,6 +465,36 @@ static void on_msp_request(void *context,
     static const uint8_t name[] = "RP2040-FC";
 
     switch (command) {
+        case MSP_CMD_UID: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * MSP_UID is a 12-byte identifier (three little-endian U32 words).
+             * RP2040 has no silicon UID; the Pico SDK exposes the 64-bit unique
+             * ID of the boot flash. Preserve those 8 bytes and derive a stable
+             * 32-bit extension so Configurator clients expecting all 12 bytes
+             * receive a complete identifier.
+             */
+            pico_unique_board_id_t board_id;
+            uint8_t uid[12];
+            pico_get_unique_board_id(&board_id);
+            memcpy(uid, board_id.id, PICO_UNIQUE_BOARD_ID_SIZE_BYTES);
+
+            uint32_t hash = 2166136261u; /* FNV-1a over the 64-bit flash ID. */
+            for (uint8_t i = 0u; i < PICO_UNIQUE_BOARD_ID_SIZE_BYTES; ++i) {
+                hash ^= board_id.id[i];
+                hash *= 16777619u;
+            }
+            uid[8] = (uint8_t)hash;
+            uid[9] = (uint8_t)(hash >> 8);
+            uid[10] = (uint8_t)(hash >> 16);
+            uid[11] = (uint8_t)(hash >> 24);
+            send_response(version, command, uid, sizeof(uid), false);
+            break;
+        }
         case MSP_CMD_API_VERSION:
             send_response(version, command, api_version, sizeof(api_version), false);
             break;
@@ -461,14 +715,39 @@ static void on_msp_request(void *context,
 
             /*
              * Betaflight 4.5.2 / API 1.46 PID_ADVANCED: 61 bytes.
-             * Este firmware no implementa los parámetros avanzados de BF
-             * (iterm relax, TPA, D-min, anti-gravity, etc.). Se anuncian en
-             * cero para indicar que no están activos. motor_output_limit=100
-             * representa que no hay limitación de salida.
+             * Offsets verificados contra el orden de sbufWrite* de Betaflight:
+             * anti_gravity_gain=21, iterm_relax=27, iterm_relax_type=28,
+             * F roll/pitch/yaw=32/34/36, iterm_relax_cutoff=46.
+             * FF se expresa en milésimas propias (0.25 -> 250), no equivale
+             * al algoritmo Betaflight. Anti-Gravity expone el boost propio
+             * como valor informativo; no implica equivalencia algorítmica.
+             * El umbral I-term Relax propio está en rad/s, no Hz: cutoff=0.
              */
-            static const uint8_t pid_advanced[61] = {
-                [47] = 100u
-            };
+            uint8_t pid_advanced[61] = {0};
+            if (latest_snapshot_valid) {
+                if (latest_snapshot.anti_gravity_enabled) {
+                    const uint16_t boost = latest_snapshot.anti_gravity_config_boost_milli;
+                    pid_advanced[21] = (uint8_t)boost;
+                    pid_advanced[22] = (uint8_t)(boost >> 8);
+                }
+
+                const uint8_t relax_mask = latest_snapshot.pid_iterm_relax_mask & 0x07u;
+                if (relax_mask == 0x07u) {
+                    pid_advanced[27] = 2u; /* ITERM_RELAX_RPY */
+                } else if ((relax_mask & 0x03u) == 0x03u) {
+                    pid_advanced[27] = 1u; /* ITERM_RELAX_RP */
+                }
+                if (pid_advanced[27] != 0u) {
+                    pid_advanced[28] = 1u; /* ITERM_RELAX_SETPOINT */
+                }
+
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint16_t ff = latest_snapshot.pid_ff_gain_milli[axis];
+                    const uint8_t offset = (uint8_t)(32u + axis * 2u);
+                    pid_advanced[offset] = (uint8_t)ff;
+                    pid_advanced[offset + 1u] = (uint8_t)(ff >> 8);
+                }
+            }
             send_response(version, command, pid_advanced,
                           sizeof(pid_advanced), false);
             break;
@@ -582,38 +861,38 @@ static void on_msp_request(void *context,
 
             /*
              * Betaflight 4.5.2 / MSP API 1.46 FILTER_CONFIG (49 bytes).
-             * Report the actual fixed filter chain:
-             * gyro: RPM notch -> optional static notch (disabled) -> PT1 -> biquad LPF.
-             * D-term: two cascaded PT1 sections configured as a PT2.
-             * No yaw LPF, soft notches, dynamic LPF or dynamic notch are active.
+             * Values mirror the implemented signal path:
+             * RPM harmonics (when bidirectional DShot is enabled), SDFT dynamic
+             * notch, optional static notch, gyro PT1 + biquad LPF, and D-term PT2.
+             * The SDFT notch is not Betaflight's algorithm; these legacy fields
+             * expose its configured band/Q/count only. Live per-axis frequency
+             * and activation are provided by MSP2 0x300B.
              */
             static const uint8_t filter_config[49] = {
-                (uint8_t)GYRO_PT1_CUTOFF_HZ,                 /* gyro_lpf1_static_hz U8 */
-                (uint8_t)PID_D_FILTER_CUTOFF_HZ, 0u,        /* dterm_lpf1_static_hz U16 */
-                0u, 0u,                                      /* yaw_lowpass_hz */
-                0u, 0u, 0u, 0u,                              /* gyro soft notch 1 */
-                0u, 0u, 0u, 0u,                              /* D-term notch */
-                0u, 0u, 0u, 0u,                          /* gyro soft notch 2 */
-                2u,                                         /* dterm_lpf1_type = PT2 */
-                3u,                                         /* gyro_hardware_lpf = EXPERIMENTAL; MPU DLPF_CFG=7 */
-                0u,                                         /* deprecated 32 kHz LPF */
-                (uint8_t)GYRO_PT1_CUTOFF_HZ, 0u,            /* gyro_lpf1_static_hz U16 */
-                (uint8_t)GYRO_LPF2_CUTOFF_HZ, 0u,            /* gyro_lpf2_static_hz U16 */
-                0u,                                         /* gyro_lpf1_type = PT1 */
-                1u,                                         /* gyro_lpf2_type = BIQUAD */
-                0u, 0u,                                     /* dterm_lpf2_static_hz */
-                0u,                                         /* dterm_lpf2_type */
-                0u, 0u, 0u, 0u,                             /* gyro dyn LPF min/max */
-                0u, 0u, 0u, 0u,                             /* D-term dyn LPF min/max */
-                0u, 0u,                                     /* deprecated dyn notch range/width */
-                0u, 0u, 0u, 0u,                             /* dyn notch Q/min Hz */
-#if DSHOT_BIDIRECTIONAL
-                RPM_FILTER_HARMONICS, (uint8_t)RPM_FILTER_MIN_HZ,
-#else
-                0u, 0u,
+                [0] = (uint8_t)GYRO_PT1_CUTOFF_HZ, /* legacy gyro LPF1 */
+                [1] = (uint8_t)PID_D_FILTER_CUTOFF_HZ,
+                [2] = (uint8_t)((uint16_t)PID_D_FILTER_CUTOFF_HZ >> 8),
+                [17] = 2u, /* D-term: two cascaded PT1 stages (PT2 response) */
+                [18] = 3u, /* MPU6500 DLPF_CFG=7, represented as experimental */
+                [20] = (uint8_t)GYRO_PT1_CUTOFF_HZ,
+                [21] = (uint8_t)((uint16_t)GYRO_PT1_CUTOFF_HZ >> 8),
+                [22] = (uint8_t)GYRO_LPF2_CUTOFF_HZ,
+                [23] = (uint8_t)((uint16_t)GYRO_LPF2_CUTOFF_HZ >> 8),
+                [24] = 0u, /* gyro LPF1: PT1 */
+                [25] = 1u, /* gyro LPF2: biquad */
+#if DYNAMIC_NOTCH_ENABLED
+                [39] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f)),
+                [40] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f) >> 8),
+                [41] = (uint8_t)DYNAMIC_NOTCH_MIN_HZ,
+                [42] = (uint8_t)(DYNAMIC_NOTCH_MIN_HZ >> 8),
+                [45] = (uint8_t)DYNAMIC_NOTCH_MAX_HZ,
+                [46] = (uint8_t)(DYNAMIC_NOTCH_MAX_HZ >> 8),
+                [48] = 1u, /* one SDFT-controlled notch per gyro axis */
 #endif
-                0u, 0u, 0u,                                /* dyn notch max Hz, dyn LPF expo */
-                0u                                          /* dyn notch count */
+#if DSHOT_BIDIRECTIONAL
+                [43] = RPM_FILTER_HARMONICS,
+                [44] = (uint8_t)RPM_FILTER_MIN_HZ,
+#endif
             };
             send_response(version, command, filter_config,
                           sizeof(filter_config), false);
@@ -669,8 +948,21 @@ static void on_msp_request(void *context,
                 break;
             }
 
-            /* No Betaflight feature-bit flags are enabled by this firmware. */
-            static const uint8_t feature_config[4] = { 0u, 0u, 0u, 0u };
+            /*
+             * Betaflight feature bits: AIRMODE=22, ANTI_GRAVITY=28.
+             * Both are permanent build-time features in this firmware; they
+             * are not AUX modes. Report the real compile-time state so the
+             * Configuration tab does not hide them.
+             */
+            const uint32_t enabled_features =
+                (AIRMODE_ENABLED ? (1u << 22) : 0u) |
+                (ANTI_GRAVITY_ENABLED ? (1u << 28) : 0u);
+            const uint8_t feature_config[4] = {
+                (uint8_t)enabled_features,
+                (uint8_t)(enabled_features >> 8),
+                (uint8_t)(enabled_features >> 16),
+                (uint8_t)(enabled_features >> 24)
+            };
             send_response(version, command, feature_config, sizeof(feature_config), false);
             break;
         }
@@ -758,6 +1050,204 @@ static void on_msp_request(void *context,
             };
             send_response(version, command, serial_config,
                           sizeof(serial_config), false);
+            break;
+        }
+        case MSP2_CMD_RP2040_FILTER_STATUS: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Private RP2040 extension, schema v1: enabled mask, then three
+             * axis records {active U8, candidate 0.1Hz U16 LE, center 0.1Hz U16 LE}.
+             * All values come from the Core-0 snapshot; Core 1 never reads control state. */
+            uint8_t status[17] = {1u, 0u};
+            if (latest_snapshot_valid) {
+                status[1] = latest_snapshot.dynamic_notch_active_mask;
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint8_t offset = (uint8_t)(2u + axis * 5u);
+                    status[offset] = (uint8_t)((status[1] >> axis) & 1u);
+                    const uint16_t candidate = latest_snapshot.dynamic_notch_candidate_dhz[axis];
+                    const uint16_t center = latest_snapshot.dynamic_notch_center_dhz[axis];
+                    status[offset + 1u] = (uint8_t)candidate;
+                    status[offset + 2u] = (uint8_t)(candidate >> 8);
+                    status[offset + 3u] = (uint8_t)center;
+                    status[offset + 4u] = (uint8_t)(center >> 8);
+                }
+            }
+            send_response(version, command, status, sizeof(status), false);
+            break;
+        }
+        case MSP2_CMD_SEND_DSHOT_COMMAND: {
+            last_msp_dshot_payload_len =
+                (payload != NULL && payload_len <= sizeof(last_msp_dshot_payload))
+                    ? (uint8_t)payload_len : 0u;
+            if (last_msp_dshot_payload_len != 0u) {
+                memcpy(last_msp_dshot_payload, payload, last_msp_dshot_payload_len);
+            }
+            /*
+             * Betaflight Motors -> Motor direction sends the standard
+             * MSP2_SEND_DSHOT_COMMAND payload:
+             *   commandType, motorIndex, commandCount, command[commandCount]
+             *
+             * The Configurator's observed individual-direction requests are
+             * blocking sequences [7, 12] (Normal) and [8, 12] (Reversed):
+             * select a direction slot, then save ESC settings. The DShot
+             * driver performs the complete sequence from one Core-0 mailbox
+             * operation; command 12 must not be queued as a direction itself.
+             *
+             * Keep support for the firmware's existing single-command 20/21
+             * temporary direction extension, but accept only the exact
+             * sequence shapes understood here.
+             */
+            bool command_ok = version == MSP_PROTOCOL_V2 &&
+                              payload != NULL &&
+                              payload_len >= 4u &&
+                              payload[0] == 1u &&
+                              (payload[1] < 4u || payload[1] == 255u) &&
+                              payload[2] > 0u &&
+                              payload[2] <= 16u &&
+                              payload_len == (uint16_t)(3u + payload[2]);
+
+            uint8_t direction_command = 0u;
+            bool save_direction = false;
+            if (command_ok) {
+                if (payload[2] == 1u &&
+                    (payload[3] == DSHOT_CMD_SPIN_DIRECTION_NORMAL ||
+                     payload[3] == DSHOT_CMD_SPIN_DIRECTION_REVERSED)) {
+                    direction_command = payload[3];
+                } else if (payload[2] == 2u &&
+                           payload[3] == DSHOT_CMD_SPIN_DIRECTION_1 &&
+                           payload[4] == DSHOT_CMD_SAVE_SETTINGS) {
+                    direction_command = DSHOT_CMD_SPIN_DIRECTION_1;
+                    save_direction = true;
+                } else if (payload[2] == 2u &&
+                           payload[3] == DSHOT_CMD_SPIN_DIRECTION_2 &&
+                           payload[4] == DSHOT_CMD_SAVE_SETTINGS) {
+                    direction_command = DSHOT_CMD_SPIN_DIRECTION_2;
+                    save_direction = true;
+                } else {
+                    command_ok = false;
+                }
+            }
+
+            if (command_ok) {
+                command_ok = queue_motor_direction(payload[1], direction_command,
+                                                   save_direction);
+            }
+
+            if (command_ok) {
+                /* Blocking MSP request: acknowledge only after Core 0 has
+                 * completed the whole temporary or persistent operation. */
+                const uint32_t start_us = time_us_32();
+                uint32_t status;
+                do {
+                    status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
+                    if (status != MSP_DSHOTPROG_QUEUED &&
+                        status != MSP_DSHOTPROG_RUNNING) {
+                        break;
+                    }
+                    sleep_ms(1u);
+                } while ((uint32_t)(time_us_32() - start_us) < 250000u);
+
+                command_ok = (status == MSP_DSHOTPROG_COMPLETE);
+            }
+
+            send_response(version, command, NULL, 0u, !command_ok);
+            break;
+        }
+        case MSP2_CMD_RP2040_SET_MOTOR_DIRECTION: {
+            /* Legacy private extension retained for compatibility with the
+             * earlier RP2040 bench utility. */
+            if (version != MSP_PROTOCOL_V2 || payload == NULL ||
+                payload_len != 3u || !(payload[0] < 4u || payload[0] == 255u) ||
+                (payload[1] != 7u && payload[1] != 8u) || payload[2] > 1u ||
+                !queue_motor_direction(payload[0], payload[1], payload[2] != 0u)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
+        case MSP2_CMD_CLI_COMMAND: {
+            uint8_t motor = 0u, direction = 0u;
+            bool save = false;
+            if (version != MSP_PROTOCOL_V2 || payload == NULL || payload_len == 0u) {
+                send_cli_command_text("ERROR: invalid CLI request\r\n", 0u);
+                break;
+            }
+            char line[96];
+            if (payload_len >= sizeof(line)) {
+                send_cli_command_text("ERROR: command too long\r\n", 0u);
+                break;
+            }
+            memcpy(line, payload, payload_len);
+            line[payload_len] = '\0';
+            if (strcmp(line, "dshotstatus") == 0) {
+                char output[160];
+                const uint32_t status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
+                const char *name = "idle";
+                switch (status) {
+                    case MSP_DSHOTPROG_QUEUED: name = "queued"; break;
+                    case MSP_DSHOTPROG_RUNNING: name = "running"; break;
+                    case MSP_DSHOTPROG_COMPLETE: name = "complete"; break;
+                    case MSP_DSHOTPROG_FAILED: name = "failed"; break;
+                    case MSP_DSHOTPROG_REJECTED: name = "rejected"; break;
+                    default: break;
+                }
+                snprintf(output, sizeof(output), "DShot programming status: %s (%lu)\r\n",
+                         name, (unsigned long)status);
+                send_cli_command_text(output, 0u);
+                break;
+            }
+            if (!parse_dshotprog_direction((const uint8_t *)line, (uint16_t)strlen(line),
+                                           &motor, &direction, &save)) {
+                send_cli_command_text("ERROR: use dshotprog <motor> <1..5|7|8 [12]|20|21> or dshotstatus\r\n", 0u);
+                break;
+            }
+            if (!queue_motor_direction(motor, direction, save)) {
+                send_cli_command_text("REFUSED: check disarmed state, DShot and pending requests; run dshotstatus\r\n", 0u);
+                break;
+            }
+            send_cli_command_text("DShot command queued. Run dshotstatus to check execution.\r\n", 0u);
+            break;
+        }
+        case MSP2_CMD_RP2040_PID_STATUS: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Private RP2040 extension, schema v1. Global header: schema U8,
+             * flags U8 (bit0 anti-gravity enabled), configured AG boost U16
+             * milli, decay U16 ms. Three axis records: FF gain U16 milli,
+             * FF cap U16, I-term-relax enabled U8, threshold U16 in 0.1 rad/s,
+             * current I gain multiplier U16 milli. */
+            uint8_t status[33] = {1u, 0u};
+            if (latest_snapshot_valid) {
+                status[1] = latest_snapshot.anti_gravity_enabled ? 1u : 0u;
+                status[2] = (uint8_t)latest_snapshot.anti_gravity_config_boost_milli;
+                status[3] = (uint8_t)(latest_snapshot.anti_gravity_config_boost_milli >> 8);
+                status[4] = (uint8_t)latest_snapshot.anti_gravity_decay_ms;
+                status[5] = (uint8_t)(latest_snapshot.anti_gravity_decay_ms >> 8);
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint8_t offset = (uint8_t)(6u + axis * 9u);
+                    const uint16_t values[4] = {
+                        latest_snapshot.pid_ff_gain_milli[axis],
+                        latest_snapshot.pid_ff_limit[axis],
+                        latest_snapshot.pid_iterm_relax_rate_dhz[axis],
+                        latest_snapshot.pid_i_gain_boost_milli[axis]
+                    };
+                    status[offset] = (uint8_t)values[0];
+                    status[offset + 1u] = (uint8_t)(values[0] >> 8);
+                    status[offset + 2u] = (uint8_t)values[1];
+                    status[offset + 3u] = (uint8_t)(values[1] >> 8);
+                    status[offset + 4u] = (uint8_t)((latest_snapshot.pid_iterm_relax_mask >> axis) & 1u);
+                    status[offset + 5u] = (uint8_t)values[2];
+                    status[offset + 6u] = (uint8_t)(values[2] >> 8);
+                    status[offset + 7u] = (uint8_t)values[3];
+                    status[offset + 8u] = (uint8_t)(values[3] >> 8);
+                }
+            }
+            send_response(version, command, status, sizeof(status), false);
             break;
         }
         case MSP2_CMD_SENSOR_CONFIG_ACTIVE: {
@@ -1011,16 +1501,28 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_RC_TUNING: {
-            /* Betaflight 4.5.x legacy profile; read-only. */
+            /* Betaflight 4.5.x legacy profile; values reflect the active
+             * runtime rate configuration, not only compile-time defaults. */
             uint8_t tuning[23] = {0};
-            const uint8_t rc_rate = (uint8_t)(RC_RATE * 100.0f + 0.5f);
-            const uint8_t rc_expo = (uint8_t)(RC_EXPO * 100.0f + 0.5f);
-            const uint8_t super_rate = (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f);
+            const uint8_t rc_rate = latest_snapshot_valid
+                ? latest_snapshot.rc_rate_percent
+                : (uint8_t)(RC_RATE * 100.0f + 0.5f);
+            const uint8_t rc_expo = latest_snapshot_valid
+                ? latest_snapshot.rc_expo_percent
+                : (uint8_t)(RC_EXPO * 100.0f + 0.5f);
+            const uint8_t super_rate[3] = {
+                latest_snapshot_valid ? latest_snapshot.rc_super_rate_percent[0]
+                                      : (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f),
+                latest_snapshot_valid ? latest_snapshot.rc_super_rate_percent[1]
+                                      : (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f),
+                latest_snapshot_valid ? latest_snapshot.rc_super_rate_percent[2]
+                                      : (uint8_t)(RC_SUPER_RATE * 100.0f + 0.5f)
+            };
             tuning[0] = rc_rate;
             tuning[1] = rc_expo;
-            tuning[2] = super_rate;
-            tuning[3] = super_rate;
-            tuning[4] = super_rate;
+            tuning[2] = super_rate[0];
+            tuning[3] = super_rate[1];
+            tuning[4] = super_rate[2];
             /* El gas es lineal (sin curva): mid 50 / expo 0 es el neutro de
              * Betaflight. Con mid 0 el Configurator dibuja una curva falsa. */
             tuning[6] = 50u;
@@ -1108,13 +1610,74 @@ static void on_msp_request(void *context,
             send_response(version, command, analog, sizeof(analog), false);
             break;
         }
+        case MSP_CMD_SET_PASSTHROUGH: {
+            /* Betaflight: payload vacío (formato legacy) o [0xFF, argumento]
+             * para seleccionar ESC 4-Way. El argumento no se usa para 4 ESC. */
+            const bool valid = payload_len == 0u ||
+                (payload != NULL && payload_len == 2u && payload[0] == 0xFFu);
+            uint32_t expected = MSP_USB_PASSTHROUGH_IDLE;
+            passthrough_request_version = version;
+            if (!valid || !tud_cdc_n_connected(0u) ||
+                !__atomic_compare_exchange_n(&passthrough_state, &expected,
+                    MSP_USB_PASSTHROUGH_REQUESTED, false,
+                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Core 0 stops and releases DShot before Core 1 acknowledges. */
+            __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+            __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
+            break;
+        }
+
         default:
             send_response(version, command, NULL, 0u, true);
             break;
     }
 }
 
-static void msp_usb_core1(void)
+static void service_passthrough(void)
+{
+    const uint32_t state =
+        __atomic_load_n(&passthrough_state, __ATOMIC_ACQUIRE);
+
+    if (state == MSP_USB_PASSTHROUGH_REQUESTED &&
+        !tud_cdc_n_connected(0u)) {
+        uint32_t expected = MSP_USB_PASSTHROUGH_REQUESTED;
+        (void)__atomic_compare_exchange_n(&passthrough_state, &expected,
+            MSP_USB_PASSTHROUGH_IDLE, false, __ATOMIC_ACQ_REL,
+            __ATOMIC_ACQUIRE);
+        return;
+    }
+
+    if (state == MSP_USB_PASSTHROUGH_ACTIVE) {
+        if (tud_cdc_n_connected(0u)) {
+            const uint8_t esc_count = 4u;
+            send_response(passthrough_request_version,
+                          MSP_CMD_SET_PASSTHROUGH, &esc_count, 1u, false);
+            four_way_run();
+        }
+        __atomic_store_n(&passthrough_state,
+            MSP_USB_PASSTHROUGH_EXIT_REQUESTED, __ATOMIC_RELEASE);
+        return;
+    }
+
+    if (state == MSP_USB_PASSTHROUGH_REJECTED) {
+        send_response(passthrough_request_version,
+                      MSP_CMD_SET_PASSTHROUGH, NULL, 0u, true);
+        __atomic_store_n(&passthrough_state,
+            MSP_USB_PASSTHROUGH_IDLE, __ATOMIC_RELEASE);
+        return;
+    }
+
+    if (state == MSP_USB_PASSTHROUGH_RESTORED ||
+        state == MSP_USB_PASSTHROUGH_RESTORE_FAILED) {
+        __atomic_store_n(&passthrough_state,
+            MSP_USB_PASSTHROUGH_IDLE, __ATOMIC_RELEASE);
+    }
+}
+
+void msp_usb_core1(void)
 {
     msp_parser_init(&parser);
 
@@ -1142,16 +1705,41 @@ static void msp_usb_core1(void)
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
         if (!connected) {
             __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
+            __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
+            usb_cli_mode = false;
+            usb_cli_line_length = 0u;
+            usb_cli_last_was_cr = false;
         }
         consume_snapshots();
 
-        if (tud_cdc_n_available(0) != 0u) {
+        /*
+         * Once a passthrough request is accepted, stop parsing MSP until
+         * Core 0 has restored DShot. Feed one byte at a time so a second MSP
+         * frame in the same USB packet cannot slip through after command 245.
+         */
+        if (msp_usb_get_passthrough_state() == MSP_USB_PASSTHROUGH_IDLE &&
+            tud_cdc_n_available(0) != 0u) {
             uint8_t rx[64];
             const uint32_t count = tud_cdc_n_read(0, rx, sizeof(rx));
-            if (count != 0u) {
-                msp_parser_feed(&parser, rx, count, on_msp_request, NULL);
+            for (uint32_t i = 0u; i < count; ++i) {
+                const uint8_t byte = rx[i];
+                if (usb_cli_mode) {
+                    usb_cli_feed_byte(byte);
+                } else if (parser.used == 0u && byte == '#') {
+                    usb_cli_mode = true;
+                    usb_cli_line_length = 0u;
+                    usb_cli_last_was_cr = false;
+                    usb_cli_write("RP2040-FC limited CLI\r\n");
+                    usb_cli_prompt();
+                } else {
+                    msp_parser_feed(&parser, &byte, 1u, on_msp_request, NULL);
+                }
+                if (msp_usb_get_passthrough_state() != MSP_USB_PASSTHROUGH_IDLE) {
+                    break;
+                }
             }
         }
+        service_passthrough();
         tight_loop_contents();
     }
 #endif
@@ -1165,6 +1753,55 @@ bool msp_usb_take_motor_test(uint16_t values[4])
     memcpy(values, motor_test_mailbox, sizeof(motor_test_mailbox));
     __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
     return true;
+}
+
+bool msp_usb_take_motor_direction(uint8_t *motor,
+                                   uint8_t *direction_command,
+                                   bool *save)
+{
+    if (motor == NULL || direction_command == NULL || save == NULL ||
+        __atomic_load_n(&motor_test_pending, __ATOMIC_ACQUIRE) != 0u ||
+        __atomic_load_n(&motor_direction_pending, __ATOMIC_ACQUIRE) != 1u) {
+        /* Let Core 0 consume a just-queued MOTOR_STOP frame first. */
+        return false;
+    }
+    *motor = motor_direction_mailbox[0];
+    *direction_command = motor_direction_mailbox[1];
+    *save = motor_direction_mailbox[2] != 0u;
+    __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&dshotprog_status, MSP_DSHOTPROG_RUNNING, __ATOMIC_RELEASE);
+    return true;
+}
+
+void msp_usb_set_dshotprog_status(msp_dshotprog_status_t status)
+{
+    __atomic_store_n(&dshotprog_status, (uint32_t)status, __ATOMIC_RELEASE);
+}
+
+bool msp_usb_claim_passthrough_request(void)
+{
+    uint32_t expected = MSP_USB_PASSTHROUGH_REQUESTED;
+    return __atomic_compare_exchange_n(&passthrough_state, &expected,
+        MSP_USB_PASSTHROUGH_ENTERING, false, __ATOMIC_ACQ_REL,
+        __ATOMIC_ACQUIRE);
+}
+
+bool msp_usb_claim_passthrough_exit(void)
+{
+    uint32_t expected = MSP_USB_PASSTHROUGH_EXIT_REQUESTED;
+    return __atomic_compare_exchange_n(&passthrough_state, &expected,
+        MSP_USB_PASSTHROUGH_EXITING, false, __ATOMIC_ACQ_REL,
+        __ATOMIC_ACQUIRE);
+}
+
+uint32_t msp_usb_get_passthrough_state(void)
+{
+    return __atomic_load_n(&passthrough_state, __ATOMIC_ACQUIRE);
+}
+
+void msp_usb_set_passthrough_state(msp_usb_passthrough_state_t state)
+{
+    __atomic_store_n(&passthrough_state, (uint32_t)state, __ATOMIC_RELEASE);
 }
 
 bool msp_usb_is_connected(void)

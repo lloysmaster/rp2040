@@ -56,6 +56,7 @@ add_executable(rp2040
                       src/hal/rx/crossfire.c
                       src/core/attitude.c
                       src/control/pid.c
+                      src/control/rates.c
                       src/control/dynamic_sdft.c
                       src/diag/filter_diagnostic.c
                       src/diag/control_loop_diagnostic.c
@@ -68,6 +69,10 @@ add_executable(rp2040
                       src/telemetry/telemetry.c
                       src/msp/msp_protocol.c
                       src/msp/msp_usb.c
+                      src/esc/four_way/four_way.c
+                      src/esc/four_way/blheli_boot.c
+                      src/esc/four_way/esc_bus.c
+                      src/esc/four_way/hal_tinyusb.c
                       src/msp/usb_descriptors.c
                       src/diag/prearm.h
                       src/diag/diag_common.h
@@ -89,6 +94,7 @@ target_include_directories(rp2040 PRIVATE
 
 target_link_libraries(rp2040
         pico_stdlib
+        pico_unique_id
         pico_multicore
         tinyusb_device
         hardware_spi
@@ -96,7 +102,8 @@ target_link_libraries(rp2040
         hardware_pio
         hardware_uart
         hardware_adc
-        hardware_vreg)
+        hardware_vreg
+        hardware_gpio)
 
 # Add the standard include files to the build
 target_include_directories(rp2040 PRIVATE

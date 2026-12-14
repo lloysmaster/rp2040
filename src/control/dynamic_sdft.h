@@ -11,7 +11,7 @@
  * Input: gyro samples in Q16.16, one sample per control-loop iteration.
  * Internal complex bins: Q16.16; rotators: Q2.30.
  *
- * The flight integration is guarded by DYNAMIC_NOTCH_ENABLED (default OFF).
+ * The flight integration is guarded by DYNAMIC_NOTCH_ENABLED (configurable in config.h).
  * The caller owns one instance per gyro axis and supplies one sample per
  * control-loop iteration at the configured sample rate.
  */

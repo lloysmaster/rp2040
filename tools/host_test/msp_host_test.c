@@ -136,6 +136,55 @@ static void test_parser_basic(void)
     CHECK(host_tx[0] == '$' && host_tx[1] == 'X' && host_tx[2] == '>', "v2 cabecera");
     CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 5u) == host_tx[13], "crc v2");
 
+    /* RP2040 custom MSPv2 filter telemetry: schema and little-endian axis fields. */
+    msp_snapshot_t snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.dynamic_notch_active_mask = 0x05u;
+    snap.dynamic_notch_candidate_dhz[0] = 1734u;
+    snap.dynamic_notch_center_dhz[0] = 1700u;
+    snap.dynamic_notch_candidate_dhz[2] = 3210u;
+    snap.dynamic_notch_center_dhz[2] = 3200u;
+    msp_usb_publish_snapshot(&snap);
+    consume_snapshots();
+    const uint16_t filter_n = build_v2(f2, 0x300Bu, NULL, 0u);
+    host_tx_len = 0u;
+    msp_parser_feed(&parser, f2, filter_n, on_msp_request, NULL);
+    CHECK(host_tx_len == 9u + 17u, "RP2040_FILTER_STATUS len=%u", host_tx_len);
+    CHECK(host_tx[2] == '>' && host_tx[6] == 17u && host_tx[7] == 0u,
+          "RP2040_FILTER_STATUS v2 framing");
+    CHECK(host_tx[8] == 1u && host_tx[9] == 0x05u, "filter schema/mask");
+    CHECK(host_tx[10] == 1u && host_tx[11] == 0xC6u && host_tx[12] == 0x06u &&
+          host_tx[13] == 0xA4u && host_tx[14] == 0x06u, "roll notch frequencies");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 22u) == host_tx[25], "filter status CRC");
+
+    /* RP2040 PID runtime/config telemetry extension. */
+    msp_snapshot_t pid_snap;
+    memset(&pid_snap, 0, sizeof(pid_snap));
+    pid_snap.anti_gravity_enabled = true;
+    pid_snap.anti_gravity_config_boost_milli = 2000u;
+    pid_snap.anti_gravity_decay_ms = 100u;
+    pid_snap.pid_ff_gain_milli[0] = 250u;
+    pid_snap.pid_ff_limit[0] = 200u;
+    pid_snap.pid_iterm_relax_mask = 0x03u;
+    pid_snap.pid_iterm_relax_rate_dhz[0] = 50u;
+    pid_snap.pid_i_gain_boost_milli[0] = 1500u;
+    msp_usb_publish_snapshot(&pid_snap);
+    consume_snapshots();
+    const uint16_t pid_ext_n = build_v2(f2, 0x300Cu, NULL, 0u);
+    host_tx_len = 0u;
+    msp_parser_feed(&parser, f2, pid_ext_n, on_msp_request, NULL);
+    CHECK(host_tx_len == 9u + 33u, "RP2040_PID_STATUS len=%u", host_tx_len);
+    CHECK(host_tx[8] == 1u && host_tx[9] == 1u, "PID status schema/flags");
+    CHECK(host_tx[10] == 0xD0u && host_tx[11] == 0x07u &&
+          host_tx[12] == 100u, "PID anti-gravity config");
+    CHECK(host_tx[14] == 250u && host_tx[15] == 0u &&
+          host_tx[16] == 200u && host_tx[17] == 0u &&
+          host_tx[18] == 1u && host_tx[19] == 50u &&
+          host_tx[21] == 0xDCu && host_tx[22] == 0x05u,
+          "PID axis 0 FF/relax/boost fields");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 38u) == host_tx[41],
+          "RP2040_PID_STATUS CRC");
+
     /* payload sobredimensionado: se descarta sin respuesta */
     uint8_t big[8] = { '$', 'M', '<', 255u, 1u };
     host_tx_len = 0;
@@ -291,10 +340,40 @@ static void test_pid_tuning_read_commands(void)
     const uint8_t *p;
     msp_parser_init(&parser);
 
+    msp_snapshot_t tuning_snapshot;
+    memset(&tuning_snapshot, 0, sizeof(tuning_snapshot));
+    tuning_snapshot.anti_gravity_enabled = true;
+    tuning_snapshot.anti_gravity_config_boost_milli = 2000u;
+    tuning_snapshot.pid_ff_gain_milli[0] = 250u;
+    tuning_snapshot.pid_ff_gain_milli[1] = 250u;
+    tuning_snapshot.pid_ff_gain_milli[2] = 120u;
+    tuning_snapshot.pid_iterm_relax_mask = 0x03u;
+    msp_usb_publish_snapshot(&tuning_snapshot);
+    consume_snapshots();
+
     CHECK(request_v1(94u, NULL, 0u), "PID_ADVANCED sin respuesta");
     p = reply_v1(94u, &len, &err);
     CHECK(!err && len == 61u, "PID_ADVANCED len=%u", len);
-    CHECK(p[47] == 100u, "PID_ADVANCED motor_output_limit=%u", p[47]);
+    CHECK((uint16_t)(p[21] | ((uint16_t)p[22] << 8)) == 2000u,
+          "PID_ADVANCED Anti-Gravity gain/boost");
+    CHECK(p[27] == 1u && p[28] == 1u,
+          "PID_ADVANCED I-term Relax RP/SETPOINT: %u/%u", p[27], p[28]);
+    CHECK((uint16_t)(p[32] | ((uint16_t)p[33] << 8)) == 250u &&
+          (uint16_t)(p[34] | ((uint16_t)p[35] << 8)) == 250u &&
+          (uint16_t)(p[36] | ((uint16_t)p[37] << 8)) == 120u,
+          "PID_ADVANCED FF per-axis values");
+    CHECK(p[46] == 0u && p[47] == 0u,
+          "PID_ADVANCED must not misreport relax cutoff or motor output limit");
+
+    CHECK(request_v1(36u, NULL, 0u), "FEATURE_CONFIG sin respuesta");
+    p = reply_v1(36u, &len, &err);
+    CHECK(!err && len == 4u, "FEATURE_CONFIG len=%u", len);
+    const uint32_t feature_mask = (uint32_t)p[0] |
+        ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    CHECK(((feature_mask >> 22) & 1u) == (AIRMODE_ENABLED ? 1u : 0u),
+          "FEATURE_CONFIG Airmode bit");
+    CHECK(((feature_mask >> 28) & 1u) == (ANTI_GRAVITY_ENABLED ? 1u : 0u),
+          "FEATURE_CONFIG Anti-Gravity bit");
 
     CHECK(request_v1(90u, NULL, 0u), "ADVANCED_CONFIG sin respuesta");
     p = reply_v1(90u, &len, &err);
@@ -341,6 +420,31 @@ static void test_pid_tuning_read_commands(void)
     CHECK((uint16_t)(p[39] | ((uint16_t)p[40] << 8)) ==
           (uint16_t)GYRO_LPF2_CUTOFF_HZ,
           "SIMPLIFIED_TUNING gyro LPF2");
+
+    CHECK(request_v1(92u, NULL, 0u), "FILTER_CONFIG sin respuesta");
+    p = reply_v1(92u, &len, &err);
+    CHECK(!err && len == 49u, "FILTER_CONFIG len=%u", len);
+    CHECK(p[20] == (uint8_t)GYRO_PT1_CUTOFF_HZ &&
+          p[22] == (uint8_t)GYRO_LPF2_CUTOFF_HZ,
+          "FILTER_CONFIG gyro LPF cutoffs");
+#if DYNAMIC_NOTCH_ENABLED
+    CHECK((uint16_t)(p[39] | ((uint16_t)p[40] << 8)) ==
+          (uint16_t)(DYNAMIC_NOTCH_Q * 100.0f),
+          "FILTER_CONFIG dynamic notch Q");
+    CHECK((uint16_t)(p[41] | ((uint16_t)p[42] << 8)) == DYNAMIC_NOTCH_MIN_HZ,
+          "FILTER_CONFIG dynamic notch minimum");
+    CHECK((uint16_t)(p[45] | ((uint16_t)p[46] << 8)) == DYNAMIC_NOTCH_MAX_HZ &&
+          p[48] == 1u, "FILTER_CONFIG dynamic notch maximum/count");
+#else
+    CHECK(p[48] == 0u, "FILTER_CONFIG dynamic notch disabled");
+#endif
+#if DSHOT_BIDIRECTIONAL
+    CHECK(p[43] == RPM_FILTER_HARMONICS &&
+          p[44] == (uint8_t)RPM_FILTER_MIN_HZ,
+          "FILTER_CONFIG RPM filter settings");
+#else
+    CHECK(p[43] == 0u && p[44] == 0u, "FILTER_CONFIG RPM disabled");
+#endif
 
     const uint8_t bad_payload = 0u;
     CHECK(request_v1(140u, &bad_payload, 1u), "SIMPLIFIED_TUNING payload inválido sin respuesta");

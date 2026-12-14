@@ -132,7 +132,7 @@ int main() {
     attitude_set_mode(FLIGHT_MODE_ACRO);
     mixer_init();
     
-    const bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
+    bool dshot_ok = dshot_init(MOTOR_BASE_PIN);
     for (int i = 0; i < 4; ++i) {
         msp_dshot_set_throttle((uint8_t)i, 0u);
     }
@@ -147,6 +147,7 @@ int main() {
     static mixer_output_t last_motor_cmd = {0};
     uint16_t esc_throttle[4] = {0, 0, 0, 0};
     bool msp_motor_test_active = false;
+    bool esc_passthrough_active = false;
     uint16_t msp_motor_test_values[4] = {1000u, 1000u, 1000u, 1000u};
 
     bool imu_fault = false;
@@ -328,7 +329,7 @@ int main() {
 
         // Condiciones de armado (las mismas que usan los diagnósticos). Tras
         // arrancar o tras una falla hay que ver el switch abajo antes de armar.
-        const prearm_in_t pin = {
+        prearm_in_t pin = {
             .rc_connected = rc_data->is_connected,
             .imu_ok = imu_detected && !imu_fault,
             .cal_ok = mpu_get_calibration()->valid,
@@ -354,13 +355,124 @@ int main() {
         if (msp_usb_take_motor_test(motor_test_request)) {
             if (!esc_armed && pin.dshot_ok &&
                 (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low))) {
+                bool all_motors_stopped = true;
                 for (uint8_t motor = 0; motor < 4u; ++motor) {
                     msp_motor_test_values[motor] = motor_test_request[motor];
+                    if (motor_test_request[motor] != 1000u) {
+                        all_motors_stopped = false;
+                    }
                 }
-                msp_motor_test_active = true;
+                /* An all-minimum SET_MOTOR frame explicitly releases the
+                 * bench-test override, allowing subsequent ESC maintenance. */
+                msp_motor_test_active = !all_motors_stopped;
                 beep_step = 0u;
             } else {
                 msp_motor_test_active = false;
+            }
+        }
+
+        /*
+         * Motor direction setup is a blocking, disarmed-only ESC operation.
+         * Core 1 only queues the request; Core 0 owns the PIO/DShot peripheral.
+         * All outputs are explicitly stopped before sending direction/save
+         * commands to the selected ESC.
+         */
+        uint8_t direction_motor = 0u;
+        uint8_t direction_command = 0u;
+        bool direction_save = false;
+        if (msp_usb_take_motor_direction(&direction_motor,
+                                         &direction_command,
+                                         &direction_save)) {
+            /* The Betaflight direction wizard may have been using MSP motor
+             * test output. ESC programming takes ownership and first stops it. */
+            msp_motor_test_active = false;
+            const bool direction_safe =
+                msp_usb_is_connected() && !esc_armed && pin.dshot_ok &&
+                (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low));
+            if (direction_safe) {
+                for (uint8_t motor = 0u; motor < 4u; ++motor) {
+                    msp_dshot_set_throttle(motor, 0u);
+                }
+                bool direction_programmed = false;
+                /* 255 means all ESCs; the DShot layer broadcasts each
+                 * repeated command while sending MOTOR_STOP to non-targets. */
+                if (direction_command >= DSHOT_CMD_BEEP1 &&
+                    direction_command <= DSHOT_CMD_BEEP5) {
+                    direction_programmed =
+                        dshot_send_program_beep(direction_motor, direction_command);
+                } else {
+                    direction_programmed =
+                        dshot_set_motor_direction(direction_motor,
+                                                  direction_command,
+                                                  direction_save);
+                }
+                if (direction_programmed) {
+                    resync_imu = true;
+                    msp_usb_set_dshotprog_status(MSP_DSHOTPROG_COMPLETE);
+                } else {
+                    msp_usb_set_dshotprog_status(MSP_DSHOTPROG_FAILED);
+                }
+                /* Keep every ESC at MOTOR_STOP after the programming sequence. */
+                for (uint8_t motor = 0u; motor < 4u; ++motor) {
+                    msp_dshot_set_throttle(motor, 0u);
+                }
+            } else {
+                msp_usb_set_dshotprog_status(MSP_DSHOTPROG_FAILED);
+            }
+        }
+
+        /*
+         * ESC 4-Way takes GP18..GP21 away from the DShot PIO driver.
+         * Only Core 0 changes peripheral ownership; Core 1 never touches
+         * PIO or motor GPIOs. Entry and exit are explicit atomic handshakes.
+         */
+        if (msp_usb_claim_passthrough_request()) {
+            const bool passthrough_safe =
+                !esc_armed && dshot_ok &&
+                (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low));
+            if (passthrough_safe) {
+                msp_motor_test_active = false;
+                beep_step = 0u;
+                for (uint8_t motor = 0u; motor < 4u; ++motor) {
+                    (void)dshot_set_throttle(motor, 0u);
+                    msp_motor_output[motor] = 0u;
+                }
+
+                /* Send a full disarm stop burst before releasing the PIO. */
+                if (dshot_disarm()) {
+                    dshot_deinit();
+                    dshot_ok = false;
+                    pin.dshot_ok = false;
+                    esc_passthrough_active = true;
+                    prearm = prearm_check(&pin);
+                    msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_ACTIVE);
+                } else {
+                    msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_REJECTED);
+                }
+            } else {
+                msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_REJECTED);
+            }
+        }
+
+        if (msp_usb_claim_passthrough_exit()) {
+            if (esc_passthrough_active) {
+                /* dshot_init includes the ESC stop/startup sequence (~1 s).
+                 * Keep the flight output path inhibited until it completes. */
+                dshot_ok = dshot_init(MOTOR_BASE_PIN);
+                esc_passthrough_active = false;
+                pin.dshot_ok = dshot_ok;
+#if DSHOT_BIDIRECTIONAL
+                mcheck = (motor_check_t){0};
+                esc_silent = 1;
+                motor_failed = 0;
+#endif
+                resync_imu = true;
+                prearm = prearm_check(&pin);
+                msp_usb_set_passthrough_state(
+                    dshot_ok ? MSP_USB_PASSTHROUGH_RESTORED
+                             : MSP_USB_PASSTHROUGH_RESTORE_FAILED);
+            } else {
+                msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_RESTORE_FAILED);
             }
         }
 
@@ -378,7 +490,7 @@ int main() {
         // el bucle despierta a 8 kHz y reenviar en cada despertar cortaria la
         // trama (y, en bidireccional, la respuesta del ESC). Con falla de IMU
         // no hay ciclos de control, asi que se sigue enviando en cada despertar.
-        if (control_ran || imu_fault) {
+        if ((control_ran || imu_fault) && !esc_passthrough_active) {
             for (int i = 0; i < 4; ++i) {
                 if (!esc_armed) {
                     esc_throttle[i] = 0;
@@ -548,6 +660,38 @@ int main() {
             if (yaw_deg < 0) yaw_deg = (int16_t)(yaw_deg + 360);
             msp_snapshot.attitude_yaw_deg = yaw_deg;
             for (uint8_t i = 0; i < 9u; ++i) msp_snapshot.raw_imu[i] = msp_raw_imu[i];
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                bool active = false;
+                (void)attitude_get_dynamic_notch_state(axis,
+                    &msp_snapshot.dynamic_notch_candidate_dhz[axis],
+                    &msp_snapshot.dynamic_notch_center_dhz[axis], &active);
+                if (active) msp_snapshot.dynamic_notch_active_mask |= (uint8_t)(1u << axis);
+            }
+            rates_config_t active_rates;
+            attitude_get_rate_config(&active_rates);
+            msp_snapshot.rc_base_rate_dps =
+                (uint16_t)(active_rates.base_rate_dps + 0.5f);
+            msp_snapshot.rc_rate_percent =
+                (uint8_t)(active_rates.rc_rate * 100.0f + 0.5f);
+            msp_snapshot.rc_expo_percent =
+                (uint8_t)(active_rates.expo * 100.0f + 0.5f);
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                msp_snapshot.rc_super_rate_percent[axis] =
+                    (uint8_t)(active_rates.super_rate[axis] * 100.0f + 0.5f);
+            }
+            msp_snapshot.anti_gravity_enabled = ANTI_GRAVITY_ENABLED != 0;
+            msp_snapshot.anti_gravity_config_boost_milli =
+                (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
+            msp_snapshot.anti_gravity_decay_ms = (uint16_t)(ANTI_GRAVITY_DECAY_S * 1000.0f + 0.5f);
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                bool relax_enabled = false;
+                (void)attitude_get_pid_msp_state(axis,
+                    &msp_snapshot.pid_ff_gain_milli[axis],
+                    &msp_snapshot.pid_ff_limit[axis], &relax_enabled,
+                    &msp_snapshot.pid_iterm_relax_rate_dhz[axis],
+                    &msp_snapshot.pid_i_gain_boost_milli[axis]);
+                if (relax_enabled) msp_snapshot.pid_iterm_relax_mask |= (uint8_t)(1u << axis);
+            }
             for (uint8_t axis = 0; axis < 3u; ++axis) {
                 float kp = 0.0f, ki = 0.0f, kd = 0.0f;
                 (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);

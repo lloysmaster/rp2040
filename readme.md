@@ -59,6 +59,18 @@ El identificador de variante usado para habilitar la interfaz del Configurator e
 
 Documentación y matriz de comandos: [MSP / USB y Betaflight Configurator](docs/BETAFLIGHT_MSP_CORE1.md).
 
+## Programación de ESC (4-Way / Bluejay)
+
+La rama incorpora un modo **4-Way passthrough** activado por `MSP_SET_PASSTHROUGH` desde ESC Configurator. El modo usa el USB CDC/TinyUSB que ya atiende Core 1 y reutiliza GP18–GP21 como UART semidúplex de 19200 baudios para ESC BLHeli_S / Bluejay con MCU SiLabs EFM8.
+
+La transición es exclusiva y coordinada: Core 0 valida que el controlador esté desarmado, envía MOTOR_STOP, libera DShot/PIO y confirma el cambio; Core 1 ejecuta 4-Way. Al salir o desconectar USB, Core 0 vuelve a inicializar DShot y mantiene bloqueada la salida de vuelo durante la secuencia de arranque.
+
+**Estado de validación:** integración de código realizada; todavía requiere compilación y prueba en hardware. El repositorio donante declara pruebas con ESC simulado en PC, no validación física del RP2040. No considerar probado el borrado ni flasheo hasta hacer una prueba real controlada.
+
+Limitado a ESC BLHeli_S / Bluejay con bootloader SiLabs EFM8. No es compatible con AM32 ni BLHeli_32. Para programar, conectar la batería al ESC y mantener el USB al RP2040; nunca conectar VBAT al GPIO. Retirar las hélices y usar resistencia serie en cada línea de señal.
+
+El módulo 4-Way contiene código GPL-3.0-or-later; ver [LICENSE-GPL-3.0](LICENSE-GPL-3.0). El resto del firmware conserva los avisos MIT existentes; la distribución del firmware combinado debe respetar GPL-3.0-or-later.
+
 ## Hardware objetivo
 
 - Raspberry Pi Pico / RP2040.
@@ -83,4 +95,4 @@ Este firmware está en desarrollo y no debe considerarse listo para vuelo sin va
 
 ## Licencia
 
-Licencia MIT. Ver [licence](licence).
+El código preexistente conserva su aviso MIT ([licence](licence)). El módulo 4-Way se distribuye bajo GPL-3.0-or-later ([LICENSE-GPL-3.0](LICENSE-GPL-3.0)); el firmware combinado debe distribuirse cumpliendo GPL-3.0-or-later.

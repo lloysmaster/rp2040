@@ -18,7 +18,7 @@
 | FC_VERSION | 3 | Versión provisional 0.1.0 |
 | LOOP_TIME | 73 | Periodo nominal del lazo en microsegundos (`TARGET_LOOP_US`, actualmente 500 us) |
 | BLACKBOX_CONFIG | 80 | 11 bytes API 1.46; declara Blackbox no soportado y sin dispositivo/configuración |
-| FILTER_CONFIG | 92 | 49 bytes API 1.46; lectura de filtros reales: gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz y RPM notch (3 armónicos, mínimo 80 Hz); respuesta USB confirmada; sin setters |
+| FILTER_CONFIG | 92 | 49 bytes API 1.46; informa gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz, Dynamic Notch SDFT (Q 5, 130–420 Hz, un notch por eje) y RPM notch (3 armónicos, mínimo 80 Hz con DShot bidireccional); solo lectura |
 | NAME | 10 | `RP2040-FC` |
 | BOARD_INFO | 4 | Identidad estática disponible incluso antes del primer snapshot; flags dinámicos de calibración/DShot e IMU se informan cuando hay snapshot |
 | BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
@@ -44,10 +44,12 @@
 | RX_MAP | 64 | Mapeo AETR directo de ocho canales |
 | RC_DEADBAND | 125 | 5 bytes en cero: el firmware no aplica deadband de sticks/yaw, poshold ni throttle 3D |
 | SENSOR_ALIGNMENT | 126 | 7 bytes API 1.41+: gyro/ACC `CW270_DEG_FLIP` (8), sin MAG; un gyro detectado/seleccionado; respuesta USB confirmada |
-| FEATURE_CONFIG | 36 | Máscara de 32 bits en cero; no se anuncian funciones Betaflight mediante feature flags |
+| FEATURE_CONFIG | 36 | Máscara de 32 bits; anuncia AIRMODE (bit 22) y ANTI_GRAVITY (bit 28) según la configuración de compilación |
 | ACC_TRIM | 240 | Dos trims de acelerómetro (pitch, roll) en cero; no hay ajuste de trim implementado |
 | SENSOR_CONFIG | 96 | 4 bytes API 1.46; selectores de hardware genéricos (sin selección explícita) |
 | MSP2_SENSOR_CONFIG_ACTIVE | 0x300A | 5 bytes API 1.46; informa MPU6500/MPU9250 y acelerómetro según WHO_AM_I; barómetro, magnetómetro y rangefinder como no disponibles |
+| MSP2_RP2040_FILTER_STATUS | 0x300B | Extensión propia, 17 bytes; estado por eje del Dynamic Notch SDFT: activo, frecuencia candidata y frecuencia central en décimas de Hz |
+| MSP2_RP2040_PID_STATUS | 0x300C | Extensión propia, 33 bytes; Feedforward por eje, límite FF, estado/umbral I-term Relax y multiplicador I actual; Anti-Gravity habilitado, ganancia configurada y decaimiento |
 | MSP2_COMMON_SERIAL_CONFIG | 0x1009 | Lista USB VCP (MSP) y UART0 (CRSF RX); UART1/GPS no se anuncia porque no está inicializado; respuesta USB confirmada; no implementa SET_SERIAL_CONFIG |
 | MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
@@ -107,11 +109,11 @@ No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el f
 
 - `MSP_FC_VARIANT` devuelve `BTFL` porque la webapp oficial bloquea la interfaz completa para cualquier otro identificador y deriva a CLI. Es una declaración de compatibilidad de interfaz/MSP, no equivale a ejecutar Betaflight ni garantiza que todas sus páginas u operaciones estén implementadas. El identificador de placa en `MSP_BOARD_INFO` permanece `RPFC` y el nombre de placa sigue siendo `RP2040-FC`.
 - No están implementados calibración/configuración de sensores, OSD, Blackbox, GPS, modos Betaflight ni persistencia de parámetros.
-- `MSP_FILTER_CONFIG` (92) es solo lectura: informa los cortes y tipos de la cadena real del gyro/D-term y los parámetros del filtro RPM. Los campos de yaw LPF, notches estáticos, LPF dinámicos y notch dinámico se informan en cero porque no están activos en la configuración actual. `MSP_SET_FILTER_CONFIG` (93) no está implementado.
+- `MSP_FILTER_CONFIG` (92) es solo lectura: informa los cortes y tipos de la cadena real del gyro/D-term, el rango/Q/cantidad configurados para Dynamic Notch y los parámetros del filtro RPM. La implementación SDFT es propia, no el algoritmo de Dynamic Notch de Betaflight; las frecuencias candidatas/centrales y el estado activo por eje se consultan con MSP2 `0x300B`. Los campos de yaw LPF, notches estáticos no configurados y LPF dinámicos se informan en cero. `MSP_SET_FILTER_CONFIG` (93) no está implementado.
 - `MSP_MOTOR` refleja los últimos valores de throttle solicitados a DShot por Core 0; el valor 0 representa motor detenido y los valores activos se convierten desde el rango DShot de throttle 48–2047 a la escala externa MSP 1000–2000. No es una medición física de RPM ni confirma que el ESC haya ejecutado la orden.
 - `MSP_MOTOR_TELEMETRY` (139) publica el último RPM mecánico válido decodificado por DShot bidireccional mediante el snapshot Core 0→Core 1. Temperatura, voltaje, corriente y consumo ESC no están disponibles. `invalidPct=10000` indica que no se implementan estadísticas de validez, siguiendo el valor por defecto de Betaflight cuando estas estadísticas no están compiladas; no debe interpretarse como una medición estadística real de pérdida. La trama de consulta fue verificada por USB: cuatro entradas, RPM cero en reposo y campos ESC extendidos en cero.
 - `MSP_FILTER_CONFIG` (92) informa la cadena real. El campo `gyro_hardware_lpf=3` corresponde al modo experimental de Betaflight, que en MPU6500 aplica `DLPF_CFG=7` (bypass); no confundirlo con LPF normal de 256 Hz.
-- `MSP_PID_ADVANCED` (94, 61 bytes), `MSP_ADVANCED_CONFIG` (90, 20 bytes), `MSP_MOTOR_CONFIG` (131, 10 bytes) y `MSP_SIMPLIFIED_TUNING` (140, 53 bytes) son de solo lectura para permitir que la webapp oficial cargue PID Tuning. Los parámetros avanzados que el firmware no implementa se informan neutros/inactivos; los sliders simplificados se anuncian desactivados y sus cortes reflejan los filtros fijos reales. En `MOTOR_CONFIG`, minthrottle/maxthrottle/mincommand son valores PWM legacy de compatibilidad (1000/2000/1000), no los límites DShot; el protocolo DShot300, cuatro motores, 14 polos y telemetría bidireccional sí reflejan la configuración real. Sus setters siguen sin implementarse y deben devolver error.
+- `MSP_PID_ADVANCED` (94, 61 bytes) expone Feedforward por eje en los campos F (offsets 32/34/36; ganancia propia en milésimas: 0.25 -> 250), I-term Relax en offsets 27/28 (modo RP/RPY y tipo SETPOINT) y Anti-Gravity en offset 21 (boost propio en milésimas). Los offsets corresponden al orden de serialización de Betaflight 4.5.2. Las escalas de FF y Anti-Gravity permiten visualizar los parámetros propios, pero no afirman equivalencia matemática ni de comportamiento con Betaflight. El umbral I-term Relax propio está expresado en rad/s y no se convierte al campo `iterm_relax_cutoff` de Betaflight (Hz), que permanece en cero. El estado y los límites exactos continúan disponibles en MSP2 privado `0x300C`. `FEATURE_CONFIG` anuncia Airmode y Anti-Gravity como funciones permanentes de compilación. Los setters estándar siguen sin implementar. `MSP_ADVANCED_CONFIG` (90, 20 bytes), `MSP_MOTOR_CONFIG` (131, 10 bytes) y `MSP_SIMPLIFIED_TUNING` (140, 53 bytes) continúan en solo lectura; los sliders simplificados se anuncian desactivados y sus cortes reflejan los filtros reales. En `MOTOR_CONFIG`, minthrottle/maxthrottle/mincommand son valores PWM legacy de compatibilidad (1000/2000/1000), no los límites DShot; el protocolo DShot300, cuatro motores, 14 polos y telemetría bidireccional sí reflejan la configuración real. Sus setters siguen sin implementarse y deben devolver error.
 - La escritura PID es una conversión de compatibilidad legacy, no los mismos coeficientes ni el mismo comportamiento que Betaflight.
 - El menú interactivo `gyro_debug` no está conectado al firmware principal.
 - Solo hay un CDC, dedicado a MSP; no mezclar logs con este canal. `MSP2_COMMON_SERIAL_CONFIG` informa el VCP como puerto 20 con función MSP y UART0 como primer UART Betaflight (ID 0) con función RX_SERIAL. Los índices de baudrate de esta respuesta no codifican la velocidad CRSF de 420000 baud; no se anuncia UART1/GPS porque no está inicializado. `MSP2_COMMON_SET_SERIAL_CONFIG` no está implementado.
@@ -119,7 +121,7 @@ No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el f
 
 ## Pruebas de PC
 
-`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, las lecturas `PID_ADVANCED`, `ADVANCED_CONFIG`, `MOTOR_CONFIG` y `SIMPLIFIED_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, `FILTER_CONFIG`, las lecturas `PID_ADVANCED` (F por eje e I-term Relax), `FEATURE_CONFIG` (Airmode/Anti-Gravity), `ADVANCED_CONFIG`, `MOTOR_CONFIG`, `SIMPLIFIED_TUNING` y las extensiones MSP2 `0x300B`/`0x300C`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
 
 ```
 gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
@@ -174,7 +176,7 @@ Se enviaron 20 consultas MSPv1, tres consultas MSPv2 sin payload y cuatro varian
 | BUILD_INFO | 5 | 26 bytes; fecha/hora de compilación y revisión `local00` |
 | NAME | 10 | 9 bytes: `RP2040-FC` |
 | MODE_RANGES | 34 | 4 bytes: ARM en AUX1, pasos 36–48 (1800–2100 us) |
-| FEATURE_CONFIG | 36 | 4 bytes en cero |
+| FEATURE_CONFIG | 36 | 4 bytes; bits 22 (AIRMODE) y 28 (ANTI_GRAVITY) según `config.h` |
 | MIXER_CONFIG | 42 | 2 bytes: Quad-X (3), yaw no invertido |
 | RX_CONFIG | 44 | 38 bytes; CRSF, maxcheck 1900, midrc 1500, mincheck 1001, rango 1000–2000 us |
 | RSSI_CONFIG | 50 | 1 byte en cero; sin canal AUX de RSSI |
@@ -269,6 +271,21 @@ Se enviaron las 11 consultas únicas previstas. En la captura inicial, `VOLTAGE_
 
 La tanda valida framing, longitudes, XOR y correspondencia de los payloads con el firmware para las diez respuestas completas. No valida metrología, recepción RC, DShot, ESC ni dinámica de vuelo.
 
+## ESC 4-Way passthrough
+
+La integración añade `MSP_SET_PASSTHROUGH(245)` para ESC 4-Way:
+
+- Formato legacy aceptado: payload vacío.
+- Formato Betaflight actual aceptado: dos bytes `[0xFF, argumento]`, donde `0xFF` selecciona ESC 4-Way.
+- La respuesta MSP contiene un byte con el número de canales (4). Solo después de liberar DShot desde Core 0, Core 1 entrega el CDC a la máquina de estados 4-Way.
+- El protocolo 4-Way usa la misma instancia TinyUSB/CDC; no se crea otro stack USB ni se cambia el descriptor USB.
+- Core 0 valida desarmado y, si el receptor está conectado, switch ARM abajo y throttle bajo. Luego envía un burst MOTOR_STOP, deshabilita DShot y libera las GPIO de motor. Core 1 ejecuta el protocolo 4-Way por UART semidúplex software a 19200 baudios.
+- Al recibir EXIT o detectar desconexión USB, Core 1 solicita el retorno. Core 0 vuelve a inicializar DShot; la salida de vuelo permanece inhibida durante la secuencia de arranque de ESC.
+
+El módulo de protocolo está orientado a ESC BLHeli_S / Bluejay con bootloader SiLabs EFM8. No admite AM32 ni BLHeli_32. Los GPIO de motor quedan compartidos en exclusión mutua entre DShot PIO y 4-Way SIO.
+
+**Validación pendiente:** esta integración todavía no está compilada ni probada en hardware. El código donante declara pruebas de protocolo en PC con ESC simulado, no una prueba física en RP2040. Antes de flashear, compilar y revisar el handoff PIO/SIO; después probar primero lectura/detección de ESC, y solo luego borrado/escritura con hélices retiradas. Mantener el USB conectado al RP2040 y alimentar el ESC desde su batería; nunca llevar VBAT a un GPIO. El módulo está bajo GPL-3.0-or-later (ver `LICENSE-GPL-3.0`).
+
 ## Pruebas de banco pendientes
 
 La próxima ronda se hará por tandas, no mediante consultas sueltas. Se mantiene el alcance en MSP/Configurator: no se incluyen pruebas de vuelo, receptor/RX, DShot ni ESC.
@@ -305,7 +322,7 @@ Las respuestas de `ANALOG(110)`, `VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `
 
 ## Pruebas de PC
 
-`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, `FILTER_CONFIG`, extensiones MSP2 `0x300B`/`0x300C` y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
 
 ```
 gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \\

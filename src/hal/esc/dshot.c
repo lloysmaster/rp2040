@@ -443,6 +443,100 @@ bool dshot_is_armed(void)
     return s_initialized && s_armed;
 }
 
+/*
+ * Envia una orden DShot a un ESC (o a todos con motor=255) y MOTOR_STOP
+ * a los restantes. Betaflight hace esto en cada repeticion del comando.
+ */
+static bool dshot_send_motor_command_frame(uint8_t motor, uint16_t command)
+{
+    for (uint8_t output = 0u; output < DSHOT_MOTOR_COUNT; ++output) {
+        const uint16_t value =
+            (motor == 255u || output == motor) ? command : DSHOT_CMD_MOTOR_STOP;
+        if (!dshot_send_raw_packet(output, value, true)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * Comando de diagnóstico audible para comprobar que el ESC recibe DShot
+ * commands. Los beacons no requieren diez repeticiones; Betaflight los envía
+ * una vez y respeta el tiempo de duración antes de otra orden.
+ */
+bool dshot_send_program_beep(uint8_t motor, uint8_t command)
+{
+    if (!s_initialized || s_armed ||
+        (motor >= DSHOT_MOTOR_COUNT && motor != 255u) ||
+        command < DSHOT_CMD_BEEP1 || command > DSHOT_CMD_BEEP5) {
+        return false;
+    }
+
+    /* Tiempo idle previo requerido para comandos especiales. */
+    for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
+        if (!dshot_send_motor_command_frame(255u, DSHOT_CMD_MOTOR_STOP)) {
+            return false;
+        }
+        sleep_ms(1u);
+    }
+
+    if (!dshot_send_motor_command_frame(motor, command)) {
+        return false;
+    }
+
+    /* Evita encadenar otra orden mientras el ESC está reproduciendo el beep. */
+    sleep_ms(260u);
+    return true;
+}
+
+/*
+ * Programa direccion persistente (7/8 + SAVE_SETTINGS) o temporal (20/21).
+ * Los comandos 20/21 corresponden al selector Normal/Reversed de Betaflight:
+ * no escriben flash y se aplican diez veces. El indice 255 programa los cuatro
+ * ESC simultaneamente. El llamador garantiza motores detenidos y firmware desarmado.
+ */
+bool dshot_set_motor_direction(uint8_t motor, uint8_t direction_command, bool save)
+{
+    if (!s_initialized || s_armed ||
+        (motor >= DSHOT_MOTOR_COUNT && motor != 255u) ||
+        (direction_command != DSHOT_CMD_SPIN_DIRECTION_1 &&
+         direction_command != DSHOT_CMD_SPIN_DIRECTION_2 &&
+         direction_command != DSHOT_CMD_SPIN_DIRECTION_NORMAL &&
+         direction_command != DSHOT_CMD_SPIN_DIRECTION_REVERSED) ||
+        (save && direction_command != DSHOT_CMD_SPIN_DIRECTION_1 &&
+         direction_command != DSHOT_CMD_SPIN_DIRECTION_2)) {
+        return false;
+    }
+
+    /* Garantiza el periodo idle que exigen los ESC antes de comandos especiales. */
+    for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
+        if (!dshot_send_motor_command_frame(255u, DSHOT_CMD_MOTOR_STOP)) {
+            return false;
+        }
+        sleep_ms(1u);
+    }
+
+    for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
+        if (!dshot_send_motor_command_frame(motor, direction_command)) {
+            return false;
+        }
+        sleep_ms(1u);
+    }
+
+    if (save) {
+        for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
+            if (!dshot_send_motor_command_frame(motor, DSHOT_CMD_SAVE_SETTINGS)) {
+                return false;
+            }
+            sleep_ms(1u);
+        }
+        /* El ESC necesita al menos 35 ms para escribir su memoria no volatil. */
+        sleep_ms(35u);
+    }
+
+    return true;
+}
+
 bool dshot_send_command(uint16_t command)
 {
     if (!s_initialized || command > 47u) {

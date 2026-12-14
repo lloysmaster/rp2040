@@ -7,6 +7,7 @@
 #include "hal/rx/crossfire.h"
 #include "core/flighMode.h"
 #include "config/config.h"
+#include "control/rates.h"
 
 
 #define DEG_TO_RAD_F        0.01745329252f
@@ -24,8 +25,14 @@ typedef struct {
 #define PID_STATUS_ARMED      1
 #define PID_STATUS_BAD_RANGE  2
 #define PID_STATUS_BAD_AXIS   3
+bool attitude_set_rate_config(const rates_config_t *config);
+void attitude_get_rate_config(rates_config_t *config);
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff);
 bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff);
+bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
+                                uint16_t *ff_limit, bool *iterm_relax_enabled,
+                                uint16_t *iterm_relax_rate_dhz,
+                                uint16_t *i_gain_boost_milli);
 
 void attitude_init(void);
 void attitude_set_mode(flight_mode_t mode);
@@ -59,5 +66,8 @@ bool attitude_get_dynamic_notch_diagnostic(uint8_t axis,
 // real acumulado desde la última llamada, independientemente de LOOP_FREQ_HZ.
 void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s);
 void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad);
+/* Dynamic-notch telemetry: frequencies are returned in 0.1 Hz units. */
+bool attitude_get_dynamic_notch_state(uint8_t axis, uint16_t *candidate_dhz,
+                                       uint16_t *center_dhz, bool *active);
 
 #endif
