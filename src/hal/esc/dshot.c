@@ -460,6 +460,36 @@ static bool dshot_send_motor_command_frame(uint8_t motor, uint16_t command)
 }
 
 /*
+ * Comando de diagnóstico audible para comprobar que el ESC recibe DShot
+ * commands. Los beacons no requieren diez repeticiones; Betaflight los envía
+ * una vez y respeta el tiempo de duración antes de otra orden.
+ */
+bool dshot_send_program_beep(uint8_t motor, uint8_t command)
+{
+    if (!s_initialized || s_armed ||
+        (motor >= DSHOT_MOTOR_COUNT && motor != 255u) ||
+        command < DSHOT_CMD_BEEP1 || command > DSHOT_CMD_BEEP5) {
+        return false;
+    }
+
+    /* Tiempo idle previo requerido para comandos especiales. */
+    for (unsigned repeat = 0u; repeat < 10u; ++repeat) {
+        if (!dshot_send_motor_command_frame(255u, DSHOT_CMD_MOTOR_STOP)) {
+            return false;
+        }
+        sleep_ms(1u);
+    }
+
+    if (!dshot_send_motor_command_frame(motor, command)) {
+        return false;
+    }
+
+    /* Evita encadenar otra orden mientras el ESC está reproduciendo el beep. */
+    sleep_ms(260u);
+    return true;
+}
+
+/*
  * Programa la direccion persistente del ESC. Replica la secuencia blocking
  * de Betaflight: 10 ms de reposo inicial, 10 repeticiones a 1 ms, y lo mismo
  * para SAVE_SETTINGS. El indice 255 programa los cuatro ESC simultaneamente.
