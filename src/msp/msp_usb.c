@@ -4,12 +4,14 @@
 #include <string.h>
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
+#include "pico/unique_id.h""
 #include "tusb.h"
 #include "msp/msp_protocol.h"
 #include "config/config.h"
 #include "diag/prearm.h"
 
 #define MSP_CMD_API_VERSION  1u
+#define MSP_CMD_UID          160u
 #define MSP_CMD_MODE_RANGES  34u
 #define MSP_CMD_RX_CONFIG    44u
 #define MSP_CMD_RSSI_CONFIG  50u
@@ -314,6 +316,36 @@ static void on_msp_request(void *context,
     static const uint8_t name[] = "RP2040-FC";
 
     switch (command) {
+        case MSP_CMD_UID: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * MSP_UID is a 12-byte identifier (three little-endian U32 words).
+             * RP2040 has no silicon UID; the Pico SDK exposes the 64-bit unique
+             * ID of the boot flash. Preserve those 8 bytes and derive a stable
+             * 32-bit extension so Configurator clients expecting all 12 bytes
+             * receive a complete identifier.
+             */
+            pico_unique_board_id_t board_id;
+            uint8_t uid[12];
+            pico_get_unique_board_id(&board_id);
+            memcpy(uid, board_id.id, PICO_UNIQUE_BOARD_ID_SIZE_BYTES);
+
+            uint32_t hash = 2166136261u; /* FNV-1a over the 64-bit flash ID. */
+            for (uint8_t i = 0u; i < PICO_UNIQUE_BOARD_ID_SIZE_BYTES; ++i) {
+                hash ^= board_id.id[i];
+                hash *= 16777619u;
+            }
+            uid[8] = (uint8_t)hash;
+            uid[9] = (uint8_t)(hash >> 8);
+            uid[10] = (uint8_t)(hash >> 16);
+            uid[11] = (uint8_t)(hash >> 24);
+            send_response(version, command, uid, sizeof(uid), false);
+            break;
+        }
         case MSP_CMD_API_VERSION:
             send_response(version, command, api_version, sizeof(api_version), false);
             break;
