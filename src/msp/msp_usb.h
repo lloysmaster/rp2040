@@ -42,6 +42,24 @@ typedef struct {
     uint16_t anti_gravity_decay_ms;
     bool anti_gravity_enabled;
 } msp_snapshot_t;
+typedef enum {
+    MSP_USB_PASSTHROUGH_IDLE = 0u,
+    MSP_USB_PASSTHROUGH_REQUESTED = 1u,
+    MSP_USB_PASSTHROUGH_ENTERING = 2u,
+    MSP_USB_PASSTHROUGH_ACTIVE = 3u,
+    MSP_USB_PASSTHROUGH_EXIT_REQUESTED = 4u,
+    MSP_USB_PASSTHROUGH_EXITING = 5u,
+    MSP_USB_PASSTHROUGH_RESTORED = 6u,
+    MSP_USB_PASSTHROUGH_REJECTED = 7u,
+    MSP_USB_PASSTHROUGH_RESTORE_FAILED = 8u
+} msp_usb_passthrough_state_t;
+
+/* Core 0 owns the DShot/PIO transition; Core 1 owns the USB 4-Way protocol. */
+bool msp_usb_claim_passthrough_request(void);
+bool msp_usb_claim_passthrough_exit(void);
+uint32_t msp_usb_get_passthrough_state(void);
+void msp_usb_set_passthrough_state(msp_usb_passthrough_state_t state);
+
 /* Core 0 producer, Core 1 consumer. A full queue drops snapshots, never blocks Core 0. */
 void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
 bool msp_usb_take_pid_update(uint8_t values[9]);
