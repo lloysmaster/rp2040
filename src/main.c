@@ -396,10 +396,16 @@ int main() {
                 bool direction_programmed = false;
                 /* 255 means all ESCs; the DShot layer broadcasts each
                  * repeated command while sending MOTOR_STOP to non-targets. */
-                direction_programmed =
-                    dshot_set_motor_direction(direction_motor,
-                                              direction_command,
-                                              direction_save);
+                if (direction_command >= DSHOT_CMD_BEEP1 &&
+                    direction_command <= DSHOT_CMD_BEEP5) {
+                    direction_programmed =
+                        dshot_send_program_beep(direction_motor, direction_command);
+                } else {
+                    direction_programmed =
+                        dshot_set_motor_direction(direction_motor,
+                                                  direction_command,
+                                                  direction_save);
+                }
                 if (direction_programmed) {
                     resync_imu = true;
                 }
