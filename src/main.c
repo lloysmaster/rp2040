@@ -854,6 +854,62 @@ int main() {
         if (control_ran && ++housekeeping_count >= HOUSEKEEPING_DIV) {
             housekeeping_count = 0;
 
+#if ARMING_RUNTIME_DIAGNOSTIC && DSHOT_BIDIRECTIONAL
+            /*
+             * Ventana de diagnostico DShot: contadores acumulados del driver,
+             * publicados una vez por segundo. No consume FIFO ni altera la
+             * ruta de telemetria usada por el control.
+             */
+            {
+                static uint32_t diag_last_us;
+                static uint32_t diag_prev_valid[4];
+                static uint32_t diag_prev_invalid[4];
+                static uint32_t diag_prev_short[4];
+                static uint32_t diag_prev_frame_fail[4];
+                const uint32_t diag_now = time_us_32();
+                if (diag_last_us == 0u ||
+                    (uint32_t)(diag_now - diag_last_us) >= 1000000u) {
+                    const uint32_t diag_elapsed =
+                        (diag_last_us == 0u) ? 0u : diag_now - diag_last_us;
+                    char diag_line[320];
+                    int diag_len = snprintf(diag_line, sizeof(diag_line),
+                        "[DSHOT RX] dt=%lu "
+                        "M1 ok=%lu bad=%lu short=%lu frame=%lu "
+                        "M2 ok=%lu bad=%lu short=%lu frame=%lu "
+                        "M3 ok=%lu bad=%lu short=%lu frame=%lu "
+                        "M4 ok=%lu bad=%lu short=%lu frame=%lu "
+                        "pol=%lu/%lu\r\n",
+                        (unsigned long)diag_elapsed,
+                        (unsigned long)(dshot_get_valid_telemetry_count(0u) - diag_prev_valid[0]),
+                        (unsigned long)(dshot_get_invalid_telemetry_count(0u) - diag_prev_invalid[0]),
+                        (unsigned long)(dshot_get_short_count(0u) - diag_prev_short[0]),
+                        (unsigned long)(dshot_get_frame_fail_count(0u) - diag_prev_frame_fail[0]),
+                        (unsigned long)(dshot_get_valid_telemetry_count(1u) - diag_prev_valid[1]),
+                        (unsigned long)(dshot_get_invalid_telemetry_count(1u) - diag_prev_invalid[1]),
+                        (unsigned long)(dshot_get_short_count(1u) - diag_prev_short[1]),
+                        (unsigned long)(dshot_get_frame_fail_count(1u) - diag_prev_frame_fail[1]),
+                        (unsigned long)(dshot_get_valid_telemetry_count(2u) - diag_prev_valid[2]),
+                        (unsigned long)(dshot_get_invalid_telemetry_count(2u) - diag_prev_invalid[2]),
+                        (unsigned long)(dshot_get_short_count(2u) - diag_prev_short[2]),
+                        (unsigned long)(dshot_get_frame_fail_count(2u) - diag_prev_frame_fail[2]),
+                        (unsigned long)(dshot_get_valid_telemetry_count(3u) - diag_prev_valid[3]),
+                        (unsigned long)(dshot_get_invalid_telemetry_count(3u) - diag_prev_invalid[3]),
+                        (unsigned long)(dshot_get_short_count(3u) - diag_prev_short[3]),
+                        (unsigned long)(dshot_get_frame_fail_count(3u) - diag_prev_frame_fail[3]),
+                        (unsigned long)dshot_get_pol_votes(1u),
+                        (unsigned long)dshot_get_pol_votes(0u));
+                    if (diag_len > 0) (void)msp_usb_diag_write(diag_line);
+                    for (uint8_t motor = 0u; motor < 4u; ++motor) {
+                        diag_prev_valid[motor] = dshot_get_valid_telemetry_count(motor);
+                        diag_prev_invalid[motor] = dshot_get_invalid_telemetry_count(motor);
+                        diag_prev_short[motor] = dshot_get_short_count(motor);
+                        diag_prev_frame_fail[motor] = dshot_get_frame_fail_count(motor);
+                    }
+                    diag_last_us = diag_now;
+                }
+            }
+#endif
+
             //gps_update();
             battery_update();
 
