@@ -11,6 +11,7 @@
 #include "control/mixer.h"
 #include "control/dynamic_sdft.h"
 #include "hal/mpu/mpu.h"
+#include "hal/rx/crossfire.h"
 #include "hardware/gpio.h"
 #include "msp/msp_usb.h"
 #include "pico/stdlib.h"
@@ -78,6 +79,9 @@ typedef struct {
     uint32_t total_sdft_scan_us, max_sdft_scan_us;
     uint32_t total_gyro_filter_us, max_gyro_filter_us;
     uint32_t total_pid_us, max_pid_us;
+    uint32_t total_rates_us, max_rates_us;
+    uint32_t total_crsf_us, max_crsf_us;
+    uint32_t crsf_update_calls, crsf_valid_frames;
     uint32_t active_samples[3];
     uint64_t input_sq_q8[3];
     uint64_t output_sq_q8[3];
@@ -153,8 +157,18 @@ static void loop_diag_run_stage(float injected_hz,
     uint32_t block_samples = 0u;
     uint32_t samples = 0u;
     bool timeout = false;
+    uint32_t crsf_interval_us = 0u;
+    uint32_t crsf_interval_calls = 0u;
+    uint32_t crsf_interval_frames = 0u;
 
     while (samples < stage_samples) {
+        /* Poll the CRSF DMA parser at the same outer-loop cadence as flight. */
+        const uint32_t crsf_start_us = time_us_32();
+        const bool crsf_frame_ready = crsf_update();
+        crsf_interval_us += time_us_32() - crsf_start_us;
+        ++crsf_interval_calls;
+        if (crsf_frame_ready) ++crsf_interval_frames;
+
         const uint32_t current = loop_diag_drdy_count;
         if (current == *drdy_seen) {
             if ((uint32_t)(time_us_32() - last_drdy_us) > drdy_timeout_us) {
@@ -234,6 +248,15 @@ static void loop_diag_run_stage(float injected_hz,
         const uint32_t control_start = time_us_32();
         uint32_t stage_start = time_us_32();
 
+        stats->total_crsf_us += crsf_interval_us;
+        if (crsf_interval_us > stats->max_crsf_us)
+            stats->max_crsf_us = crsf_interval_us;
+        stats->crsf_update_calls += crsf_interval_calls;
+        stats->crsf_valid_frames += crsf_interval_frames;
+        crsf_interval_us = 0u;
+        crsf_interval_calls = 0u;
+        crsf_interval_frames = 0u;
+
         // Reproduce the flight estimator cadence: one update per four PID cycles.
         for (uint8_t axis = 0u; axis < 3u; ++axis) {
             estimate_accel_sum[axis] += accel[axis];
@@ -256,7 +279,10 @@ static void loop_diag_run_stage(float injected_hz,
         const uint32_t estimator_us = time_us_32() - stage_start;
 
         stage_start = time_us_32();
-        attitude_update(&synthetic_rc, gyro_test, &attitude_cmd, dt_s);
+        const crsf_data_t *live_rc = crsf_get_data();
+        const crsf_data_t *rc_for_control =
+            (live_rc != NULL && live_rc->is_connected) ? live_rc : &synthetic_rc;
+        attitude_update(rc_for_control, gyro_test, &attitude_cmd, dt_s);
         const uint32_t attitude_us = time_us_32() - stage_start;
 
         stage_start = time_us_32();
@@ -295,6 +321,8 @@ static void loop_diag_run_stage(float injected_hz,
         if (timing.gyro_filter_us > stats->max_gyro_filter_us) stats->max_gyro_filter_us = timing.gyro_filter_us;
         stats->total_pid_us += timing.pid_us;
         if (timing.pid_us > stats->max_pid_us) stats->max_pid_us = timing.pid_us;
+        stats->total_rates_us += timing.rates_us;
+        if (timing.rates_us > stats->max_rates_us) stats->max_rates_us = timing.rates_us;
 
         stats->total_acquisition_us += acquisition_us;
         stats->total_control_us += control_us;
@@ -424,9 +452,14 @@ static void loop_diag_report_stage(const char *name,
                      (double)stats->total_rpm_apply_us / count, (unsigned long)stats->max_rpm_apply_us,
                      (double)stats->total_sdft_push_us / count, (unsigned long)stats->max_sdft_push_us,
                      (double)stats->total_sdft_scan_us / count, (unsigned long)stats->max_sdft_scan_us);
-    loop_diag_printf("Sub-stages avg/max us: gyro filters %.2f/%lu, PID %.2f/%lu\r\n",
+    loop_diag_printf("Sub-stages avg/max us: gyro filters %.2f/%lu, PID %.2f/%lu, rates %.2f/%lu\\r\\n",
                      (double)stats->total_gyro_filter_us / count, (unsigned long)stats->max_gyro_filter_us,
-                     (double)stats->total_pid_us / count, (unsigned long)stats->max_pid_us);
+                     (double)stats->total_pid_us / count, (unsigned long)stats->max_pid_us,
+                     (double)stats->total_rates_us / count, (unsigned long)stats->max_rates_us);
+    loop_diag_printf("CRSF parser per control interval %.2f us avg (%lu max); update calls=%lu, valid RC frames=%lu\\r\\n",
+                     (double)stats->total_crsf_us / count, (unsigned long)stats->max_crsf_us,
+                     (unsigned long)stats->crsf_update_calls,
+                     (unsigned long)stats->crsf_valid_frames);
     loop_diag_printf("DRDY max pending=%lu (one acquisition is performed per pending batch)\r\n",
                      (unsigned long)stats->max_drdy_pending);
 
@@ -468,7 +501,7 @@ void control_loop_diagnostic_run(void)
                      (unsigned long)(SYS_CLOCK_KHZ / 1000u),
                      (unsigned)LOOP_FREQ_HZ, (unsigned)TARGET_LOOP_US,
                      (unsigned)DYN_SDFT_WINDOW);
-    loop_diag_printf("Real MPU input + synthetic RC + injected gyro tones. CRSF and DShot are NOT initialized.\r\n");
+    loop_diag_printf("Real MPU + live CRSF DMA parser (synthetic RC fallback if link absent) + injected gyro tones. DShot is NOT initialized.\r\n");
     loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\r\n");
     loop_diag_printf("Dynamic Notch: %u..%u Hz, Q=%.2f, update every %u samples, threshold %.3f rad/s.\r\n",
                      (unsigned)DYNAMIC_NOTCH_MIN_HZ,
@@ -499,6 +532,7 @@ void control_loop_diagnostic_run(void)
     gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE,
                                        true, &loop_diag_gpio_callback);
 
+    crsf_init();
     attitude_init();
     attitude_set_mode(FLIGHT_MODE_ACRO);
     mixer_init();
@@ -551,7 +585,7 @@ void control_loop_diagnostic_run(void)
     }
 
     gpio_set_irq_enabled(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, false);
-    loop_diag_printf("\r\n=== END: diagnostic idle; no receiver or motor output was started ===\r\n");
+    loop_diag_printf("\r\n=== END: diagnostic idle; CRSF parser was active; no motor output was started ===\r\n");
     for (;;) tight_loop_contents();
 }
 
