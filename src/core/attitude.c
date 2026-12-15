@@ -36,7 +36,8 @@ typedef struct {
 static dyn_sdft_axis_t dynamic_sdft[DYN_SDFT_AXIS_COUNT];
 static biquad_t dynamic_notch[DYN_SDFT_AXIS_COUNT];
 static dynamic_notch_axis_state_t dynamic_notch_state[DYN_SDFT_AXIS_COUNT];
-static uint8_t dynamic_notch_update_count;
+static uint32_t dynamic_notch_update_accumulator;
+static uint8_t dynamic_notch_next_axis;
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
 static q16_16 dynamic_notch_diag_input[DYN_SDFT_AXIS_COUNT];
 static q16_16 dynamic_notch_diag_output[DYN_SDFT_AXIS_COUNT];
@@ -262,13 +263,18 @@ static void dynamic_notch_update_axis(uint8_t axis) {
 }
 
 static void dynamic_notch_update(void) {
-    if (++dynamic_notch_update_count < DYNAMIC_NOTCH_UPDATE_DIV) {
-        return;
-    }
-    dynamic_notch_update_count = 0u;
-
-    for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
-        dynamic_notch_update_axis(axis);
+    /*
+     * Preserve the original average scan rate (3 axes / UPDATE_DIV loops),
+     * but never scan all axes in the same control iteration. With the
+     * default divisor of 4, one axis is scanned on 3 of every 4 loops.
+     */
+    dynamic_notch_update_accumulator += DYN_SDFT_AXIS_COUNT;
+    while (dynamic_notch_update_accumulator >= DYNAMIC_NOTCH_UPDATE_DIV) {
+        dynamic_notch_update_accumulator -= DYNAMIC_NOTCH_UPDATE_DIV;
+        dynamic_notch_update_axis(dynamic_notch_next_axis);
+        if (++dynamic_notch_next_axis >= DYN_SDFT_AXIS_COUNT) {
+            dynamic_notch_next_axis = 0u;
+        }
     }
 }
 #endif
@@ -401,7 +407,8 @@ pid_set_iterm_relax(axis_pid[i],
             runtime_iterm_relax_rate);
     }
 #if DYNAMIC_NOTCH_ENABLED
-    dynamic_notch_update_count = 0u;
+    dynamic_notch_update_accumulator = 0u;
+    dynamic_notch_next_axis = 0u;
     for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
         dyn_sdft_init(&dynamic_sdft[axis], LOOP_FREQ_HZ);
         biquad_reset(&dynamic_notch[axis]);
@@ -636,9 +643,14 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
         yaw_pid.integral = 0.0f;
     }
 
-    output->roll_output = (int32_t)pid_update_fixed(&roll_pid, desired_roll, roll_rate, filtered_q[0], dt_s);
-    output->pitch_output = (int32_t)pid_update_fixed(&pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s);
-    output->yaw_output = (int32_t)pid_update_fixed(&yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s);
+    /* One reciprocal per control sample, shared by all three D terms. */
+    const float d_scale_hz = 1.0f / dt_s;
+    output->roll_output = (int32_t)pid_update_fixed(
+        &roll_pid, desired_roll, roll_rate, filtered_q[0], dt_s, d_scale_hz);
+    output->pitch_output = (int32_t)pid_update_fixed(
+        &pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s, d_scale_hz);
+    output->yaw_output = (int32_t)pid_update_fixed(
+        &yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s, d_scale_hz);
 
     const uint16_t throttle_min = CRSF_CHANNEL_MIN;
     const uint16_t throttle_max = CRSF_CHANNEL_MAX;
