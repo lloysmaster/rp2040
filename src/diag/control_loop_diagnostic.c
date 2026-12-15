@@ -566,6 +566,15 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)acquisition_diag.convert_calls,
                      (unsigned long)acquisition_diag.convert_total_us,
                      (unsigned long)acquisition_diag.convert_max_us);
+    loop_diag_printf("FIFO stages us: status=%lu (%lu calls), count=%lu (%lu calls), data=%lu (%lu bursts), decode=%lu; packets=%lu\\r\\n",
+                     (unsigned long)acquisition_diag.fifo_status_total_us,
+                     (unsigned long)acquisition_diag.fifo_status_calls,
+                     (unsigned long)acquisition_diag.fifo_count_total_us,
+                     (unsigned long)acquisition_diag.fifo_count_calls,
+                     (unsigned long)acquisition_diag.fifo_data_total_us,
+                     (unsigned long)acquisition_diag.fifo_data_calls,
+                     (unsigned long)acquisition_diag.fifo_decode_total_us,
+                     (unsigned long)acquisition_diag.fifo_packets);
 
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         if (stats->active_samples[axis] != 0u && stats->input_sq_q8[axis] != 0u) {
