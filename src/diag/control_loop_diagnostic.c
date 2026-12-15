@@ -282,10 +282,20 @@ static void loop_diag_run_stage(float injected_hz,
         const uint32_t estimator_us = time_us_32() - stage_start;
 
         stage_start = time_us_32();
-        const crsf_data_t *live_rc = crsf_get_data();
-        const crsf_data_t *rc_for_control =
-            (live_rc != NULL && live_rc->is_connected) ? live_rc : &synthetic_rc;
-        attitude_update(rc_for_control, gyro_test, &attitude_cmd, dt_s);
+        /*
+         * Sweep all three synthetic stick channels so rates_get_axis() misses
+         * its per-channel cache on each PID sample. CRSF parsing is measured
+         * independently above using the live DMA receive ring.
+         */
+        const uint16_t rc_span =
+            (uint16_t)(CRSF_CHANNEL_MAX - CRSF_CHANNEL_MIN + 1u);
+        synthetic_rc.channels[RC_CHANNEL_ROLL] =
+            (uint16_t)(CRSF_CHANNEL_MIN + ((samples * 37u + 101u) % rc_span));
+        synthetic_rc.channels[RC_CHANNEL_PITCH] =
+            (uint16_t)(CRSF_CHANNEL_MIN + ((samples * 53u + 503u) % rc_span));
+        synthetic_rc.channels[RC_CHANNEL_YAW] =
+            (uint16_t)(CRSF_CHANNEL_MIN + ((samples * 71u + 907u) % rc_span));
+        attitude_update(&synthetic_rc, gyro_test, &attitude_cmd, dt_s);
         const uint32_t attitude_us = time_us_32() - stage_start;
 
         stage_start = time_us_32();
@@ -504,7 +514,7 @@ void control_loop_diagnostic_run(void)
                      (unsigned long)(SYS_CLOCK_KHZ / 1000u),
                      (unsigned)LOOP_FREQ_HZ, (unsigned)TARGET_LOOP_US,
                      (unsigned)DYN_SDFT_WINDOW);
-    loop_diag_printf("Real MPU + live CRSF DMA parser (synthetic RC fallback if link absent) + injected gyro tones. DShot is NOT initialized.\r\n");
+    loop_diag_printf("Real MPU + live CRSF DMA parser (synthetic full-range RC sweep to force rate-table cache misses) + injected gyro tones. DShot is NOT initialized.\r\n");
     loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\r\n");
     loop_diag_printf("Dynamic Notch: %u..%u Hz, Q=%.2f, update every %u samples, threshold %.3f rad/s.\r\n",
                      (unsigned)DYNAMIC_NOTCH_MIN_HZ,
