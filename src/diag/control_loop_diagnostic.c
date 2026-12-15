@@ -197,6 +197,8 @@ static void loop_diag_run_stage(float injected_hz,
     uint32_t crsf_interval_calls = 0u;
     uint32_t crsf_interval_frames = 0u;
     uint32_t previous_control_sample_us = 0u;
+    uint32_t pending_drdy_events = 0u;
+    uint32_t first_pending_edge_us = 0u;
 
     while (samples < stage_samples) {
         /* Poll the CRSF DMA parser at the same outer-loop cadence as flight. */
@@ -210,7 +212,15 @@ static void loop_diag_run_stage(float injected_hz,
         if (crsf_frame_ready) ++crsf_interval_frames;
 
         const loop_diag_drdy_snapshot_t drdy = loop_diag_take_drdy_snapshot();
-        if (drdy.pending_count == 0u && !fifo_more_samples) {
+        if (drdy.pending_count != 0u) {
+            if (pending_drdy_events == 0u)
+                first_pending_edge_us = drdy.first_pending_edge_us;
+            pending_drdy_events += drdy.pending_count;
+            *drdy_seen += drdy.pending_count;
+        }
+
+        const uint8_t needed = (uint8_t)(LOOP_DECIMATION - *decimation_group);
+        if (pending_drdy_events < needed && !fifo_more_samples) {
             if ((uint32_t)(time_us_32() - last_drdy_us) > drdy_timeout_us) {
                 timeout = true;
                 break;
@@ -227,8 +237,8 @@ static void loop_diag_run_stage(float injected_hz,
         }
 
         const uint32_t service_us = time_us_32();
-        if (drdy.pending_count != 0u) {
-            const uint32_t drdy_latency_us = service_us - drdy.first_pending_edge_us;
+        if (pending_drdy_events != 0u) {
+            const uint32_t drdy_latency_us = service_us - first_pending_edge_us;
             stats->total_drdy_latency_us += drdy_latency_us;
             if (drdy_latency_us > stats->max_drdy_latency_us)
                 stats->max_drdy_latency_us = drdy_latency_us;
@@ -239,21 +249,19 @@ static void loop_diag_run_stage(float injected_hz,
                 stats->max_service_gap_us = service_gap_us;
 
             ++stats->drdy_reads_performed;
-            *drdy_seen += drdy.pending_count;
-            if (drdy.pending_count > stats->max_drdy_pending)
-                stats->max_drdy_pending = drdy.pending_count;
-            if (drdy.pending_count > 1u) {
-                stats->skipped_callback_events += drdy.pending_count - 1u;
+            if (pending_drdy_events > stats->max_drdy_pending)
+                stats->max_drdy_pending = pending_drdy_events;
+            if (pending_drdy_events > 1u)
                 ++stats->multi_event_batches;
-            }
         }
 
-        /* DRDY is only a wake-up notification; FIFO packets are the samples. */
+        /* DRDY only wakes the task; wait for a full decimation group before
+         * paying the SPI status/count transaction. Drain existing backlog
+         * immediately, without waiting for another edge. */
         const uint32_t read_start = time_us_32();
         bool more_samples = false;
         bool fifo_overflow = false;
         uint8_t fifo_available = 0u;
-        const uint8_t needed = (uint8_t)(LOOP_DECIMATION - *decimation_group);
         const uint8_t samples_read = mpu_fifo_accumulate_samples(
             needed, &more_samples, &fifo_overflow, &fifo_available);
         sample_acquisition_us += time_us_32() - read_start;
@@ -267,10 +275,13 @@ static void loop_diag_run_stage(float injected_hz,
 
         if (fifo_overflow) {
             ++stats->fifo_overflow_events;
+            pending_drdy_events = 0u;
             *decimation_group = 0u;
             fifo_overflow_detected = true;
             break;
         }
+        pending_drdy_events = samples_read >= pending_drdy_events
+            ? 0u : pending_drdy_events - samples_read;
         *decimation_group = (uint8_t)(*decimation_group + samples_read);
         if (*decimation_group < LOOP_DECIMATION) continue;
         *decimation_group = (uint8_t)(*decimation_group - LOOP_DECIMATION);
@@ -470,13 +481,12 @@ static void loop_diag_run_stage(float injected_hz,
         stats->max_block_samples = block_samples;
     }
 
-    /* Count callbacks that arrived after the final acquired sample as skipped too. */
+    /* Collect callbacks that arrived after the final acquired sample. */
     const loop_diag_drdy_snapshot_t final_drdy = loop_diag_take_drdy_snapshot();
-    const uint32_t final_pending = final_drdy.pending_count;
+    const uint32_t final_pending = pending_drdy_events + final_drdy.pending_count;
     if (final_pending > stats->max_drdy_pending)
         stats->max_drdy_pending = final_pending;
-    /* Remaining IRQ notifications are callbacks only; FIFO retains samples. */
-    *drdy_seen += final_pending;
+    *drdy_seen += final_drdy.pending_count;
 
     stats->stage_elapsed_us = time_us_32() - stage_start_us;
     stats->callback_count = final_drdy.total_count - drdy_start_count;
