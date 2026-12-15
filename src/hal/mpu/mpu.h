@@ -169,6 +169,15 @@ void mpu_accumulate_gyro(void);
 void mpu_accumulate_imu(void);
 void mpu_take_averaged_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output);
 
+typedef struct {
+    uint32_t spi_read_calls, spi_read_total_us, spi_read_max_us;
+    uint32_t gyro_accumulate_calls, gyro_accumulate_total_us, gyro_accumulate_max_us;
+    uint32_t imu_accumulate_calls, imu_accumulate_total_us, imu_accumulate_max_us;
+    uint32_t convert_calls, convert_total_us, convert_max_us;
+} mpu_acquisition_diag_t;
+void mpu_acquisition_diag_reset(void);
+void mpu_acquisition_diag_get(mpu_acquisition_diag_t *out);
+
 // Calibración sin bloquear: mpu_cal_start() y después una llamada a
 // mpu_cal_feed() por cada mpu_take_averaged_imu_fixed().
 void mpu_cal_start(uint16_t samples, uint16_t max_spread_lsb);
