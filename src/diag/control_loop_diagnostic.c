@@ -27,6 +27,7 @@
 #define LOOP_DIAG_DRDY_TIMEOUT_US 100000u
 #define LOOP_DIAG_TONE_AMPLITUDE_RAD_S 0.50f
 #define LOOP_DIAG_DRDY_PERIOD_US       125u
+#define LOOP_DIAG_HIST_BINS             1025u
 
 static volatile uint32_t loop_diag_drdy_count;
 
@@ -77,6 +78,8 @@ typedef struct {
     uint32_t total_sdft_scan_us, max_sdft_scan_us;
     uint32_t total_gyro_filter_us, max_gyro_filter_us;
     uint32_t total_pid_us, max_pid_us;
+    uint16_t control_hist[LOOP_DIAG_HIST_BINS];
+    uint16_t total_hist[LOOP_DIAG_HIST_BINS];
     uint32_t active_samples[3];
     uint64_t input_sq_q8[3];
     uint64_t output_sq_q8[3];
@@ -84,6 +87,21 @@ typedef struct {
     float center_hz[3];
     bool active[3];
 } loop_diag_stats_t;
+
+static uint32_t loop_diag_percentile_us(const uint16_t *hist,
+                                               uint32_t samples,
+                                               uint16_t permille)
+{
+    if (hist == NULL || samples == 0u) return 0u;
+    uint32_t target = (samples * (uint32_t)permille + 999u) / 1000u;
+    if (target == 0u) target = 1u;
+    uint32_t cumulative = 0u;
+    for (uint32_t us = 0u; us < LOOP_DIAG_HIST_BINS; ++us) {
+        cumulative += hist[us];
+        if (cumulative >= target) return us;
+    }
+    return LOOP_DIAG_HIST_BINS - 1u;
+}
 
 static void loop_diag_run_stage(float injected_hz,
                                 uint32_t stage_samples,
@@ -237,6 +255,14 @@ static void loop_diag_run_stage(float injected_hz,
 
         const uint32_t control_us = time_us_32() - control_start;
         const uint32_t total_us = acquisition_us + control_us;
+        const uint32_t control_bin = control_us < LOOP_DIAG_HIST_BINS
+            ? control_us : LOOP_DIAG_HIST_BINS - 1u;
+        const uint32_t total_bin = total_us < LOOP_DIAG_HIST_BINS
+            ? total_us : LOOP_DIAG_HIST_BINS - 1u;
+        if (stats->control_hist[control_bin] < UINT16_MAX)
+            ++stats->control_hist[control_bin];
+        if (stats->total_hist[total_bin] < UINT16_MAX)
+            ++stats->total_hist[total_bin];
         attitude_loop_timing_t timing;
         attitude_get_loop_timing(&timing);
 
@@ -357,6 +383,11 @@ static void loop_diag_report_stage(const char *name,
                      total_avg, (unsigned long)stats->max_total_us, block_avg,
                      block_avg * 100.0f / (float)TARGET_LOOP_US,
                      (unsigned)TARGET_LOOP_US);
+    loop_diag_printf("Control p99/p99.9=%lu/%lu us; combined p99/p99.9=%lu/%lu us (1 us histogram bins)\\r\\n",
+                     (unsigned long)loop_diag_percentile_us(stats->control_hist, stats->samples, 990u),
+                     (unsigned long)loop_diag_percentile_us(stats->control_hist, stats->samples, 999u),
+                     (unsigned long)loop_diag_percentile_us(stats->total_hist, stats->samples, 990u),
+                     (unsigned long)loop_diag_percentile_us(stats->total_hist, stats->samples, 999u));
     loop_diag_printf("Stage wall time=%lu us; DRDY callbacks=%lu (%.1f Hz); control samples=%lu (%.1f Hz)\r\n",
                      (unsigned long)stats->stage_elapsed_us,
                      (unsigned long)stats->callback_count, callback_rate,
@@ -412,6 +443,7 @@ void control_loop_diagnostic_run(void)
                      (unsigned)LOOP_FREQ_HZ, (unsigned)TARGET_LOOP_US,
                      (unsigned)DYN_SDFT_WINDOW);
     loop_diag_printf("Real MPU input + synthetic RC + injected gyro tones. CRSF and DShot are NOT initialized.\r\n");
+    loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\\r\\n");
     loop_diag_printf("Dynamic Notch: %u..%u Hz, Q=%.2f, update every %u samples, threshold %.3f rad/s.\r\n",
                      (unsigned)DYNAMIC_NOTCH_MIN_HZ,
                      (unsigned)DYNAMIC_NOTCH_MAX_HZ,
@@ -456,16 +488,25 @@ void control_loop_diagnostic_run(void)
     static const struct {
         const char *name;
         float frequency_hz;
+        bool rpm_max_load;
     } stages[] = {
-        {"BASELINE", 0.0f},
-        {"TONE_180", 180.0f},
-        {"TONE_250", 250.0f},
-        {"TONE_350", 350.0f}
+        {"BASELINE", 0.0f, false},
+        {"RPM_MAX_LOAD", 0.0f, true},
+        {"TONE_180", 180.0f, false},
+        {"TONE_250", 250.0f, false},
+        {"TONE_350", 350.0f, false}
     };
+    static const float synthetic_motor_hz[4] = {87.0f, 93.0f, 101.0f, 109.0f};
 
     for (uint8_t stage = 0u;
          stage < (uint8_t)(sizeof(stages) / sizeof(stages[0]));
          ++stage) {
+        for (uint8_t motor = 0u; motor < 4u; ++motor) {
+            const float mech_hz = stages[stage].rpm_max_load
+                ? synthetic_motor_hz[motor] : 0.0f;
+            /* Synthetic eRPM activates all 12 RPM notches; no ESC is driven. */
+            attitude_set_motor_hz(motor, true, mech_hz);
+        }
         loop_diag_stats_t stats;
         memset(&stats, 0, sizeof(stats));
         loop_diag_printf("\r\nCollecting stage %s (%lu control samples)...\r\n",
