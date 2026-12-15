@@ -795,7 +795,7 @@ int main() {
             telemetry_set_armed(esc_armed);
             if (!esc_armed) {
                 const uint32_t status_now = time_us_32();
-                if ((uint32_t)(status_now - status_diag_t0) >= 500000u) {
+                if ((uint32_t)(status_now - status_diag_t0) >= 2000000u) {
                     status_diag_t0 = status_now;
                     status_diag_slot = (uint8_t)((status_diag_slot + 1u) % 6u);
                 }
