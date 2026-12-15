@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <math.h>
 #include "pico.h"
+#include "pico/time.h"
 #include "attitude.h"
 #include "control/pid.h"
 #include "control/rates.h"
