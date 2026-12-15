@@ -584,7 +584,11 @@ uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     uint32_t stage_us = time_us_32();
 #endif
-    const uint8_t int_status = mpu_read_config(MPU_REG_INT_STATUS);
+    /* INT_STATUS es un registro de interrupción: el MPU-6500 permite leer
+     * registros de sensor e interrupción a alta velocidad SPI. No usar
+     * mpu_read_config(), que baja el bus a 1 MHz en cada servicio FIFO. */
+    uint8_t int_status = 0u;
+    mpu_read(MPU_REG_INT_STATUS, &int_status, 1u);
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     g_acquisition_diag.fifo_status_total_us += time_us_32() - stage_us;
     ++g_acquisition_diag.fifo_status_calls;
