@@ -175,7 +175,9 @@ static void loop_diag_run_stage(float injected_hz,
                 timeout = true;
                 break;
             }
-            tight_loop_contents();
+            /* Match flight-loop idle behavior instead of burning cycles in a spin loop. */
+            (void)best_effort_wfe_or_timeout(
+                make_timeout_time_us(LOOP_DIAG_DRDY_PERIOD_US));
             continue;
         }
         last_drdy_us = time_us_32();
