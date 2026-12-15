@@ -383,8 +383,20 @@ bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
         return false;
     }
 
+    /*
+     * En bidireccional, cada trama normal debe solicitar telemetria:
+     * main.c consume la respuesta en el siguiente ciclo de control.
+     * En DShot unidireccional el bit permanece desactivado.
+     */
+#if DSHOT_BIDIRECTIONAL
+    const bool request_telemetry = true;
+#else
+    const bool request_telemetry = false;
+#endif
+
     if (throttle == 0u) {
-        return dshot_send_raw_packet(motor, DSHOT_CMD_MOTOR_STOP, false);
+        return dshot_send_raw_packet(
+            motor, DSHOT_CMD_MOTOR_STOP, request_telemetry);
     }
 
     if (throttle < DSHOT_MIN_THROTTLE) {
@@ -393,7 +405,7 @@ bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
         throttle = DSHOT_MAX_THROTTLE;
     }
 
-    return dshot_send_raw_packet(motor, throttle, false);
+    return dshot_send_raw_packet(motor, throttle, request_telemetry);
 }
 
 bool dshot_arm(void)
