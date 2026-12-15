@@ -482,18 +482,18 @@ static void loop_diag_report_stage(const char *name,
                      (double)stats->total_rpm_apply_us / count, (unsigned long)stats->max_rpm_apply_us,
                      (double)stats->total_sdft_push_us / count, (unsigned long)stats->max_sdft_push_us,
                      (double)stats->total_sdft_scan_us / count, (unsigned long)stats->max_sdft_scan_us);
-    loop_diag_printf("Sub-stages avg/max us: gyro filters %.2f/%lu, PID %.2f/%lu, rates %.2f/%lu\\r\\n",
+    loop_diag_printf("Sub-stages avg/max us: gyro filters %.2f/%lu, PID %.2f/%lu, rates %.2f/%lu\r\n",
                      (double)stats->total_gyro_filter_us / count, (unsigned long)stats->max_gyro_filter_us,
                      (double)stats->total_pid_us / count, (unsigned long)stats->max_pid_us,
                      (double)stats->total_rates_us / count, (unsigned long)stats->max_rates_us);
-    loop_diag_printf("CRSF parser: %.3f us/call avg, %lu us max/call; %.2f us/control interval avg (%lu max), calls=%lu, valid RC frames=%lu\\r\\n",
+    loop_diag_printf("CRSF parser: %.3f us/call avg, %lu us max/call; %.2f us/control interval avg (%lu max), calls=%lu, valid RC frames=%lu\r\n",
                      stats->crsf_update_calls != 0u
                          ? (double)stats->total_crsf_us / (double)stats->crsf_update_calls : 0.0,
                      (unsigned long)stats->max_crsf_call_us,
                      (double)stats->total_crsf_us / count, (unsigned long)stats->max_crsf_us,
                      (unsigned long)stats->crsf_update_calls,
                      (unsigned long)stats->crsf_valid_frames);
-    loop_diag_printf("DRDY batches=%lu; multi-event batches=%lu; skipped DRDY samples=%lu (%.2f%%); missed control ticks=%lu; max pending=%lu; service gap avg/max=%lu/%lu us\\r\\n",
+    loop_diag_printf("DRDY batches=%lu; multi-event batches=%lu; skipped DRDY samples=%lu (%.2f%%); missed control ticks=%lu; max pending=%lu; service gap avg/max=%lu/%lu us\r\n",
                      (unsigned long)stats->drdy_reads_performed,
                      (unsigned long)stats->multi_event_batches,
                      (unsigned long)stats->skipped_callback_events,
@@ -543,8 +543,8 @@ void control_loop_diagnostic_run(void)
                      (unsigned)LOOP_FREQ_HZ, (unsigned)TARGET_LOOP_US,
                      (unsigned)DYN_SDFT_WINDOW);
     loop_diag_printf("Real MPU + live CRSF DMA parser (synthetic full-range RC sweep to force rate-table cache misses) + injected gyro tones. DShot is NOT initialized.\r\n");
-    loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\\r\\n");
-    loop_diag_printf("Tone sweep includes 300/325/375/400/420 Hz and 425 Hz (above configured max) to characterize SDFT bias and range rejection.\\r\\n");
+    loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\r\n");
+    loop_diag_printf("Tone sweep includes 300/325/375/400/420 Hz and 425 Hz (above configured max) to characterize SDFT bias and range rejection.\r\n");
     loop_diag_printf("Dynamic Notch: %u..%u Hz, Q=%.2f, update every %u samples, threshold %.3f rad/s.\r\n",
                      (unsigned)DYNAMIC_NOTCH_MIN_HZ,
                      (unsigned)DYNAMIC_NOTCH_MAX_HZ,
