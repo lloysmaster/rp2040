@@ -385,7 +385,7 @@ static void loop_diag_report_stage(const char *name,
                      total_avg, (unsigned long)stats->max_total_us, block_avg,
                      block_avg * 100.0f / (float)TARGET_LOOP_US,
                      (unsigned)TARGET_LOOP_US);
-    loop_diag_printf("Control p99/p99.9=%lu/%lu us; combined p99/p99.9=%lu/%lu us (1 us histogram bins)\r\n",
+    loop_diag_printf("Control p99/p99.9=%lu/%lu us; combined p99/p99.9=%lu/%lu us (1 us bins; 1024 means >=1024 us)\r\n",
                      (unsigned long)loop_diag_percentile_us(loop_diag_control_hist, stats->samples, 990u),
                      (unsigned long)loop_diag_percentile_us(stats->control_hist, stats->samples, 999u),
                      (unsigned long)loop_diag_percentile_us(loop_diag_total_hist, stats->samples, 990u),
