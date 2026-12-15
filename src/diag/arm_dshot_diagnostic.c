@@ -23,8 +23,13 @@ static void diag_log(const char *fmt, ...)
     char line[160];
     va_list ap;
     va_start(ap, fmt);
-    (void)vsnprintf(line, sizeof(line), fmt, ap);
+    (void)vsnprintf(line, sizeof(line) - 2u, fmt, ap);
     va_end(ap);
+
+    size_t length = strlen(line);
+    line[length++] = '\r';
+    line[length++] = '\n';
+    line[length] = '\0';
     (void)msp_usb_diag_write(line);
 }
 
