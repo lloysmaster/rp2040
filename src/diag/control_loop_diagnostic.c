@@ -80,7 +80,7 @@ typedef struct {
     uint32_t total_gyro_filter_us, max_gyro_filter_us;
     uint32_t total_pid_us, max_pid_us;
     uint32_t total_rates_us, max_rates_us;
-    uint32_t total_crsf_us, max_crsf_us;
+    uint32_t total_crsf_us, max_crsf_us, max_crsf_call_us;
     uint32_t crsf_update_calls, crsf_valid_frames;
     uint32_t active_samples[3];
     uint64_t input_sq_q8[3];
@@ -165,7 +165,10 @@ static void loop_diag_run_stage(float injected_hz,
         /* Poll the CRSF DMA parser at the same outer-loop cadence as flight. */
         const uint32_t crsf_start_us = time_us_32();
         const bool crsf_frame_ready = crsf_update();
-        crsf_interval_us += time_us_32() - crsf_start_us;
+        const uint32_t crsf_call_us = time_us_32() - crsf_start_us;
+        crsf_interval_us += crsf_call_us;
+        if (crsf_call_us > stats->max_crsf_call_us)
+            stats->max_crsf_call_us = crsf_call_us;
         ++crsf_interval_calls;
         if (crsf_frame_ready) ++crsf_interval_frames;
 
@@ -469,7 +472,13 @@ static void loop_diag_report_stage(const char *name,
                      (double)stats->total_gyro_filter_us / count, (unsigned long)stats->max_gyro_filter_us,
                      (double)stats->total_pid_us / count, (unsigned long)stats->max_pid_us,
                      (double)stats->total_rates_us / count, (unsigned long)stats->max_rates_us);
-    loop_diag_printf("CRSF parser per control interval %.2f us avg (%lu max); update calls=%lu, valid RC frames=%lu\\r\\n",
+    loop_diag_printf("CRSF parser: %.3f us/call avg, %lu us max/call; %.2f us/control interval avg (%lu max), calls=%lu, valid RC frames=%lu\\r\\n",
+                     stats->crsf_update_calls != 0u
+                         ? (double)stats->total_crsf_us / (double)stats->crsf_update_calls : 0.0,
+                     (unsigned long)stats->max_crsf_call_us,
+                     (double)stats->total_crsf_us / count, (unsigned long)stats->max_crsf_us,
+                     (unsigned long)stats->crsf_update_calls,
+                     (unsigned long)stats->crsf_valid_frames);
                      (double)stats->total_crsf_us / count, (unsigned long)stats->max_crsf_us,
                      (unsigned long)stats->crsf_update_calls,
                      (unsigned long)stats->crsf_valid_frames);
