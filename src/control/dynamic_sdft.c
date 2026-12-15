@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <string.h>
+#include <math.h>
 #include "pico.h"
 
 /* exp(-j * 2*pi*k/N), Q2.30, for N=72 and bins 4..16.
