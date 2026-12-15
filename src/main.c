@@ -594,7 +594,8 @@ int main() {
              * test output. ESC programming takes ownership and first stops it. */
             msp_motor_test_active = false;
             const bool direction_safe =
-                msp_usb_is_connected() && !esc_armed && pin.dshot_ok &&
+                msp_usb_is_connected() && !esc_armed && !arm_sequence_pending &&
+                !dshot_sequence_busy() && pin.dshot_ok &&
                 (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low));
             if (direction_safe) {
                 for (uint8_t motor = 0u; motor < 4u; ++motor) {
@@ -788,9 +789,8 @@ int main() {
                         }
                     }
                     if (arm_sequence_pending) {
-                        for (int i = 0; i < 4; ++i) {
-                            msp_dshot_set_throttle((uint8_t)i, 0u);
-                        }
+                        /* dshot_service() ya mantiene los cuatro ESC en STOP. */
+                        for (int i = 0; i < 4; ++i) msp_motor_output[i] = 0u;
                     } else if (msp_motor_test_active) {
                         for (uint8_t i = 0; i < 4u; ++i) {
                             msp_dshot_set_throttle(i,
