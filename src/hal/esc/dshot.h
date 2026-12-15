@@ -42,8 +42,11 @@ bool dshot_set_motor_direction(uint8_t motor, uint8_t direction_command, bool sa
 /* Envia un comando de beep DShot (1..5) a un ESC o a todos (255). */
 bool dshot_send_program_beep(uint8_t motor, uint8_t command);
 
+/* Inician secuencias no bloqueantes; dshot_service() debe llamarse periódicamente. */
 bool dshot_arm(void);
 bool dshot_disarm(void);
+void dshot_service(void);
+bool dshot_sequence_busy(void);
 bool dshot_is_armed(void);
 
 bool dshot_get_erpm(uint8_t motor, uint32_t *erpm);

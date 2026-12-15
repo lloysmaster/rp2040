@@ -40,6 +40,17 @@ static bool s_program_loaded;
 static bool s_initialized;
 static bool s_armed;
 
+typedef enum {
+    DSHOT_SEQUENCE_IDLE = 0,
+    DSHOT_SEQUENCE_STARTUP,
+    DSHOT_SEQUENCE_ARM,
+    DSHOT_SEQUENCE_DISARM
+} dshot_sequence_state_t;
+
+static dshot_sequence_state_t s_sequence_state;
+static uint8_t s_sequence_repeats;
+static uint32_t s_sequence_next_us;
+
 #if DSHOT_BIDIRECTIONAL
 /* ---- Estado necesario para volar ---- */
 static uint32_t s_rx_raw[DSHOT_MOTOR_COUNT];
@@ -226,17 +237,45 @@ static bool dshot_send_frame_to_sm(uint8_t motor, uint16_t frame)
     return true;
 }
 
-static void dshot_startup_sequence(void)
+void dshot_service(void)
 {
-    /* Tramas MOTOR_STOP durante aproximadamente un segundo. */
-    const uint16_t stop_frame = dshot_build_frame(0u, false);
-
-    for (unsigned k = 0; k < 100u; ++k) {
-        for (uint8_t motor = 0; motor < DSHOT_MOTOR_COUNT; ++motor) {
-            (void)dshot_send_frame_to_sm(motor, stop_frame);
-        }
-        sleep_ms(10);
+    if (!s_initialized || s_sequence_state == DSHOT_SEQUENCE_IDLE) {
+        return;
     }
+
+    const uint32_t now = time_us_32();
+    if (s_sequence_repeats != 0u &&
+        (int32_t)(now - s_sequence_next_us) < 0) {
+        return;
+    }
+
+    const uint16_t stop_frame = dshot_build_frame(0u, false);
+    for (uint8_t motor = 0u; motor < DSHOT_MOTOR_COUNT; ++motor) {
+        if (!dshot_send_frame_to_sm(motor, stop_frame)) {
+            s_sequence_state = DSHOT_SEQUENCE_IDLE;
+            s_armed = false;
+            return;
+        }
+    }
+
+    ++s_sequence_repeats;
+    const uint8_t repeat_limit =
+        (s_sequence_state == DSHOT_SEQUENCE_STARTUP) ? 100u : 5u;
+    if (s_sequence_repeats >= repeat_limit) {
+        const dshot_sequence_state_t completed = s_sequence_state;
+        s_sequence_state = DSHOT_SEQUENCE_IDLE;
+        s_armed = (completed == DSHOT_SEQUENCE_ARM);
+        return;
+    }
+
+    const uint32_t interval_us =
+        (s_sequence_state == DSHOT_SEQUENCE_STARTUP) ? 10000u : 20000u;
+    s_sequence_next_us = now + interval_us;
+}
+
+bool dshot_sequence_busy(void)
+{
+    return s_sequence_state != DSHOT_SEQUENCE_IDLE;
 }
 
 bool dshot_init(uint32_t base_pin)
@@ -339,7 +378,13 @@ bool dshot_init(uint32_t base_pin)
 
     s_armed = false;
     s_initialized = true;
-    dshot_startup_sequence();
+
+    /* El burst inicial no bloquea: también se usa al restaurar DShot
+     * después del passthrough MSP, con el FIFO del MPU ya activo. */
+    s_sequence_state = DSHOT_SEQUENCE_STARTUP;
+    s_sequence_repeats = 0u;
+    s_sequence_next_us = 0u;
+    dshot_service();
     return true;
 }
 
@@ -364,6 +409,9 @@ void dshot_deinit(void)
 
     s_initialized = false;
     s_armed = false;
+    s_sequence_state = DSHOT_SEQUENCE_IDLE;
+    s_sequence_repeats = 0u;
+    s_sequence_next_us = 0u;
 }
 
 bool dshot_send_raw_packet(uint8_t motor, uint16_t packet_value, bool telemetry)
@@ -410,23 +458,16 @@ bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
 
 bool dshot_arm(void)
 {
-    if (!s_initialized) {
+    if (!s_initialized || s_sequence_state != DSHOT_SEQUENCE_IDLE) {
         return false;
     }
 
-    const uint16_t stop_frame = dshot_build_frame(0u, false);
-
-    for (unsigned repeat = 0; repeat < 5u; ++repeat) {
-        for (uint8_t motor = 0; motor < DSHOT_MOTOR_COUNT; ++motor) {
-            if (!dshot_send_frame_to_sm(motor, stop_frame)) {
-                return false;
-            }
-        }
-        sleep_ms(20);
-    }
-
-    s_armed = true;
-    return true;
+    s_armed = false;
+    s_sequence_state = DSHOT_SEQUENCE_ARM;
+    s_sequence_repeats = 0u;
+    s_sequence_next_us = 0u;
+    dshot_service(); /* primera repeticion inmediata */
+    return s_sequence_state == DSHOT_SEQUENCE_ARM; /* inicio confirmado */
 }
 
 bool dshot_disarm(void)
@@ -435,19 +476,13 @@ bool dshot_disarm(void)
         return false;
     }
 
-    const uint16_t stop_frame = dshot_build_frame(0u, false);
-
-    for (unsigned repeat = 0; repeat < 5u; ++repeat) {
-        for (uint8_t motor = 0; motor < DSHOT_MOTOR_COUNT; ++motor) {
-            if (!dshot_send_frame_to_sm(motor, stop_frame)) {
-                return false;
-            }
-        }
-        sleep_ms(20);
-    }
-
+    /* Desarmar tiene prioridad y cancela cualquier secuencia de armado. */
     s_armed = false;
-    return true;
+    s_sequence_state = DSHOT_SEQUENCE_DISARM;
+    s_sequence_repeats = 0u;
+    s_sequence_next_us = 0u;
+    dshot_service(); /* STOP inmediato; las cuatro repeticiones restantes siguen luego */
+    return s_sequence_state == DSHOT_SEQUENCE_DISARM;
 }
 
 bool dshot_is_armed(void)
