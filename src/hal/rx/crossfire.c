@@ -378,17 +378,14 @@ bool crsf_update(void) {
     }
 
     /*
-     * The ESP32 receiver keeps sending RC_CHANNELS during its ESP-NOW failsafe.
-     * Fresh RC frames alone therefore do not prove that the transmitter link is
-     * alive. Require recent LINK_STATISTICS with nonzero uplink link quality.
+     * Receiver presence is determined by fresh, CRC-valid RC_CHANNELS frames.
+     * LINK_STATISTICS is useful telemetry, but must not be an arming prerequisite:
+     * some compatible transmitters/receivers do not forward that frame.
      */
     const uint32_t now = time_us_32();
     const bool rc_fresh =
         (uint32_t)(now - crsf_state.last_packet_time) <= CRSF_FAILSAFE_TIMEOUT_US;
-    const bool link_stats_fresh = crsf_state.link_stats_valid &&
-        (uint32_t)(now - crsf_state.last_link_stats_time) <= CRSF_LINK_STATS_TIMEOUT_US;
-    crsf_state.is_connected = rc_fresh && link_stats_fresh &&
-                              (crsf_state.link_quality > 0u);
+    crsf_state.is_connected = rc_fresh;
     if (!crsf_state.is_connected) {
         memset(crsf_state.channels, 0, sizeof(crsf_state.channels));
     }
