@@ -116,7 +116,6 @@ int main() {
     const bool imu_detected = mpu_init(&cfg);
 
     mpu_enable_drdy();
-    mpu_enable_fifo();
 
     // La calibración del giro se hace dentro del bucle principal, se reintenta
     // sola y sin ella no se puede armar.
@@ -171,6 +170,9 @@ int main() {
 #endif
     char status_text[16] = "NO CALIB";
 
+    /* Activar y vaciar FIFO después de la inicialización de periféricos,
+     * justo antes del bucle: no acumular muestras sin atender durante el boot. */
+    mpu_enable_fifo();
     uint32_t drdy_seen = drdy_count;   // flancos ya atendidos
     uint8_t  group = 0;                // muestras FIFO de 8 kHz juntadas para el ciclo actual
     bool fifo_more_samples = false;
