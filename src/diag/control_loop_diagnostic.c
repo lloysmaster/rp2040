@@ -65,6 +65,9 @@ typedef struct {
     uint32_t max_block_samples;
     uint32_t max_drdy_pending;
     uint32_t skipped_callback_events;
+    uint32_t multi_event_batches;
+    uint32_t missed_control_ticks;
+    uint32_t total_service_gap_us, max_service_gap_us;
     uint32_t drdy_reads_performed;
     uint32_t stage_elapsed_us;
     uint32_t callback_count;
@@ -183,12 +186,20 @@ static void loop_diag_run_stage(float injected_hz,
                 make_timeout_time_us(LOOP_DIAG_DRDY_PERIOD_US));
             continue;
         }
-        last_drdy_us = time_us_32();
+        const uint32_t service_us = time_us_32();
+        const uint32_t service_gap_us = service_us - last_drdy_us;
+        last_drdy_us = service_us;
+        stats->total_service_gap_us += service_gap_us;
+        if (service_gap_us > stats->max_service_gap_us)
+            stats->max_service_gap_us = service_gap_us;
 
         const uint32_t pending = current - *drdy_seen;
         *drdy_seen += pending;
         if (pending > stats->max_drdy_pending) stats->max_drdy_pending = pending;
-        if (pending > 1u) stats->skipped_callback_events += pending - 1u;
+        if (pending > 1u) {
+            stats->skipped_callback_events += pending - 1u;
+            ++stats->multi_event_batches;
+        }
         ++stats->drdy_reads_performed;
 
         /*
@@ -198,7 +209,10 @@ static void loop_diag_run_stage(float injected_hz,
          * cadence aligned with the sensor's event timeline.
          */
         const uint32_t group_total = (uint32_t)(*decimation_group) + pending;
-        const bool control_due = group_total >= LOOP_DECIMATION;
+        const uint32_t control_ticks_due = group_total / LOOP_DECIMATION;
+        if (control_ticks_due > 1u)
+            stats->missed_control_ticks += control_ticks_due - 1u;
+        const bool control_due = control_ticks_due != 0u;
         *decimation_group = (uint8_t)(group_total % LOOP_DECIMATION);
 
         const uint32_t read_start = time_us_32();
@@ -479,8 +493,16 @@ static void loop_diag_report_stage(const char *name,
                      (double)stats->total_crsf_us / count, (unsigned long)stats->max_crsf_us,
                      (unsigned long)stats->crsf_update_calls,
                      (unsigned long)stats->crsf_valid_frames);
-    loop_diag_printf("DRDY max pending=%lu (one acquisition is performed per pending batch)\r\n",
-                     (unsigned long)stats->max_drdy_pending);
+    loop_diag_printf("DRDY batches=%lu; multi-event batches=%lu; skipped DRDY samples=%lu (%.2f%%); missed control ticks=%lu; max pending=%lu; service gap avg/max=%lu/%lu us\\r\\n",
+                     (unsigned long)stats->drdy_reads_performed,
+                     (unsigned long)stats->multi_event_batches,
+                     (unsigned long)stats->skipped_callback_events,
+                     skipped_percent,
+                     (unsigned long)stats->missed_control_ticks,
+                     (unsigned long)stats->max_drdy_pending,
+                     (unsigned long)(stats->drdy_reads_performed != 0u
+                         ? stats->total_service_gap_us / stats->drdy_reads_performed : 0u),
+                     (unsigned long)stats->max_service_gap_us);
 
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         if (stats->active_samples[axis] != 0u && stats->input_sq_q8[axis] != 0u) {
@@ -521,7 +543,8 @@ void control_loop_diagnostic_run(void)
                      (unsigned)LOOP_FREQ_HZ, (unsigned)TARGET_LOOP_US,
                      (unsigned)DYN_SDFT_WINDOW);
     loop_diag_printf("Real MPU + live CRSF DMA parser (synthetic full-range RC sweep to force rate-table cache misses) + injected gyro tones. DShot is NOT initialized.\r\n");
-    loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\r\n");
+    loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\\r\\n");
+    loop_diag_printf("Tone sweep includes 300/325/375/400/420 Hz and 425 Hz (above configured max) to characterize SDFT bias and range rejection.\\r\\n");
     loop_diag_printf("Dynamic Notch: %u..%u Hz, Q=%.2f, update every %u samples, threshold %.3f rad/s.\r\n",
                      (unsigned)DYNAMIC_NOTCH_MIN_HZ,
                      (unsigned)DYNAMIC_NOTCH_MAX_HZ,
@@ -573,7 +596,13 @@ void control_loop_diagnostic_run(void)
         {"RPM_MAX_LOAD", 0.0f, true},
         {"TONE_180", 180.0f, false},
         {"TONE_250", 250.0f, false},
-        {"TONE_350", 350.0f, false}
+        {"TONE_300", 300.0f, false},
+        {"TONE_325", 325.0f, false},
+        {"TONE_350", 350.0f, false},
+        {"TONE_375", 375.0f, false},
+        {"TONE_400", 400.0f, false},
+        {"TONE_420", 420.0f, false},
+        {"TONE_425_OUT_OF_RANGE", 425.0f, false}
     };
     static const float synthetic_motor_hz[4] = {87.0f, 93.0f, 101.0f, 109.0f};
 
