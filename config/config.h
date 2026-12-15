@@ -495,7 +495,7 @@ _Static_assert(
 #define ARM_DSHOT_DIAGNOSTIC_MODE 0 // 1 = RC sintetico + salidas simuladas + telemetria ESC individual
 #endif
 #ifndef ARMING_RUNTIME_DIAGNOSTIC
-#define ARMING_RUNTIME_DIAGNOSTIC 0 // 1 = registra el armado REAL por USB CDC, sin alterar la logica de vuelo
+#define ARMING_RUNTIME_DIAGNOSTIC 1 // 1 = registra el armado REAL por USB CDC, sin alterar la logica de vuelo
 #endif
 #if ARMING_RUNTIME_DIAGNOSTIC && (CONTROL_LOOP_DIAGNOSTIC_MODE || FILTER_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE)
 #error "ARMING_RUNTIME_DIAGNOSTIC requiere el firmware de vuelo normal"
