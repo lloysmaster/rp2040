@@ -298,11 +298,12 @@ int main() {
                 // Paso de integracion real entre ciclos de control: dar por hecho el
                 // nominal falsea la deriva, los angulos integrados y las ganancias I.
                 const uint32_t sample_us = time_us_32();
-                float dt_s = (float)(sample_us - last_sample_us) * 1e-6f;
                 last_sample_us = sample_us;
-                if (dt_s <= 0.0f || dt_s > LOOP_MAX_DT_S) {
-                    dt_s = NOMINAL_LOOP_DT_S; // primera muestra o pausa anormal
-                }
+                /* Cada grupo FIFO representa exactamente LOOP_DECIMATION
+                 * muestras del MPU: el dt del control es el periodo del
+                 * sensor, no el tiempo de servicio (que puede ser menor al
+                 * drenar una cola acumulada). */
+                const float dt_s = NOMINAL_LOOP_DT_S;
 
                 
 

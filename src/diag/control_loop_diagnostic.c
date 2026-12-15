@@ -272,11 +272,9 @@ static void loop_diag_run_stage(float injected_hz,
         sample_acquisition_us = 0u;
 
         const uint32_t sample_us = time_us_32();
-        float dt_s = (float)(sample_us - *last_sample_us) * 1.0e-6f;
         *last_sample_us = sample_us;
-        if (dt_s <= 0.0f || dt_s > LOOP_MAX_DT_S) {
-            dt_s = NOMINAL_LOOP_DT_S;
-        }
+        /* Four FIFO packets represent one fixed 2 kHz control interval. */
+        const float dt_s = NOMINAL_LOOP_DT_S;
 
         q16_16 gyro_test[3];
         float tone_sample_sin[3] = {0.0f, 0.0f, 0.0f};
