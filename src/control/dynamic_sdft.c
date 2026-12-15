@@ -2,7 +2,6 @@
 
 #include <stddef.h>
 #include <string.h>
-#include <math.h>
 #include "pico.h"
 
 /* exp(-j * 2*pi*k/N), Q2.30, for N=72 and bins 4..16.
@@ -123,29 +122,31 @@ bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdf
     if (best_mag == 0u) return false;
 
     /*
-     * Interpolate the peak in log-power space. A rectangular-window SDFT
-     * produces a Dirichlet-shaped lobe; fitting raw power biases the peak
-     * toward the nearest bin. Log interpolation is less biased for tones
-     * between bins. Keep the fit bounded and reject non-concave triplets.
+     * Estimate the fractional-bin offset from the ratio of the adjacent
+     * magnitudes. For a rectangular-window DFT, the SDFT peak follows a
+     * Dirichlet lobe. The ratio of its two adjacent samples gives:
+     *
+     *   r = A(left) / A(right)
+     *   tan(pi * fraction / N) = tan(pi / N) * (1-r) / (1+r)
+     *
+     * Since |pi*fraction/N| <= pi/(2N), atan(x) ~= x with negligible
+     * error here (< 0.00008 bin at |fraction|=0.5 for N=72). This avoids
+     * three logf calls and the bias of a parabola fitted to raw power.
+     * Clamp the result to the nearest-bin interval.
      */
     int32_t fraction_q16 = 0;
-    if (best > 0u && best + 1u < DYN_SDFT_BIN_COUNT) {
-        const float m0 = (float)mags[best - 1u];
-        const float m1 = (float)mags[best];
-        const float m2 = (float)mags[best + 1u];
-        if (m0 > 0.0f && m1 > 0.0f && m2 > 0.0f) {
-            const float l0 = logf(m0);
-            const float l1 = logf(m1);
-            const float l2 = logf(m2);
-            const float denominator = l0 - 2.0f * l1 + l2;
-            if (denominator < -1.0e-6f) {
-                float fraction = 0.5f * (l0 - l2) / denominator;
-                if (fraction > 0.5f) fraction = 0.5f;
-                if (fraction < -0.5f) fraction = -0.5f;
-                fraction_q16 = (int32_t)(fraction * 65536.0f +
-                                         (fraction >= 0.0f ? 0.5f : -0.5f));
-            }
-        }
+    if (best > 0u && best + 1u < DYN_SDFT_BIN_COUNT &&
+        mags[best - 1u] != 0u && mags[best + 1u] != 0u) {
+        const float left_right_ratio =
+            sqrtf((float)mags[best - 1u] / (float)mags[best + 1u]);
+        const float fraction =
+            1.0006351f * (1.0f - left_right_ratio) /
+            (1.0f + left_right_ratio);
+        float bounded_fraction = fraction;
+        if (bounded_fraction > 0.5f) bounded_fraction = 0.5f;
+        if (bounded_fraction < -0.5f) bounded_fraction = -0.5f;
+        fraction_q16 = (int32_t)(bounded_fraction * 65536.0f +
+                                 (bounded_fraction >= 0.0f ? 0.5f : -0.5f));
     }
 
     const uint32_t bin_q16 =
