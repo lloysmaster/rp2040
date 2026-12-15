@@ -467,7 +467,7 @@ bool dshot_arm(void)
     s_sequence_repeats = 0u;
     s_sequence_next_us = 0u;
     dshot_service(); /* primera repeticion inmediata */
-    return true;     /* la secuencia termina de forma asincrona */
+    return s_sequence_state == DSHOT_SEQUENCE_ARM; /* inicio confirmado */
 }
 
 bool dshot_disarm(void)
@@ -482,7 +482,7 @@ bool dshot_disarm(void)
     s_sequence_repeats = 0u;
     s_sequence_next_us = 0u;
     dshot_service(); /* STOP inmediato; las cuatro repeticiones restantes siguen luego */
-    return true;
+    return s_sequence_state == DSHOT_SEQUENCE_DISARM;
 }
 
 bool dshot_is_armed(void)
