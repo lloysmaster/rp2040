@@ -178,6 +178,9 @@ int main() {
     uint16_t msp_motor_test_values[4] = {1000u, 1000u, 1000u, 1000u};
 
     bool imu_fault = false;
+#if ARMING_RUNTIME_DIAGNOSTIC
+    static bool imu_fault_diag_prev = false;
+#endif
 
     bool cal_running = false;
     mpu_cal_status_t cal_last_status = MPU_CAL_RUNNING;
@@ -336,6 +339,12 @@ int main() {
                     attitude_estimate_accel_sum[axis] = 0;
                     attitude_estimate_gyro_sum[axis] = 0;
                 }
+#if ARMING_RUNTIME_DIAGNOSTIC
+                ARM_DIAG_LOG("[IMU FAULT EVENT] reason=FIFO_OVERFLOW pending=%lu samples_read=%u group=%u drdy=%lu seen=%lu\\r\\n",
+                    (unsigned long)pending_at_read, (unsigned)samples_read,
+                    (unsigned)group, (unsigned long)drdy_count,
+                    (unsigned long)drdy_seen);
+#endif
                 imu_fault = true; /* pérdida de muestras: fail-safe */
             } else {
                 group = (uint8_t)(group + samples_read);
@@ -444,12 +453,37 @@ int main() {
             }
         }
 
-        const bool imu_stale = (time_us_32() - last_sample_us) > IMU_TIMEOUT_US;
+        const uint32_t imu_age_us = time_us_32() - last_sample_us;
+        const bool imu_stale = imu_age_us > IMU_TIMEOUT_US;
         if (imu_stale) {
+#if ARMING_RUNTIME_DIAGNOSTIC
+            if (!imu_fault) {
+                ARM_DIAG_LOG("[IMU FAULT EVENT] reason=STALE age_us=%lu limit_us=%u pending=%lu drdy=%lu seen=%lu fifo_more=%u waiting=%u group=%u\\r\\n",
+                    (unsigned long)imu_age_us, (unsigned)IMU_TIMEOUT_US,
+                    (unsigned long)(drdy_count - drdy_seen),
+                    (unsigned long)drdy_count, (unsigned long)drdy_seen,
+                    fifo_more_samples ? 1u : 0u,
+                    fifo_waiting_for_drdy ? 1u : 0u, (unsigned)group);
+            }
+#endif
             imu_fault = true;
         } else if (rc_data->channels[RC_CHANNEL_ARM] <= PREARM_ARM_SWITCH_MIN) {
+#if ARMING_RUNTIME_DIAGNOSTIC
+            if (imu_fault) {
+                ARM_DIAG_LOG("[IMU FAULT CLEAR] reason=ARM_SWITCH_LOW age_us=%lu\\r\\n",
+                    (unsigned long)imu_age_us);
+            }
+#endif
             imu_fault = false;   // solo se libera con el switch en desarmado
         }
+#if ARMING_RUNTIME_DIAGNOSTIC
+        if (imu_fault != imu_fault_diag_prev) {
+            ARM_DIAG_LOG("[IMU FAULT STATE] active=%u stale=%u age_us=%lu\\r\\n",
+                imu_fault ? 1u : 0u, imu_stale ? 1u : 0u,
+                (unsigned long)imu_age_us);
+            imu_fault_diag_prev = imu_fault;
+        }
+#endif
 
         // Condiciones de armado (las mismas que usan los diagnósticos). Tras
         // arrancar o tras una falla hay que ver el switch abajo antes de armar.
