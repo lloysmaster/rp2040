@@ -31,10 +31,12 @@
 #define LOOP_DIAG_HIST_BINS             1025u
 
 static volatile uint32_t loop_diag_drdy_count;
+static volatile uint32_t loop_diag_last_drdy_edge_us;
 
 static void __not_in_flash_func(loop_diag_gpio_callback)(uint gpio, uint32_t events)
 {
     if (gpio == MPU_PIN_DRDY && (events & GPIO_IRQ_EDGE_RISE)) {
+        loop_diag_last_drdy_edge_us = time_us_32();
         ++loop_diag_drdy_count;
     }
 }
@@ -68,6 +70,7 @@ typedef struct {
     uint32_t multi_event_batches;
     uint32_t missed_control_ticks;
     uint32_t total_service_gap_us, max_service_gap_us;
+    uint32_t total_drdy_latency_us, max_drdy_latency_us;
     uint32_t drdy_reads_performed;
     uint32_t stage_elapsed_us;
     uint32_t callback_count;
@@ -187,6 +190,10 @@ static void loop_diag_run_stage(float injected_hz,
             continue;
         }
         const uint32_t service_us = time_us_32();
+        const uint32_t edge_us = loop_diag_last_drdy_edge_us;
+        const uint32_t drdy_latency_us = service_us - edge_us;
+        stats->total_drdy_latency_us += drdy_latency_us;
+        if (drdy_latency_us > stats->max_drdy_latency_us) stats->max_drdy_latency_us = drdy_latency_us;
         const uint32_t service_gap_us = service_us - last_drdy_us;
         last_drdy_us = service_us;
         stats->total_service_gap_us += service_gap_us;
@@ -503,6 +510,24 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)(stats->drdy_reads_performed != 0u
                          ? stats->total_service_gap_us / stats->drdy_reads_performed : 0u),
                      (unsigned long)stats->max_service_gap_us);
+    loop_diag_printf("DRDY edge-to-service latency avg/max=%lu/%lu us\\r\\n",
+                     (unsigned long)(stats->drdy_reads_performed != 0u ? stats->total_drdy_latency_us / stats->drdy_reads_performed : 0u),
+                     (unsigned long)stats->max_drdy_latency_us);
+    mpu_acquisition_diag_t acquisition_diag;
+    mpu_acquisition_diag_get(&acquisition_diag);
+    loop_diag_printf("MPU SPI/DMA reads=%lu total/max=%lu/%lu us; gyro accumulate=%lu calls total/max=%lu/%lu us; IMU accumulate=%lu calls total/max=%lu/%lu us; conversion=%lu calls total/max=%lu/%lu us\\r\\n",
+                     (unsigned long)acquisition_diag.spi_read_calls,
+                     (unsigned long)acquisition_diag.spi_read_total_us,
+                     (unsigned long)acquisition_diag.spi_read_max_us,
+                     (unsigned long)acquisition_diag.gyro_accumulate_calls,
+                     (unsigned long)acquisition_diag.gyro_accumulate_total_us,
+                     (unsigned long)acquisition_diag.gyro_accumulate_max_us,
+                     (unsigned long)acquisition_diag.imu_accumulate_calls,
+                     (unsigned long)acquisition_diag.imu_accumulate_total_us,
+                     (unsigned long)acquisition_diag.imu_accumulate_max_us,
+                     (unsigned long)acquisition_diag.convert_calls,
+                     (unsigned long)acquisition_diag.convert_total_us,
+                     (unsigned long)acquisition_diag.convert_max_us);
 
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         if (stats->active_samples[axis] != 0u && stats->input_sq_q8[axis] != 0u) {
@@ -617,6 +642,7 @@ void control_loop_diagnostic_run(void)
         }
         loop_diag_stats_t stats;
         memset(&stats, 0, sizeof(stats));
+        mpu_acquisition_diag_reset();
         memset(loop_diag_control_hist, 0, sizeof(loop_diag_control_hist));
         memset(loop_diag_total_hist, 0, sizeof(loop_diag_total_hist));
         loop_diag_printf("\r\nCollecting stage %s (%lu control samples)...\r\n",
