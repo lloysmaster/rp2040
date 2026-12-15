@@ -189,6 +189,7 @@ static void loop_diag_run_stage(float injected_hz,
     uint32_t samples = 0u;
     bool timeout = false;
     bool fifo_overflow_detected = false;
+    bool fifo_more_samples = false;
     uint32_t crsf_interval_us = 0u;
     uint32_t crsf_interval_calls = 0u;
     uint32_t crsf_interval_frames = 0u;
