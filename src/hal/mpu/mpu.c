@@ -579,9 +579,16 @@ uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
     if (available_samples != NULL) *available_samples = 0u;
     if (max_samples == 0u) return 0u;
 
-    /* INT_STATUS se limpia al leerlo. Ante overflow, los datos más antiguos
-     * ya se perdieron: vaciar el FIFO y descartar el promedio parcial. */
+    /* INT_STATUS se limpia al leerlo. Ante overflow, descartar el FIFO
+     * y el promedio parcial: los paquetes antiguos ya no son confiables. */
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    uint32_t stage_us = time_us_32();
+#endif
     const uint8_t int_status = mpu_read_config(MPU_REG_INT_STATUS);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    g_acquisition_diag.fifo_status_total_us += time_us_32() - stage_us;
+    ++g_acquisition_diag.fifo_status_calls;
+#endif
     if ((int_status & 0x10u) != 0u) {
         mpu_write(MPU_REG_USER_CTRL, 0x44u);
         mpu_write(MPU_REG_USER_CTRL, 0x40u);
@@ -593,28 +600,52 @@ uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
         return 0u;
     }
 
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    stage_us = time_us_32();
+#endif
     uint8_t count_raw[2] = {0u, 0u};
     mpu_read(MPU_REG_FIFO_COUNT_H, count_raw, 2u);
-    const uint16_t fifo_bytes = (uint16_t)(((uint16_t)count_raw[0] << 8) |
-                                            count_raw[1]);
-    uint16_t available_total = fifo_bytes / MPU_FIFO_PACKET_SIZE;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    g_acquisition_diag.fifo_count_total_us += time_us_32() - stage_us;
+    ++g_acquisition_diag.fifo_count_calls;
+#endif
+    const uint16_t fifo_bytes = (uint16_t)(((uint16_t)count_raw[0] << 8) | count_raw[1]);
+    const uint16_t available_total = fifo_bytes / MPU_FIFO_PACKET_SIZE;
     if (available_samples != NULL)
         *available_samples = (uint8_t)(available_total > 255u ? 255u : available_total);
     uint16_t available = available_total;
     if (available > max_samples) available = max_samples;
+    /* mpu_read() accepts an 8-bit transfer length: 18 complete packets fit
+     * in one 252-byte SPI/DMA burst. The public caller normally requests 4. */
+    if (available > 18u) available = 18u;
 
-    for (uint16_t sample = 0u; sample < available; ++sample) {
-        uint8_t raw[MPU_FIFO_PACKET_SIZE];
-        int16_t gyro_raw[3];
-        mpu_read(MPU_REG_FIFO_R_W, raw, MPU_FIFO_PACKET_SIZE);
-        mpu_decode_raw(raw, g_accel_last);
-        mpu_decode_raw(&raw[8], gyro_raw); /* bytes 6..7 = temperatura */
-        for (uint8_t axis = 0u; axis < 3u; ++axis) {
-            g_gyro_sum[axis] += gyro_raw[axis];
-            g_accel_sum[axis] += g_accel_last[axis];
+    if (available != 0u) {
+        uint8_t raw[18u * MPU_FIFO_PACKET_SIZE];
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        stage_us = time_us_32();
+#endif
+        mpu_read(MPU_REG_FIFO_R_W, raw, (uint8_t)(available * MPU_FIFO_PACKET_SIZE));
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        g_acquisition_diag.fifo_data_total_us += time_us_32() - stage_us;
+        ++g_acquisition_diag.fifo_data_calls;
+        stage_us = time_us_32();
+#endif
+        for (uint16_t sample = 0u; sample < available; ++sample) {
+            const uint8_t *packet = &raw[sample * MPU_FIFO_PACKET_SIZE];
+            int16_t gyro_raw[3];
+            mpu_decode_raw(packet, g_accel_last);
+            mpu_decode_raw(&packet[8], gyro_raw); /* bytes 6..7 = temperatura */
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                g_gyro_sum[axis] += gyro_raw[axis];
+                g_accel_sum[axis] += g_accel_last[axis];
+            }
+            ++g_accel_count;
+            ++g_sum_count;
         }
-        ++g_accel_count;
-        ++g_sum_count;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        g_acquisition_diag.fifo_decode_total_us += time_us_32() - stage_us;
+        g_acquisition_diag.fifo_packets += available;
+#endif
     }
 
     if (more_samples != NULL) {
