@@ -51,6 +51,11 @@ int main() {
              ok ? "INIT OK" : "INIT FAIL");
 
     if (ok) {
+        /* Esperar el burst inicial sin impedir que avance su estado. */
+        while (dshot_sequence_busy()) {
+            dshot_service();
+            sleep_ms(1);
+        }
         // Mismo pitido que main.c
         for (int k = 0; k < 3; ++k) {
             dshot_send_command(DSHOT_CMD_BEEP1);
@@ -73,6 +78,7 @@ int main() {
     absolute_time_t next = get_absolute_time();
 
     while (true) {
+        dshot_service();
         crsf_update();
 
         const uint32_t t = to_ms_since_boot(get_absolute_time()) - t_start;
@@ -88,21 +94,24 @@ int main() {
                 spin_state = spin_buf;
             } else {
                 if (!spin_armed) {
-                    spin_armed = true;
-                    dshot_arm();   // bloquea ~100 ms con tramas de stop
+                    spin_armed = dshot_arm();
                 }
-                const uint32_t tt = t - SPIN_LEAD_MS;
-                const uint32_t slot = tt / SPIN_PERIOD_MS;
-                if (slot < 4u) {
-                    if ((tt % SPIN_PERIOD_MS) < SPIN_ON_MS) {
-                        active = (int)slot;
-                        snprintf(spin_buf, sizeof(spin_buf), "SPIN M%d", (int)slot + 1);
-                    } else {
-                        snprintf(spin_buf, sizeof(spin_buf), "SPIN PAUSE");
-                    }
-                    spin_state = spin_buf;
+                if (!dshot_is_armed()) {
+                    spin_state = "ARMING";
                 } else {
-                    spin_state = "SPIN DONE";
+                    const uint32_t tt = t - SPIN_LEAD_MS;
+                    const uint32_t slot = tt / SPIN_PERIOD_MS;
+                    if (slot < 4u) {
+                        if ((tt % SPIN_PERIOD_MS) < SPIN_ON_MS) {
+                            active = (int)slot;
+                            snprintf(spin_buf, sizeof(spin_buf), "SPIN M%d", (int)slot + 1);
+                        } else {
+                            snprintf(spin_buf, sizeof(spin_buf), "SPIN PAUSE");
+                        }
+                        spin_state = spin_buf;
+                    } else {
+                        spin_state = "SPIN DONE";
+                    }
                 }
             }
         }
@@ -110,7 +119,7 @@ int main() {
         (void)spin_armed;
 
         // Una trama por motor cada 1 ms (stop salvo el motor de prueba).
-        if (ok) {
+        if (ok && !dshot_sequence_busy()) {
             for (int m = 0; m < 4; ++m) {
                 dshot_set_throttle((uint8_t)m, (m == active) ? (uint16_t)DIAG_DSHOT_SPIN_THROTTLE : 0u);
             }
