@@ -153,8 +153,11 @@ int main() {
     bool imu_fault = false;
 
     bool cal_running = false;
+    mpu_cal_status_t cal_last_status = MPU_CAL_RUNNING;
     uint32_t cal_wait_t0 = time_us_32();
     bool switch_seen_low = false;
+    uint8_t status_diag_slot = 0u;
+    uint32_t status_diag_t0 = time_us_32();
     prearm_reason_t prearm = PREARM_CAL;
 
     // Aviso de calibración lista: dos tonos distintos de BEEP1, sin dejar de
@@ -387,6 +390,7 @@ int main() {
                         cal_running = true;
                     }
                     const mpu_cal_status_t st = mpu_cal_feed();
+                    cal_last_status = st;
                     if (st != MPU_CAL_RUNNING) {
                         cal_running = false;
                         if (st == MPU_CAL_OK) {
@@ -789,14 +793,62 @@ int main() {
             msp_usb_publish_snapshot(&msp_snapshot);
 
             telemetry_set_armed(esc_armed);
-            snprintf(status_text, sizeof(status_text), "%s", prearm_text(prearm, false));
+            if (!esc_armed) {
+                const uint32_t status_now = time_us_32();
+                if ((uint32_t)(status_now - status_diag_t0) >= 500000u) {
+                    status_diag_t0 = status_now;
+                    status_diag_slot = (uint8_t)((status_diag_slot + 1u) % 6u);
+                }
+                switch (status_diag_slot) {
+                    case 0u:
+                        snprintf(status_text, sizeof(status_text), "%s", prearm_text(prearm, false));
+                        break;
+                    case 1u:
+                        if (rc_data->is_connected) {
+                            snprintf(status_text, sizeof(status_text), "CH5=%u",
+                                     (unsigned)rc_data->channels[RC_CHANNEL_ARM]);
+                        } else {
+                            snprintf(status_text, sizeof(status_text), "CH5=NO RC");
+                        }
+                        break;
+                    case 2u:
+                        snprintf(status_text, sizeof(status_text), "ARM=%s LOW=%u",
+                                 pin.arm_switch ? "HI" : "LO",
+                                 switch_seen_low ? 1u : 0u);
+                        break;
+                    case 3u:
+                        snprintf(status_text, sizeof(status_text), "R%u I%u C%u D%u",
+                                 pin.rc_connected ? 1u : 0u,
+                                 pin.imu_ok ? 1u : 0u,
+                                 pin.cal_ok ? 1u : 0u,
+                                 pin.dshot_ok ? 1u : 0u);
+                        break;
+                    case 4u:
+                        snprintf(status_text, sizeof(status_text), "THR=%u",
+                                 (unsigned)rc_data->channels[RC_CHANNEL_THROTTLE]);
+                        break;
+                    default: {
+                        const char *cal_text = "WAIT";
+                        switch (cal_last_status) {
+                            case MPU_CAL_OK:           cal_text = "OK"; break;
+                            case MPU_CAL_FAIL_MOTION:  cal_text = "MOTION"; break;
+                            case MPU_CAL_FAIL_ROTATION:cal_text = "ROTATE"; break;
+                            case MPU_CAL_FAIL_ACCEL:   cal_text = "ACCEL"; break;
+                            case MPU_CAL_RUNNING:      cal_text = pin.cal_ok ? "OK" : "WAIT"; break;
+                            default:                   cal_text = "?"; break;
+                        }
+                        snprintf(status_text, sizeof(status_text), "CAL:%s", cal_text);
+                        break;
+                    }
+                }
 #if DSHOT_BIDIRECTIONAL
-            if (motor_failed != 0) {
-                snprintf(status_text, sizeof(status_text), "M%d NO GIRO", motor_failed);
-            } else if (esc_silent != 0 && prearm == PREARM_NONE) {
-                snprintf(status_text, sizeof(status_text), "ESC M%d MUDO", esc_silent);
-            }
+                if (motor_failed != 0) {
+                    snprintf(status_text, sizeof(status_text), "M%d NO GIRO", motor_failed);
+                } else if (esc_silent != 0 && prearm == PREARM_NONE) {
+                    snprintf(status_text, sizeof(status_text), "ESC M%d MUDO", esc_silent);
+                }
 #endif
+            }
             telemetry_set_status(status_text);
             telemetry_update();
 
