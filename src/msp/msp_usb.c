@@ -1778,11 +1778,18 @@ void msp_usb_core1(void)
     usb_ready = true;
 #if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE || ARMING_RUNTIME_DIAGNOSTIC
     /* Raw CDC text is enabled only in the isolated diagnostic firmware. */
+    bool diag_usb_was_connected = false;
     for (;;) {
         tud_task();
         __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
         const bool connected = tud_cdc_n_connected(0u);
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
+#if ARMING_RUNTIME_DIAGNOSTIC
+        if (connected && !diag_usb_was_connected) {
+            (void)msp_usb_diag_write("[USB] CDC connected; diagnostic output active\\r\\n");
+        }
+#endif
+        diag_usb_was_connected = connected;
         consume_diag_usb_text();
         tight_loop_contents();
     }
