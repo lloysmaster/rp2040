@@ -780,10 +780,15 @@ int main() {
                     }
 
         
-        // El ritmo lo marca el sensor: esperar el próximo DRDY, con timeout
-        // para poder detectar una falla de la IMU.
+        // Esperar hasta reunir el siguiente grupo de decimacion, no solo
+        // hasta el primer flanco. De lo contrario, al conservar DRDY sin
+        // confirmar, el bucle giraria en vacio entre el 1.er y 4.o paquete.
+        // Si el FIFO ya tiene backlog, volver inmediatamente a drenarlo.
+        const uint8_t wait_needed = (uint8_t)(LOOP_DECIMATION - group);
         absolute_time_t limite = make_timeout_time_us(DRDY_WAIT_US);
-        while (drdy_count == drdy_seen && !best_effort_wfe_or_timeout(limite)) { }
+        while ((drdy_count - drdy_seen) < wait_needed &&
+               !fifo_more_samples &&
+               !best_effort_wfe_or_timeout(limite)) { }
     }
 
     return 0;
