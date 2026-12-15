@@ -510,12 +510,12 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)(stats->drdy_reads_performed != 0u
                          ? stats->total_service_gap_us / stats->drdy_reads_performed : 0u),
                      (unsigned long)stats->max_service_gap_us);
-    loop_diag_printf("DRDY edge-to-service latency avg/max=%lu/%lu us\\r\\n",
+    loop_diag_printf("DRDY edge-to-service latency avg/max=%lu/%lu us\r\n",
                      (unsigned long)(stats->drdy_reads_performed != 0u ? stats->total_drdy_latency_us / stats->drdy_reads_performed : 0u),
                      (unsigned long)stats->max_drdy_latency_us);
     mpu_acquisition_diag_t acquisition_diag;
     mpu_acquisition_diag_get(&acquisition_diag);
-    loop_diag_printf("MPU SPI/DMA reads=%lu total/max=%lu/%lu us; gyro accumulate=%lu calls total/max=%lu/%lu us; IMU accumulate=%lu calls total/max=%lu/%lu us; conversion=%lu calls total/max=%lu/%lu us\\r\\n",
+    loop_diag_printf("MPU SPI/DMA reads=%lu total/max=%lu/%lu us; gyro accumulate (SPI included)=%lu calls total/max=%lu/%lu us; IMU accumulate (SPI included)=%lu calls total/max=%lu/%lu us; conversion=%lu calls total/max=%lu/%lu us\r\n",
                      (unsigned long)acquisition_diag.spi_read_calls,
                      (unsigned long)acquisition_diag.spi_read_total_us,
                      (unsigned long)acquisition_diag.spi_read_max_us,
