@@ -301,6 +301,7 @@ void mpu_read_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output) {
 // la ultima muestra del grupo: se actualiza a 1 kHz y no hace falta mas.
 static int32_t g_gyro_sum[3];
 static int32_t g_accel_sum[3];
+static uint8_t g_accel_count;
 static int16_t g_accel_last[3];
 static float g_avg_gyro[3];   // último promedio, en ejes del sensor y sin sesgo restado
 static uint8_t g_sum_count;
@@ -336,6 +337,7 @@ void __not_in_flash_func(mpu_accumulate_imu)(void) {
         g_gyro_sum[i] += gyro_raw[i];
         g_accel_sum[i] += g_accel_last[i];
     }
+    ++g_accel_count;
     ++g_sum_count;
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     const uint32_t elapsed_us = time_us_32() - diag_start_us;
@@ -350,6 +352,7 @@ void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_
     const uint32_t diag_start_us = time_us_32();
 #endif
     const uint8_t sample_count = g_sum_count ? g_sum_count : 1u;
+    const uint8_t accel_sample_count = g_accel_count ? g_accel_count : 1u;
     const float inv_n = 1.0f / (float)sample_count;
     const float inv_sensitivity = (1.0f / g_gyro_sensitivity) * DEG_TO_RAD_F;
 
@@ -367,7 +370,7 @@ void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_
     gyro_output[1] = float_to_q16(-(avg_y - g_cal.gyro_bias_lsb[0]) * inv_sensitivity);
     gyro_output[2] = float_to_q16(-(avg_z - g_cal.gyro_bias_lsb[2]) * inv_sensitivity);
     for (int i = 0; i < 3; ++i)
-        g_accel_last[i] = (int16_t)(g_accel_sum[i] / sample_count);
+        g_accel_last[i] = (int16_t)(g_accel_sum[i] / accel_sample_count);
     mpu_accel_to_fixed(g_accel_last, accel_output);
 
     for (int i = 0; i < 3; ++i) {
@@ -375,6 +378,7 @@ void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_
         g_accel_sum[i] = 0;
     }
     g_sum_count = 0;
+    g_accel_count = 0u;
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     const uint32_t elapsed_us = time_us_32() - diag_start_us;
     ++g_acquisition_diag.convert_calls;
@@ -562,6 +566,7 @@ void mpu_enable_fifo(void)
     g_gyro_sum[0] = g_gyro_sum[1] = g_gyro_sum[2] = 0;
     g_accel_sum[0] = g_accel_sum[1] = g_accel_sum[2] = 0;
     g_sum_count = 0u;
+    g_accel_count = 0u;
 }
 
 uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
@@ -581,7 +586,9 @@ uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
         mpu_write(MPU_REG_USER_CTRL, 0x44u);
         mpu_write(MPU_REG_USER_CTRL, 0x40u);
         g_gyro_sum[0] = g_gyro_sum[1] = g_gyro_sum[2] = 0;
+        g_accel_sum[0] = g_accel_sum[1] = g_accel_sum[2] = 0;
         g_sum_count = 0u;
+        g_accel_count = 0u;
         if (overflowed != NULL) *overflowed = true;
         return 0u;
     }
@@ -606,6 +613,7 @@ uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
             g_gyro_sum[axis] += gyro_raw[axis];
             g_accel_sum[axis] += g_accel_last[axis];
         }
+        ++g_accel_count;
         ++g_sum_count;
     }
 
