@@ -186,6 +186,9 @@ typedef struct {
     uint32_t gyro_accumulate_calls, gyro_accumulate_total_us, gyro_accumulate_max_us;
     uint32_t imu_accumulate_calls, imu_accumulate_total_us, imu_accumulate_max_us;
     uint32_t convert_calls, convert_total_us, convert_max_us;
+    uint32_t fifo_status_total_us, fifo_count_total_us;
+    uint32_t fifo_data_total_us, fifo_decode_total_us;
+    uint32_t fifo_status_calls, fifo_count_calls, fifo_data_calls, fifo_packets;
 } mpu_acquisition_diag_t;
 void mpu_acquisition_diag_reset(void);
 void mpu_acquisition_diag_get(mpu_acquisition_diag_t *out);
