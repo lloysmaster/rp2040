@@ -557,8 +557,8 @@ float mpu_get_nominal_gyro_sensitivity(void) {
 
 void mpu_enable_fifo(void)
 {
-    /* Cada paquete FIFO contiene ACCEL_X/Y/Z, TEMP y GYRO_X/Y/Z (14 bytes).
-     * Se habilitan accel + los tres ejes del gyro: FIFO_EN = 0x78.
+    /* FIFO_EN = 0x78 habilita ACCEL_X/Y/Z y GYRO_X/Y/Z, sin temperatura.
+     * Cada paquete FIFO contiene 12 bytes: accel (6) + gyro (6).
      * USER_CTRL bit 6 habilita el acceso al FIFO por SPI. */
     mpu_write(MPU_REG_FIFO_EN, 0x78u);
     mpu_write(MPU_REG_USER_CTRL, 0x44u); /* FIFO_EN + FIFO_RST */
@@ -638,7 +638,7 @@ uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
             const uint8_t *packet = &raw[sample * MPU_FIFO_PACKET_SIZE];
             int16_t gyro_raw[3];
             mpu_decode_raw(packet, g_accel_last);
-            mpu_decode_raw(&packet[8], gyro_raw); /* bytes 6..7 = temperatura */
+            mpu_decode_raw(&packet[6], gyro_raw); /* temperatura no incluida en FIFO_EN */
             for (uint8_t axis = 0u; axis < 3u; ++axis) {
                 g_gyro_sum[axis] += gyro_raw[axis];
                 g_accel_sum[axis] += g_accel_last[axis];
