@@ -271,7 +271,7 @@ int main() {
             bool fifo_overflow = false;
             const uint8_t needed = (uint8_t)(LOOP_DECIMATION - group);
             const uint8_t samples_read = mpu_fifo_accumulate_samples(
-                needed, &fifo_more_samples, &fifo_overflow);
+                needed, &fifo_more_samples, &fifo_overflow, NULL);
 
             if (fifo_overflow) {
                 group = 0u;
@@ -654,6 +654,8 @@ int main() {
             if (resync_imu) {
                 resync_imu = false;
                 drdy_seen = drdy_count;
+                mpu_enable_fifo(); /* discard samples accumulated during blocking operation */
+                fifo_more_samples = false;
                 group = 0;
                 last_sample_us = time_us_32();
                 imu_fault = false;
