@@ -60,6 +60,7 @@ add_executable(rp2040
                       src/control/dynamic_sdft.c
                       src/diag/filter_diagnostic.c
                       src/diag/control_loop_diagnostic.c
+                      src/diag/arm_dshot_diagnostic.c
                       src/control/gyro_filter.h
                       src/control/mixer.c
                       src/control/rpm_filter.h
