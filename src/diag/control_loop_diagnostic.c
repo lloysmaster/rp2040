@@ -227,6 +227,7 @@ static void loop_diag_run_stage(float injected_hz,
             if (service_gap_us > stats->max_service_gap_us)
                 stats->max_service_gap_us = service_gap_us;
 
+            ++stats->drdy_reads_performed;
             *drdy_seen += drdy.pending_count;
             if (drdy.pending_count > stats->max_drdy_pending)
                 stats->max_drdy_pending = drdy.pending_count;
@@ -246,7 +247,6 @@ static void loop_diag_run_stage(float injected_hz,
             needed, &more_samples, &fifo_overflow, &fifo_available);
         sample_acquisition_us += time_us_32() - read_start;
         ++stats->fifo_service_calls;
-        ++stats->drdy_reads_performed;
         stats->fifo_packets_read += samples_read;
         if (fifo_available > stats->max_fifo_backlog)
             stats->max_fifo_backlog = fifo_available;
