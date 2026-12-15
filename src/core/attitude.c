@@ -22,6 +22,18 @@ static pid_t roll_pid;
 static pid_t pitch_pid;
 static pid_t yaw_pid;
 static bool attitude_ready = false;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+static attitude_loop_timing_t attitude_loop_timing;
+#endif
+
+void attitude_get_loop_timing(attitude_loop_timing_t *timing) {
+    if (timing == NULL) return;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    *timing = attitude_loop_timing;
+#else
+    *timing = (attitude_loop_timing_t){0};
+#endif
+}
 static flight_mode_t current_mode = FLIGHT_MODE_STABILIZED;
 static pt1_t gyro_pt1[3];
 static biquad_t gyro_lpf2[3];
@@ -302,8 +314,18 @@ bool attitude_get_dynamic_notch_state(uint8_t axis, uint16_t *candidate_dhz,
 }
 
 static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    attitude_loop_timing = (attitude_loop_timing_t){0};
+    uint32_t stage_start_us;
+#endif
 #if DSHOT_BIDIRECTIONAL
-    rpm_filter_update(&rpm_filter);   // recalcula un notch por llamada
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    stage_start_us = time_us_32();
+#endif
+    rpm_filter_update(&rpm_filter);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    attitude_loop_timing.rpm_update_us = time_us_32() - stage_start_us;
+#endif
 #endif
     q16_16 filter_input[3];
 
@@ -311,18 +333,39 @@ static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         q16_16 v = gyro[axis];
 #if DSHOT_BIDIRECTIONAL
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        stage_start_us = time_us_32();
+#endif
         v = rpm_filter_apply(&rpm_filter, axis, v);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        attitude_loop_timing.rpm_apply_us += time_us_32() - stage_start_us;
+#endif
 #endif
         filter_input[axis] = v;
 #if DYNAMIC_NOTCH_ENABLED
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        stage_start_us = time_us_32();
+#endif
         dyn_sdft_push(&dynamic_sdft[axis], v);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        attitude_loop_timing.sdft_push_us += time_us_32() - stage_start_us;
+#endif
 #endif
     }
 
 #if DYNAMIC_NOTCH_ENABLED
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    stage_start_us = time_us_32();
+#endif
     dynamic_notch_update();
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    attitude_loop_timing.sdft_scan_us = time_us_32() - stage_start_us;
+#endif
 #endif
 
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    stage_start_us = time_us_32();
+#endif
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         q16_16 v = filter_input[axis];
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
@@ -343,6 +386,9 @@ static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
             &gyro_lpf2[axis], pt1_apply(&gyro_pt1[axis], v));
         filtered_q[axis] = (current_mode == FLIGHT_MODE_KALMAN) ? gyro[axis] : lp;
     }
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    attitude_loop_timing.gyro_filter_us = time_us_32() - stage_start_us;
+#endif
 }
 
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
@@ -645,12 +691,18 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
 
     /* One reciprocal per control sample, shared by all three D terms. */
     const float d_scale_hz = 1.0f / dt_s;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t pid_start_us = time_us_32();
+#endif
     output->roll_output = (int32_t)pid_update_fixed(
         &roll_pid, desired_roll, roll_rate, filtered_q[0], dt_s, d_scale_hz);
     output->pitch_output = (int32_t)pid_update_fixed(
         &pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s, d_scale_hz);
     output->yaw_output = (int32_t)pid_update_fixed(
         &yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s, d_scale_hz);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    attitude_loop_timing.pid_us = time_us_32() - pid_start_us;
+#endif
 
     const uint16_t throttle_min = CRSF_CHANNEL_MIN;
     const uint16_t throttle_max = CRSF_CHANNEL_MAX;
