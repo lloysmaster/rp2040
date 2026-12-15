@@ -3,6 +3,11 @@
 #include "hardware/dma.h"
 #include "math/fixed_point.h"
 #include "config/config.h"
+
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#include "pico/time.h"
+static mpu_acquisition_diag_t g_acquisition_diag;
+#endif
 #include <math.h>
 
 static mpu_config_t *g_cfg;
@@ -181,6 +186,9 @@ void mpu_write(uint8_t reg, uint8_t data) {
 }
 
 void __not_in_flash_func(mpu_read)(uint8_t reg, uint8_t *buf, uint8_t len) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t diag_start_us = time_us_32();
+#endif
     uint8_t addr = reg | 0x80; // MSB 1 para lectura
     
     gpio_put(g_cfg->pin_cs, 0);
@@ -231,6 +239,12 @@ void __not_in_flash_func(mpu_read)(uint8_t reg, uint8_t *buf, uint8_t len) {
     dma_channel_wait_for_finish_blocking(dma_rx_chan);
 
     gpio_put(g_cfg->pin_cs, 1);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t elapsed_us = time_us_32() - diag_start_us;
+    ++g_acquisition_diag.spi_read_calls;
+    g_acquisition_diag.spi_read_total_us += elapsed_us;
+    if (elapsed_us > g_acquisition_diag.spi_read_max_us) g_acquisition_diag.spi_read_max_us = elapsed_us;
+#endif
 }
 
 void mpu_read_accel_raw(int16_t *output) {
@@ -291,15 +305,27 @@ static float g_avg_gyro[3];   // último promedio, en ejes del sensor y sin sesg
 static uint8_t g_sum_count;
 
 void __not_in_flash_func(mpu_accumulate_gyro)(void) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t diag_start_us = time_us_32();
+#endif
     uint8_t raw[6];
     int16_t gyro_raw[3];
     mpu_read(MPU_REG_GYRO_XOUT_H, raw, sizeof(raw));
     mpu_decode_raw(raw, gyro_raw);
     for (int i = 0; i < 3; ++i) g_gyro_sum[i] += gyro_raw[i];
     ++g_sum_count;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t elapsed_us = time_us_32() - diag_start_us;
+    ++g_acquisition_diag.gyro_accumulate_calls;
+    g_acquisition_diag.gyro_accumulate_total_us += elapsed_us;
+    if (elapsed_us > g_acquisition_diag.gyro_accumulate_max_us) g_acquisition_diag.gyro_accumulate_max_us = elapsed_us;
+#endif
 }
 
 void __not_in_flash_func(mpu_accumulate_imu)(void) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t diag_start_us = time_us_32();
+#endif
     uint8_t raw[14];
     int16_t gyro_raw[3];
     mpu_read(MPU_REG_ACCEL_XOUT_H, raw, sizeof(raw));
@@ -307,9 +333,18 @@ void __not_in_flash_func(mpu_accumulate_imu)(void) {
     mpu_decode_raw(&raw[8], gyro_raw);   // los bytes 6 y 7 son la temperatura
     for (int i = 0; i < 3; ++i) g_gyro_sum[i] += gyro_raw[i];
     ++g_sum_count;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t elapsed_us = time_us_32() - diag_start_us;
+    ++g_acquisition_diag.imu_accumulate_calls;
+    g_acquisition_diag.imu_accumulate_total_us += elapsed_us;
+    if (elapsed_us > g_acquisition_diag.imu_accumulate_max_us) g_acquisition_diag.imu_accumulate_max_us = elapsed_us;
+#endif
 }
 
 void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_16 *gyro_output) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t diag_start_us = time_us_32();
+#endif
     const float inv_n = 1.0f / (float)(g_sum_count ? g_sum_count : 1);
     const float inv_sensitivity = (1.0f / g_gyro_sensitivity) * DEG_TO_RAD_F;
 
@@ -330,6 +365,29 @@ void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_
 
     for (int i = 0; i < 3; ++i) g_gyro_sum[i] = 0;
     g_sum_count = 0;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t elapsed_us = time_us_32() - diag_start_us;
+    ++g_acquisition_diag.convert_calls;
+    g_acquisition_diag.convert_total_us += elapsed_us;
+    if (elapsed_us > g_acquisition_diag.convert_max_us) g_acquisition_diag.convert_max_us = elapsed_us;
+#endif
+}
+
+void mpu_acquisition_diag_reset(void)
+{
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    g_acquisition_diag = (mpu_acquisition_diag_t){0};
+#endif
+}
+
+void mpu_acquisition_diag_get(mpu_acquisition_diag_t *out)
+{
+    if (out == NULL) return;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    *out = g_acquisition_diag;
+#else
+    *out = (mpu_acquisition_diag_t){0};
+#endif
 }
 
 // ---- Calibración del sesgo del giroscopio ----
