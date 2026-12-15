@@ -250,9 +250,10 @@ static void loop_diag_run_stage(float injected_hz,
         const uint32_t control_start = time_us_32();
         uint32_t stage_start = time_us_32();
 
-        stats->total_crsf_us += crsf_interval_us;
-        if (crsf_interval_us > stats->max_crsf_us)
-            stats->max_crsf_us = crsf_interval_us;
+        const uint32_t crsf_period_us = crsf_interval_us;
+        stats->total_crsf_us += crsf_period_us;
+        if (crsf_period_us > stats->max_crsf_us)
+            stats->max_crsf_us = crsf_period_us;
         stats->crsf_update_calls += crsf_interval_calls;
         stats->crsf_valid_frames += crsf_interval_frames;
         crsf_interval_us = 0u;
@@ -292,7 +293,7 @@ static void loop_diag_run_stage(float injected_hz,
         const uint32_t mixer_us = time_us_32() - stage_start;
 
         const uint32_t control_us = time_us_32() - control_start;
-        const uint32_t total_us = acquisition_us + control_us;
+        const uint32_t total_us = acquisition_us + control_us + crsf_period_us;
         const uint32_t control_bin = control_us < LOOP_DIAG_HIST_BINS
             ? control_us : LOOP_DIAG_HIST_BINS - 1u;
         const uint32_t total_bin = total_us < LOOP_DIAG_HIST_BINS
@@ -427,7 +428,7 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)stats->samples, acquisition_avg,
                      (unsigned long)stats->max_acquisition_us, control_avg,
                      (unsigned long)stats->max_control_us);
-    loop_diag_printf("Combined measured work %.2f us avg, %lu us max; 64-sample block avg %.2f us (%.1f%% of %u us)\r\n",
+    loop_diag_printf("Combined acquisition + CRSF + control work %.2f us avg, %lu us max; 64-sample block avg %.2f us (%.1f%% of %u us)\r\n",
                      total_avg, (unsigned long)stats->max_total_us, block_avg,
                      block_avg * 100.0f / (float)TARGET_LOOP_US,
                      (unsigned)TARGET_LOOP_US);
