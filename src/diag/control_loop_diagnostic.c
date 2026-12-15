@@ -668,9 +668,11 @@ void control_loop_diagnostic_run(void)
         const char *name;
         float frequency_hz;
         bool rpm_max_load;
+        bool dynamic_notch_enabled;
     } stages[] = {
-        {"BASELINE", 0.0f, false},
-        {"RPM_MAX_LOAD", 0.0f, true},
+        {"BASELINE", 0.0f, false, true},
+        {"BASELINE_NO_DYNAMIC_NOTCH", 0.0f, false, false},
+        {"RPM_MAX_LOAD", 0.0f, true, true},
         {"TONE_180", 180.0f, false},
         {"TONE_250", 250.0f, false},
         {"TONE_300", 300.0f, false},
@@ -697,6 +699,8 @@ void control_loop_diagnostic_run(void)
             estimate_gyro_sum[axis] = 0;
         }
         last_sample_us = time_us_32();
+        attitude_set_diagnostic_dynamic_notch_enabled(
+            stages[stage].dynamic_notch_enabled);
         for (uint8_t motor = 0u; motor < 4u; ++motor) {
             const float mech_hz = stages[stage].rpm_max_load
                 ? synthetic_motor_hz[motor] : 0.0f;
