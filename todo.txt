@@ -171,3 +171,13 @@ flujo: tengo o no airmode en terminos generales, iterm relax roll y pitch, antig
 - [ ] Registrar por motor `valid_frames`, `invalid_frames`, `rpm_reads` y `last_rpm`. Si no hay respuesta con MOTOR_STOP, repetir luego con una prueba de giro individual controlada y sin helices; esta compilacion no realiza giro.
 - [ ] Al terminar, volver `ARM_DSHOT_DIAGNOSTIC_MODE=0` para recuperar el firmware de vuelo.
 - Nota: esta prueba valida la logica pura de prearm y la ruta de telemetria DShot, no el parser CRSF fisico, el FIFO/IMU ni la transicion completa de armado del firmware de vuelo.
+
+
+## Diagnostico del armado REAL por USB CDC (15-12-2026)
+- [ ] Compilar con `ARMING_RUNTIME_DIAGNOSTIC=1` y los tres modos aislados en 0. Este modo conserva CRSF, IMU/FIFO, DShot y el armado real; solo agrega trazas de eventos.
+- [ ] Abrir el puerto USB CDC con un monitor serie antes de reiniciar la FC. No usar el firmware aislado `ARM_DSHOT_DIAGNOSTIC_MODE` para esta prueba.
+- [ ] Registrar `[ARM STATE]` al bajar/subir ARM: incluye RC conectado, canales ARM/throttle, `switch_seen_low`, IMU, calibración, DShot, prearm, ESC silencioso y estado armado.
+- [ ] Registrar `[ARM ATTEMPT]` y `[ARM DSHOT]`: informa si se llamó a `dshot_arm()`, su resultado y la última respuesta/RPM/antigüedad de cada ESC.
+- [ ] Si se desarma, registrar `[ARM DISARM]`: RC_LOSS, IMU_FAULT, ARM_SWITCH_LOW o MOTOR_SPIN_TIMEOUT.
+- [ ] Este modo no cambia umbrales ni bypass de seguridad. Mantener hélices retiradas y probar con la alimentación/receptor habituales.
+- [ ] Al terminar, volver `ARMING_RUNTIME_DIAGNOSTIC=0`; la cola de texto USB reserva 4 KiB adicionales solo en esta compilación.
