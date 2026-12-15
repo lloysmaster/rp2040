@@ -19,6 +19,16 @@
 #include "diag/filter_diagnostic.h"
 #include "diag/control_loop_diagnostic.h"
 
+#if ARMING_RUNTIME_DIAGNOSTIC
+#define ARM_DIAG_LOG(...) do { \
+    char arm_diag_buffer[320]; \
+    int arm_diag_len = snprintf(arm_diag_buffer, sizeof(arm_diag_buffer), __VA_ARGS__); \
+    if (arm_diag_len > 0) (void)msp_usb_diag_write(arm_diag_buffer); \
+} while (0)
+#else
+#define ARM_DIAG_LOG(...) ((void)0)
+#endif
+
 #if ARM_DSHOT_DIAGNOSTIC_MODE
 void arm_dshot_diagnostic_run(void);
 #endif
@@ -170,6 +180,20 @@ int main() {
     uint8_t status_diag_slot = 0u;
     uint32_t status_diag_t0 = time_us_32();
     prearm_reason_t prearm = PREARM_CAL;
+#if ARMING_RUNTIME_DIAGNOSTIC
+    static bool arm_diag_state_valid = false;
+    static bool arm_diag_prev_rc = false;
+    static bool arm_diag_prev_arm = false;
+    static bool arm_diag_prev_low = false;
+    static bool arm_diag_prev_imu = false;
+    static bool arm_diag_prev_cal = false;
+    static bool arm_diag_prev_dshot = false;
+    static bool arm_diag_prev_armed = false;
+    static uint16_t arm_diag_prev_arm_ch = 0u;
+    static uint16_t arm_diag_prev_thr_ch = 0u;
+    static int arm_diag_prev_prearm = -1;
+    static int arm_diag_prev_esc_silent = -2;
+#endif
 
     // Aviso de calibración lista: dos tonos distintos de BEEP1, sin dejar de
     // mandar señal a los ESC.
@@ -442,6 +466,49 @@ int main() {
         esc_silent = motor_check_silent(&mcheck, time_us_32());
 #endif
 
+#if ARMING_RUNTIME_DIAGNOSTIC
+        const int arm_diag_esc_silent =
+#if DSHOT_BIDIRECTIONAL
+            esc_silent;
+#else
+            -1;
+#endif
+        if (!arm_diag_state_valid ||
+            arm_diag_prev_rc != pin.rc_connected ||
+            arm_diag_prev_arm != pin.arm_switch ||
+            arm_diag_prev_low != switch_seen_low ||
+            arm_diag_prev_imu != pin.imu_ok ||
+            arm_diag_prev_cal != pin.cal_ok ||
+            arm_diag_prev_dshot != pin.dshot_ok ||
+            arm_diag_prev_armed != esc_armed ||
+            arm_diag_prev_arm_ch != rc_data->channels[RC_CHANNEL_ARM] ||
+            arm_diag_prev_thr_ch != rc_data->channels[RC_CHANNEL_THROTTLE] ||
+            arm_diag_prev_prearm != (int)prearm ||
+            arm_diag_prev_esc_silent != arm_diag_esc_silent) {
+            ARM_DIAG_LOG("[ARM STATE] rc=%u arm=%u ch_arm=%u thr_low=%u ch_thr=%u low_seen=%u imu=%u imu_fault=%u cal=%u dshot=%u prearm=%d esc_silent=%d armed=%u\r\n",
+                pin.rc_connected ? 1u : 0u, pin.arm_switch ? 1u : 0u,
+                (unsigned)rc_data->channels[RC_CHANNEL_ARM],
+                pin.throttle_low ? 1u : 0u,
+                (unsigned)rc_data->channels[RC_CHANNEL_THROTTLE],
+                switch_seen_low ? 1u : 0u, pin.imu_ok ? 1u : 0u,
+                imu_fault ? 1u : 0u, pin.cal_ok ? 1u : 0u,
+                pin.dshot_ok ? 1u : 0u, (int)prearm,
+                arm_diag_esc_silent, esc_armed ? 1u : 0u);
+            arm_diag_state_valid = true;
+            arm_diag_prev_rc = pin.rc_connected;
+            arm_diag_prev_arm = pin.arm_switch;
+            arm_diag_prev_low = switch_seen_low;
+            arm_diag_prev_imu = pin.imu_ok;
+            arm_diag_prev_cal = pin.cal_ok;
+            arm_diag_prev_dshot = pin.dshot_ok;
+            arm_diag_prev_armed = esc_armed;
+            arm_diag_prev_arm_ch = rc_data->channels[RC_CHANNEL_ARM];
+            arm_diag_prev_thr_ch = rc_data->channels[RC_CHANNEL_THROTTLE];
+            arm_diag_prev_prearm = (int)prearm;
+            arm_diag_prev_esc_silent = arm_diag_esc_silent;
+        }
+#endif
+
         // MSP motor test is only a disarmed output override. Core 1 never
         // touches DShot; Core 0 validates the live receiver/sensor state and
         // applies each accepted request on the normal control-cycle boundary.
@@ -598,10 +665,14 @@ int main() {
 
             if ((!rc_data->is_connected || imu_fault) && !msp_motor_test_active) {
                 if (esc_armed) {
+                    const bool disarm_ok = dshot_disarm();
+                    ARM_DIAG_LOG("[ARM DISARM] cause=%s rc=%u imu_fault=%u dshot_disarm=%u\r\n",
+                        !rc_data->is_connected ? "RC_LOSS" : "IMU_FAULT",
+                        rc_data->is_connected ? 1u : 0u, imu_fault ? 1u : 0u,
+                        disarm_ok ? 1u : 0u);
                     resync_imu = true;
-                    if (dshot_disarm()) {
+                    if (disarm_ok) {
                         esc_armed = false;
-                    
                     }
                 }
                 attitude_reset_pids();
@@ -619,8 +690,27 @@ int main() {
                     escs_ok = esc_silent == 0;
 #endif
                     if (arm_switch && prearm == PREARM_NONE && escs_ok) {
+#if ARMING_RUNTIME_DIAGNOSTIC
+#if DSHOT_BIDIRECTIONAL
+                        const uint32_t arm_now = time_us_32();
+                        ARM_DIAG_LOG("[ARM ATTEMPT] esc_silent=%d M1(rep=%u rpm=%lu age_us=%lu) M2(rep=%u rpm=%lu age_us=%lu) M3(rep=%u rpm=%lu age_us=%lu) M4(rep=%u rpm=%lu age_us=%lu)\r\n",
+                            esc_silent,
+                            mcheck.replied[0] ? 1u : 0u, (unsigned long)mcheck.last_rpm[0],
+                            mcheck.replied[0] ? (unsigned long)(arm_now - mcheck.last_reply_us[0]) : 0ul,
+                            mcheck.replied[1] ? 1u : 0u, (unsigned long)mcheck.last_rpm[1],
+                            mcheck.replied[1] ? (unsigned long)(arm_now - mcheck.last_reply_us[1]) : 0ul,
+                            mcheck.replied[2] ? 1u : 0u, (unsigned long)mcheck.last_rpm[2],
+                            mcheck.replied[2] ? (unsigned long)(arm_now - mcheck.last_reply_us[2]) : 0ul,
+                            mcheck.replied[3] ? 1u : 0u, (unsigned long)mcheck.last_rpm[3],
+                            mcheck.replied[3] ? (unsigned long)(arm_now - mcheck.last_reply_us[3]) : 0ul);
+#else
+                        ARM_DIAG_LOG("[ARM ATTEMPT] bidirectional=0\r\n");
+#endif
+#endif
                         resync_imu = true;
-                        if (dshot_arm()) {
+                        const bool arm_ok = dshot_arm();
+                        ARM_DIAG_LOG("[ARM DSHOT] result=%u\r\n", arm_ok ? 1u : 0u);
+                        if (arm_ok) {
                             esc_armed = true;
                             switch_seen_low = false;   // un armado por cada subida del switch
                             beep_step = 0;
@@ -629,6 +719,8 @@ int main() {
                             motor_failed = 0;
 #endif
                         
+                        } else {
+                            ARM_DIAG_LOG("[ARM DSHOT] FAILED: dshot_arm() returned false\r\n");
                         }
                     }
                     if (msp_motor_test_active) {
@@ -657,10 +749,12 @@ int main() {
                     }
                 } else {
                     if (!arm_switch) {
+                        const bool disarm_ok = dshot_disarm();
+                        ARM_DIAG_LOG("[ARM DISARM] cause=ARM_SWITCH_LOW dshot_disarm=%u\r\n",
+                            disarm_ok ? 1u : 0u);
                         resync_imu = true;
-                        if (dshot_disarm()) {
+                        if (disarm_ok) {
                             esc_armed = false;
-                        
                         }
                         attitude_reset_pids();
                         for (int i = 0; i < 4; ++i) msp_dshot_set_throttle((uint8_t)i, 0u);
@@ -669,11 +763,19 @@ int main() {
                         // Recién armado: ralentí hasta que los 4 motores giren
                         const int bad = motor_check_spin(&mcheck, throttle_low, time_us_32());
                         if (bad != 0) {
+                            ARM_DIAG_LOG("[ARM DISARM] cause=MOTOR_SPIN_TIMEOUT motor=%d rpm=[%lu,%lu,%lu,%lu] replied=[%u,%u,%u,%u]\r\n",
+                                bad, (unsigned long)mcheck.last_rpm[0],
+                                (unsigned long)mcheck.last_rpm[1],
+                                (unsigned long)mcheck.last_rpm[2],
+                                (unsigned long)mcheck.last_rpm[3],
+                                mcheck.replied[0] ? 1u : 0u,
+                                mcheck.replied[1] ? 1u : 0u,
+                                mcheck.replied[2] ? 1u : 0u,
+                                mcheck.replied[3] ? 1u : 0u);
                             resync_imu = true;
                             if (dshot_disarm()) {
                                 esc_armed = false;
                                 motor_failed = bad;
-                            
                             }
                         }
                         if (!mcheck.released) {
