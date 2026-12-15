@@ -44,6 +44,7 @@ typedef struct {
     uint32_t candidate_hz_q16;
     float center_hz;
     uint8_t stable_scans;
+    uint8_t missed_scans;
     uint8_t active;
 } dynamic_notch_axis_state_t;
 
@@ -52,6 +53,7 @@ static biquad_t dynamic_notch[DYN_SDFT_AXIS_COUNT];
 static dynamic_notch_axis_state_t dynamic_notch_state[DYN_SDFT_AXIS_COUNT];
 static uint32_t dynamic_notch_update_accumulator;
 static uint8_t dynamic_notch_next_axis;
+#define DYNAMIC_NOTCH_RELEASE_SCANS 8u
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
 static q16_16 dynamic_notch_diag_input[DYN_SDFT_AXIS_COUNT];
 static q16_16 dynamic_notch_diag_output[DYN_SDFT_AXIS_COUNT];
@@ -213,6 +215,10 @@ static void dynamic_notch_update_axis(uint8_t axis) {
     dynamic_notch_axis_state_t *state = &dynamic_notch_state[axis];
 
     if (!dyn_sdft_get_peak(&dynamic_sdft[axis], &peak)) {
+        if (state->missed_scans < DYNAMIC_NOTCH_RELEASE_SCANS)
+            ++state->missed_scans;
+        if (state->missed_scans >= DYNAMIC_NOTCH_RELEASE_SCANS)
+            state->active = 0u;
         return;
     }
 
@@ -226,9 +232,14 @@ static void dynamic_notch_update_axis(uint8_t axis) {
         peak.frequency_q16 > max_hz_q16 ||
         peak.magnitude_squared < min_bin_magnitude * min_bin_magnitude) {
         state->stable_scans = 0u;
+        if (state->missed_scans < DYNAMIC_NOTCH_RELEASE_SCANS)
+            ++state->missed_scans;
+        if (state->missed_scans >= DYNAMIC_NOTCH_RELEASE_SCANS)
+            state->active = 0u;
         return;
     }
 
+    state->missed_scans = 0u;
     const uint32_t stability_band_q16 =
         (uint32_t)DYNAMIC_NOTCH_STABILITY_BAND_HZ << 16;
     const int64_t difference =
