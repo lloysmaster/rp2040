@@ -566,7 +566,7 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)acquisition_diag.convert_calls,
                      (unsigned long)acquisition_diag.convert_total_us,
                      (unsigned long)acquisition_diag.convert_max_us);
-    loop_diag_printf("FIFO stages us: status=%lu (%lu calls), count=%lu (%lu calls), data=%lu (%lu bursts), decode=%lu; packets=%lu\\r\\n",
+    loop_diag_printf("FIFO stages us: status=%lu (%lu calls), count=%lu (%lu calls), data=%lu (%lu bursts), decode=%lu; packets=%lu\r\n",
                      (unsigned long)acquisition_diag.fifo_status_total_us,
                      (unsigned long)acquisition_diag.fifo_status_calls,
                      (unsigned long)acquisition_diag.fifo_count_total_us,
