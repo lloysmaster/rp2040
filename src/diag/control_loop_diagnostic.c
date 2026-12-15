@@ -538,14 +538,14 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)stats->max_drdy_latency_us);
     mpu_acquisition_diag_t acquisition_diag;
     mpu_acquisition_diag_get(&acquisition_diag);
-    loop_diag_printf("MPU SPI/DMA reads=%lu total/max=%lu/%lu us; gyro accumulate (SPI included)=%lu calls total/max=%lu/%lu us\\r\\n",
+    loop_diag_printf("MPU SPI/DMA reads=%lu total/max=%lu/%lu us; gyro accumulate (SPI included)=%lu calls total/max=%lu/%lu us\r\n",
                      (unsigned long)acquisition_diag.spi_read_calls,
                      (unsigned long)acquisition_diag.spi_read_total_us,
                      (unsigned long)acquisition_diag.spi_read_max_us,
                      (unsigned long)acquisition_diag.gyro_accumulate_calls,
                      (unsigned long)acquisition_diag.gyro_accumulate_total_us,
                      (unsigned long)acquisition_diag.gyro_accumulate_max_us);
-    loop_diag_printf("MPU IMU accumulate (SPI included)=%lu calls total/max=%lu/%lu us; conversion=%lu calls total/max=%lu/%lu us\\r\\n",
+    loop_diag_printf("MPU IMU accumulate (SPI included)=%lu calls total/max=%lu/%lu us; conversion=%lu calls total/max=%lu/%lu us\r\n",
                      (unsigned long)acquisition_diag.imu_accumulate_calls,
                      (unsigned long)acquisition_diag.imu_accumulate_total_us,
                      (unsigned long)acquisition_diag.imu_accumulate_max_us,
