@@ -68,6 +68,15 @@ typedef struct {
     uint32_t callback_count;
     uint32_t total_diag_us;
     uint32_t max_diag_us;
+    uint32_t total_estimator_us, max_estimator_us;
+    uint32_t total_attitude_us, max_attitude_us;
+    uint32_t total_mixer_us, max_mixer_us;
+    uint32_t total_rpm_update_us, max_rpm_update_us;
+    uint32_t total_rpm_apply_us, max_rpm_apply_us;
+    uint32_t total_sdft_push_us, max_sdft_push_us;
+    uint32_t total_sdft_scan_us, max_sdft_scan_us;
+    uint32_t total_gyro_filter_us, max_gyro_filter_us;
+    uint32_t total_pid_us, max_pid_us;
     uint32_t active_samples[3];
     uint64_t input_sq_q8[3];
     uint64_t output_sq_q8[3];
@@ -195,6 +204,7 @@ static void loop_diag_run_stage(float injected_hz,
         }
 
         const uint32_t control_start = time_us_32();
+        uint32_t stage_start = time_us_32();
 
         // Reproduce the flight estimator cadence: one update per four PID cycles.
         for (uint8_t axis = 0u; axis < 3u; ++axis) {
@@ -215,11 +225,40 @@ static void loop_diag_run_stage(float injected_hz,
             *estimate_dt_sum = 0.0f;
             *estimate_count = 0u;
         }
+        const uint32_t estimator_us = time_us_32() - stage_start;
 
+        stage_start = time_us_32();
         attitude_update(&synthetic_rc, gyro_test, &attitude_cmd, dt_s);
+        const uint32_t attitude_us = time_us_32() - stage_start;
+
+        stage_start = time_us_32();
         mixer_mix(&attitude_cmd, &mixer_output);
+        const uint32_t mixer_us = time_us_32() - stage_start;
+
         const uint32_t control_us = time_us_32() - control_start;
         const uint32_t total_us = acquisition_us + control_us;
+        attitude_loop_timing_t timing;
+        attitude_get_loop_timing(&timing);
+
+        stats->total_estimator_us += estimator_us;
+        if (estimator_us > stats->max_estimator_us) stats->max_estimator_us = estimator_us;
+        stats->total_attitude_us += attitude_us;
+        if (attitude_us > stats->max_attitude_us) stats->max_attitude_us = attitude_us;
+        stats->total_mixer_us += mixer_us;
+        if (mixer_us > stats->max_mixer_us) stats->max_mixer_us = mixer_us;
+
+        stats->total_rpm_update_us += timing.rpm_update_us;
+        if (timing.rpm_update_us > stats->max_rpm_update_us) stats->max_rpm_update_us = timing.rpm_update_us;
+        stats->total_rpm_apply_us += timing.rpm_apply_us;
+        if (timing.rpm_apply_us > stats->max_rpm_apply_us) stats->max_rpm_apply_us = timing.rpm_apply_us;
+        stats->total_sdft_push_us += timing.sdft_push_us;
+        if (timing.sdft_push_us > stats->max_sdft_push_us) stats->max_sdft_push_us = timing.sdft_push_us;
+        stats->total_sdft_scan_us += timing.sdft_scan_us;
+        if (timing.sdft_scan_us > stats->max_sdft_scan_us) stats->max_sdft_scan_us = timing.sdft_scan_us;
+        stats->total_gyro_filter_us += timing.gyro_filter_us;
+        if (timing.gyro_filter_us > stats->max_gyro_filter_us) stats->max_gyro_filter_us = timing.gyro_filter_us;
+        stats->total_pid_us += timing.pid_us;
+        if (timing.pid_us > stats->max_pid_us) stats->max_pid_us = timing.pid_us;
 
         stats->total_acquisition_us += acquisition_us;
         stats->total_control_us += control_us;
@@ -326,7 +365,19 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)stats->drdy_reads_performed,
                      (unsigned long)stats->skipped_callback_events, skipped_percent);
     loop_diag_printf("Post-control diagnostic overhead %.2f us avg (max %lu us)\r\n",
-                     diag_avg, (unsigned long)stats->max_diag_us);
+
+    loop_diag_printf("Stages avg/max us: estimator %.2f/%lu, attitude %.2f/%lu, mixer %.2f/%lu\\r\\n",
+                     (double)stats->total_estimator_us / count, (unsigned long)stats->max_estimator_us,
+                     (double)stats->total_attitude_us / count, (unsigned long)stats->max_attitude_us,
+                     (double)stats->total_mixer_us / count, (unsigned long)stats->max_mixer_us);
+    loop_diag_printf("Sub-stages avg/max us: RPM update %.2f/%lu, RPM apply %.2f/%lu, SDFT push %.2f/%lu, SDFT scan %.2f/%lu\\r\\n",
+                     (double)stats->total_rpm_update_us / count, (unsigned long)stats->max_rpm_update_us,
+                     (double)stats->total_rpm_apply_us / count, (unsigned long)stats->max_rpm_apply_us,
+                     (double)stats->total_sdft_push_us / count, (unsigned long)stats->max_sdft_push_us,
+                     (double)stats->total_sdft_scan_us / count, (unsigned long)stats->max_sdft_scan_us);
+    loop_diag_printf("Sub-stages avg/max us: gyro filters %.2f/%lu, PID %.2f/%lu\\r\\n",
+                     (double)stats->total_gyro_filter_us / count, (unsigned long)stats->max_gyro_filter_us,
+                     (double)stats->total_pid_us / count, (unsigned long)stats->max_pid_us);                     diag_avg, (unsigned long)stats->max_diag_us);
     loop_diag_printf("DRDY max pending=%lu (one acquisition is performed per pending batch)\r\n",
                      (unsigned long)stats->max_drdy_pending);
 
