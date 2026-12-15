@@ -280,7 +280,8 @@ static void loop_diag_run_stage(float injected_hz,
             fifo_overflow_detected = true;
             break;
         }
-        pending_drdy_events = samples_read >= pending_drdy_events
+        pending_drdy_events = (samples_read == 0u ||
+                               samples_read >= pending_drdy_events)
             ? 0u : pending_drdy_events - samples_read;
         *decimation_group = (uint8_t)(*decimation_group + samples_read);
         if (*decimation_group < LOOP_DECIMATION) continue;
