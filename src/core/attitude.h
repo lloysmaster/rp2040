@@ -47,6 +47,10 @@ typedef struct {
 
 /* Populated in isolated CONTROL_LOOP_DIAGNOSTIC_MODE builds. */
 void attitude_get_loop_timing(attitude_loop_timing_t *timing);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+/* Diagnostic-only A/B switch; never present in flight builds. */
+void attitude_set_diagnostic_dynamic_notch_enabled(bool enabled);
+#endif
 
 void attitude_init(void);
 void attitude_set_mode(flight_mode_t mode);
