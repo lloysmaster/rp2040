@@ -176,8 +176,9 @@ int main() {
     uint32_t drdy_seen = drdy_count;   // flancos ya atendidos
     uint8_t  group = 0;                // muestras FIFO de 8 kHz juntadas para el ciclo actual
     bool fifo_more_samples = false;
-    /* An empty FIFO read can race the MPU's DRDY edge. Preserve the
-     * unconsumed edge count and wait for a newer edge before retrying. */
+    /* An empty FIFO read can race the MPU's DRDY edge. Discard that
+     * unproductive notification batch and wait for fresh edges; FIFO_COUNT
+     * remains authoritative for how many samples were actually acquired. */
     bool fifo_waiting_for_drdy = false;
     uint32_t fifo_wait_pending = 0u;
     uint32_t housekeeping_count = 0;
