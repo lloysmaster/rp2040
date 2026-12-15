@@ -94,6 +94,9 @@ static void msp_convert_raw_imu(const q16_16 accel[3],
 }
 
 int main() {
+#if ARMING_RUNTIME_DIAGNOSTIC
+    ARM_DIAG_LOG("[BOOT] main entered; runtime arming diagnostics enabled\r\n");
+#endif
     // El reloj va primero: SPI, UART y PIO calculan sus divisores a partir de el
 #if SYS_CLOCK_KHZ != 125000
     vreg_set_voltage(SYS_VREG_VOLTAGE);
@@ -161,6 +164,9 @@ int main() {
 
     // USB/MSP se inicializa y se atiende exclusivamente desde Core 1.
     msp_usb_start_core1();
+#if ARMING_RUNTIME_DIAGNOSTIC
+    ARM_DIAG_LOG("[ARM DIAG] flight initialization complete; entering main loop\r\n");
+#endif
 
     uint32_t last_sample_us = time_us_32();
     static bool esc_armed = false;
