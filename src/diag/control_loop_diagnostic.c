@@ -479,9 +479,6 @@ static void loop_diag_report_stage(const char *name,
                      (double)stats->total_crsf_us / count, (unsigned long)stats->max_crsf_us,
                      (unsigned long)stats->crsf_update_calls,
                      (unsigned long)stats->crsf_valid_frames);
-                     (double)stats->total_crsf_us / count, (unsigned long)stats->max_crsf_us,
-                     (unsigned long)stats->crsf_update_calls,
-                     (unsigned long)stats->crsf_valid_frames);
     loop_diag_printf("DRDY max pending=%lu (one acquisition is performed per pending batch)\r\n",
                      (unsigned long)stats->max_drdy_pending);
 
