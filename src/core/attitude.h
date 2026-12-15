@@ -39,6 +39,15 @@ bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
                                  uint8_t iterm_relax_mask,
                                  uint16_t iterm_relax_rate_dhz);
 
+typedef struct {
+    uint32_t rpm_update_us, rpm_apply_us;
+    uint32_t sdft_push_us, sdft_scan_us;
+    uint32_t gyro_filter_us, pid_us;
+} attitude_loop_timing_t;
+
+/* Populated in isolated CONTROL_LOOP_DIAGNOSTIC_MODE builds. */
+void attitude_get_loop_timing(attitude_loop_timing_t *timing);
+
 void attitude_init(void);
 void attitude_set_mode(flight_mode_t mode);
 flight_mode_t attitude_get_mode(void);
