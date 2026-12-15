@@ -42,6 +42,26 @@ static uint64_t __not_in_flash_func(magnitude_squared)(const dyn_sdft_complex_t 
     return (uint64_t)(real * real) + (uint64_t)(imag * imag);
 }
 
+/*
+ * Fast Q2.30 multiply for the SDFT rotators. All table coefficients are
+ * non-negative and below 1.0. Split both operands at bit 15 so the hot path
+ * uses 32-bit multiplies instead of Cortex-M0+ software 64-bit multiplies.
+ * The omitted low*low term is < 1 output LSB; the two independently
+ * truncated cross terms add at most 2 LSB of error in Q16.16 state.
+ */
+static inline __attribute__((always_inline)) int32_t mul_q30_fast(
+    int32_t value, int32_t coefficient)
+{
+    const int32_t value_hi = value >> 15;
+    const int32_t value_lo = value & 0x7FFF;
+    const int32_t coefficient_hi = coefficient >> 15;
+    const int32_t coefficient_lo = coefficient & 0x7FFF;
+
+    return value_hi * coefficient_hi +
+           ((value_hi * coefficient_lo) >> 15) +
+           ((value_lo * coefficient_hi) >> 15);
+}
+
 void dyn_sdft_init(dyn_sdft_axis_t *sdft, uint32_t sample_rate_hz) {
     if (sdft == NULL) return;
     memset(sdft, 0, sizeof(*sdft));
@@ -64,15 +84,13 @@ void __not_in_flash_func(dyn_sdft_push)(dyn_sdft_axis_t *sdft, q16_16 sample) {
         const int32_t real_in = clamp_i64_to_i32((int64_t)bin->real + delta);
 
         /* Split products before summing to keep intermediate values in range. */
-        const int64_t real_part =
-            (((int64_t)real_in * w->cos_q30) >> 30) +
-            (((int64_t)bin->imag * w->sin_q30) >> 30);
-        const int64_t imag_part =
-            (((int64_t)bin->imag * w->cos_q30) >> 30) -
-            (((int64_t)real_in * w->sin_q30) >> 30);
+        const int32_t real_cos = mul_q30_fast(real_in, w->cos_q30);
+        const int32_t imag_sin = mul_q30_fast(bin->imag, w->sin_q30);
+        const int32_t imag_cos = mul_q30_fast(bin->imag, w->cos_q30);
+        const int32_t real_sin = mul_q30_fast(real_in, w->sin_q30);
 
-        bin->real = clamp_i64_to_i32(real_part);
-        bin->imag = clamp_i64_to_i32(imag_part);
+        bin->real = clamp_i64_to_i32((int64_t)real_cos + imag_sin);
+        bin->imag = clamp_i64_to_i32((int64_t)imag_cos - real_sin);
     }
 
     if (++sdft->write_index >= DYN_SDFT_WINDOW) {
