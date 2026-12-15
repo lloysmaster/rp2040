@@ -24,7 +24,7 @@
 #define MPU_REG_INT_STATUS    0x3A
 #define MPU_REG_FIFO_COUNT_H  0x72
 #define MPU_REG_FIFO_R_W      0x74
-#define MPU_FIFO_PACKET_SIZE  14u
+#define MPU_FIFO_PACKET_SIZE  12u
 
 // Estructura de configuración
 typedef struct {
