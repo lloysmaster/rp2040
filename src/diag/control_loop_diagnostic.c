@@ -13,6 +13,7 @@
 #include "hal/mpu/mpu.h"
 #include "hal/rx/crossfire.h"
 #include "hardware/gpio.h"
+#include "hardware/sync.h"
 #include "msp/msp_usb.h"
 #include "pico/stdlib.h"
 
@@ -31,12 +32,34 @@
 #define LOOP_DIAG_HIST_BINS             1025u
 
 static volatile uint32_t loop_diag_drdy_count;
-static volatile uint32_t loop_diag_last_drdy_edge_us;
+static volatile uint32_t loop_diag_drdy_pending;
+static volatile uint32_t loop_diag_first_pending_edge_us;
+
+typedef struct {
+    uint32_t total_count;
+    uint32_t pending_count;
+    uint32_t first_pending_edge_us;
+} loop_diag_drdy_snapshot_t;
+
+static loop_diag_drdy_snapshot_t loop_diag_take_drdy_snapshot(void)
+{
+    loop_diag_drdy_snapshot_t snapshot;
+    const uint32_t irq_state = save_and_disable_interrupts();
+    snapshot.total_count = loop_diag_drdy_count;
+    snapshot.pending_count = loop_diag_drdy_pending;
+    snapshot.first_pending_edge_us = loop_diag_first_pending_edge_us;
+    loop_diag_drdy_pending = 0u;
+    restore_interrupts(irq_state);
+    return snapshot;
+}
 
 static void __not_in_flash_func(loop_diag_gpio_callback)(uint gpio, uint32_t events)
 {
     if (gpio == MPU_PIN_DRDY && (events & GPIO_IRQ_EDGE_RISE)) {
-        loop_diag_last_drdy_edge_us = time_us_32();
+        const uint32_t edge_us = time_us_32();
+        if (loop_diag_drdy_pending == 0u)
+            loop_diag_first_pending_edge_us = edge_us;
+        ++loop_diag_drdy_pending;
         ++loop_diag_drdy_count;
     }
 }
@@ -155,7 +178,7 @@ static void loop_diag_run_stage(float injected_hz,
         axis_sin[axis] = sinf(axis_phase[axis]);
         axis_cos[axis] = cosf(axis_phase[axis]);
     }
-    const uint32_t drdy_start_count = loop_diag_drdy_count;
+    const uint32_t drdy_start_count = loop_diag_take_drdy_snapshot().total_count;
     *drdy_seen = drdy_start_count;
     const uint32_t stage_start_us = time_us_32();
     uint32_t sample_acquisition_us = 0u;
@@ -178,8 +201,8 @@ static void loop_diag_run_stage(float injected_hz,
         ++crsf_interval_calls;
         if (crsf_frame_ready) ++crsf_interval_frames;
 
-        const uint32_t current = loop_diag_drdy_count;
-        if (current == *drdy_seen) {
+        const loop_diag_drdy_snapshot_t drdy = loop_diag_take_drdy_snapshot();
+        if (drdy.pending_count == 0u) {
             if ((uint32_t)(time_us_32() - last_drdy_us) > drdy_timeout_us) {
                 timeout = true;
                 break;
@@ -190,8 +213,7 @@ static void loop_diag_run_stage(float injected_hz,
             continue;
         }
         const uint32_t service_us = time_us_32();
-        const uint32_t edge_us = loop_diag_last_drdy_edge_us;
-        const uint32_t drdy_latency_us = service_us - edge_us;
+        const uint32_t drdy_latency_us = service_us - drdy.first_pending_edge_us;
         stats->total_drdy_latency_us += drdy_latency_us;
         if (drdy_latency_us > stats->max_drdy_latency_us) stats->max_drdy_latency_us = drdy_latency_us;
         const uint32_t service_gap_us = service_us - last_drdy_us;
@@ -200,7 +222,7 @@ static void loop_diag_run_stage(float injected_hz,
         if (service_gap_us > stats->max_service_gap_us)
             stats->max_service_gap_us = service_gap_us;
 
-        const uint32_t pending = current - *drdy_seen;
+        const uint32_t pending = drdy.pending_count;
         *drdy_seen += pending;
         if (pending > stats->max_drdy_pending) stats->max_drdy_pending = pending;
         if (pending > 1u) {
@@ -423,14 +445,15 @@ static void loop_diag_run_stage(float injected_hz,
     }
 
     /* Count callbacks that arrived after the final acquired sample as skipped too. */
-    const uint32_t final_pending = loop_diag_drdy_count - *drdy_seen;
+    const loop_diag_drdy_snapshot_t final_drdy = loop_diag_take_drdy_snapshot();
+    const uint32_t final_pending = final_drdy.pending_count;
     if (final_pending > stats->max_drdy_pending)
         stats->max_drdy_pending = final_pending;
     stats->skipped_callback_events += final_pending;
     *drdy_seen += final_pending;
 
     stats->stage_elapsed_us = time_us_32() - stage_start_us;
-    stats->callback_count = loop_diag_drdy_count - drdy_start_count;
+    stats->callback_count = final_drdy.total_count - drdy_start_count;
     if (timeout) {
         loop_diag_printf("ERROR: DRDY timeout; stage aborted after %lu/%lu samples.\r\n",
                          (unsigned long)samples, (unsigned long)stage_samples);
@@ -515,13 +538,14 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)stats->max_drdy_latency_us);
     mpu_acquisition_diag_t acquisition_diag;
     mpu_acquisition_diag_get(&acquisition_diag);
-    loop_diag_printf("MPU SPI/DMA reads=%lu total/max=%lu/%lu us; gyro accumulate (SPI included)=%lu calls total/max=%lu/%lu us; IMU accumulate (SPI included)=%lu calls total/max=%lu/%lu us; conversion=%lu calls total/max=%lu/%lu us\r\n",
+    loop_diag_printf("MPU SPI/DMA reads=%lu total/max=%lu/%lu us; gyro accumulate (SPI included)=%lu calls total/max=%lu/%lu us\\r\\n",
                      (unsigned long)acquisition_diag.spi_read_calls,
                      (unsigned long)acquisition_diag.spi_read_total_us,
                      (unsigned long)acquisition_diag.spi_read_max_us,
                      (unsigned long)acquisition_diag.gyro_accumulate_calls,
                      (unsigned long)acquisition_diag.gyro_accumulate_total_us,
-                     (unsigned long)acquisition_diag.gyro_accumulate_max_us,
+                     (unsigned long)acquisition_diag.gyro_accumulate_max_us);
+    loop_diag_printf("MPU IMU accumulate (SPI included)=%lu calls total/max=%lu/%lu us; conversion=%lu calls total/max=%lu/%lu us\\r\\n",
                      (unsigned long)acquisition_diag.imu_accumulate_calls,
                      (unsigned long)acquisition_diag.imu_accumulate_total_us,
                      (unsigned long)acquisition_diag.imu_accumulate_max_us,
@@ -594,7 +618,11 @@ void control_loop_diagnostic_run(void)
         return;
     }
 
+    const uint32_t irq_state = save_and_disable_interrupts();
     loop_diag_drdy_count = 0u;
+    loop_diag_drdy_pending = 0u;
+    loop_diag_first_pending_edge_us = 0u;
+    restore_interrupts(irq_state);
     mpu_enable_drdy();
     gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE,
                                        true, &loop_diag_gpio_callback);
@@ -604,7 +632,7 @@ void control_loop_diagnostic_run(void)
     attitude_set_mode(FLIGHT_MODE_ACRO);
     mixer_init();
 
-    uint32_t drdy_seen = loop_diag_drdy_count;
+    uint32_t drdy_seen = loop_diag_take_drdy_snapshot().total_count;
     uint8_t decimation_group = 0u;
     uint32_t last_sample_us = time_us_32();
     int64_t estimate_accel_sum[3] = {0};
