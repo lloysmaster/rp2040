@@ -189,6 +189,7 @@ typedef struct {
     uint32_t fifo_status_total_us, fifo_count_total_us;
     uint32_t fifo_data_total_us, fifo_decode_total_us;
     uint32_t fifo_status_calls, fifo_count_calls, fifo_data_calls, fifo_packets;
+    uint32_t fifo_empty_calls, fifo_empty_data_ready_calls, fifo_empty_max_bytes;
 } mpu_acquisition_diag_t;
 void mpu_acquisition_diag_reset(void);
 void mpu_acquisition_diag_get(mpu_acquisition_diag_t *out);
