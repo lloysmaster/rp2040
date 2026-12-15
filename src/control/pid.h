@@ -16,7 +16,6 @@ typedef struct {
     // Término D: derivada por muestra en Q16.16 filtrada con dos PT1 (PT2)
     pt1_t  d_lpf[2];
     q16_16 d_prev;
-    float  d_fs_hz;
     bool   d_primed;
     // Feedforward
     float kff;
@@ -42,9 +41,9 @@ void pid_set_iterm_relax(pid_t *pid, bool enabled, float setpoint_rate_rad_s);
 void pid_set_i_gain_boost(pid_t *pid, float boost);
 void pid_reset(pid_t *pid);
 
-// measurement_q es la misma medición en Q16.16 (evita float -> fixed en cada ciclo).
+// measurement_q evita float -> fixed; d_scale_hz = 1/dt_s se comparte entre ejes.
 float pid_update_fixed(pid_t *pid, float setpoint, float measurement,
-                       q16_16 measurement_q, float dt_s);
+                       q16_16 measurement_q, float dt_s, float d_scale_hz);
 // Compatibilidad: convierte la medición y llama a pid_update_fixed.
 float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s);
 
