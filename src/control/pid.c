@@ -19,7 +19,6 @@ void pid_set_d_filter(pid_t *pid, float cutoff_hz, float fs_hz) {
     const float fc = cutoff_hz * PID_PT2_CORRECTION;
     pt1_init(&pid->d_lpf[0], fc, fs_hz);
     pt1_init(&pid->d_lpf[1], fc, fs_hz);
-    pid->d_fs_hz = fs_hz;
 }
 
 // No toca los coeficientes (kp, ki, kd, k de los PT1): solo el estado.
@@ -84,13 +83,16 @@ void pid_reset(pid_t *pid) {
 }
 
 float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s) {
+    const float d_scale_hz = dt_s > 0.0f ? 1.0f / dt_s : 0.0f;
     return pid_update_fixed(pid, setpoint, measurement,
-                            (q16_16)lrintf(measurement * 65536.0f), dt_s);
+                            (q16_16)lrintf(measurement * 65536.0f),
+                            dt_s, d_scale_hz);
 }
 
 float __not_in_flash_func(pid_update_fixed)(pid_t *pid, float setpoint, float measurement,
-                       q16_16 measurement_q, float dt_s) {
-    if (pid == NULL || dt_s <= 0.0f) return 0.0f;
+                       q16_16 measurement_q, float dt_s, float d_scale_hz) {
+    if (pid == NULL || dt_s <= 0.0f || !isfinite(d_scale_hz) ||
+        d_scale_hz <= 0.0f) return 0.0f;
 
     float error = setpoint - measurement;
 
@@ -141,7 +143,7 @@ float __not_in_flash_func(pid_update_fixed)(pid_t *pid, float setpoint, float me
     const q16_16 delta = measurement_q - pid->d_prev;
     pid->d_prev = measurement_q;
     const q16_16 d_f = pt1_apply(&pid->d_lpf[1], pt1_apply(&pid->d_lpf[0], delta));
-    const float d_term = -pid->kd * ((float)d_f * (1.0f / 65536.0f)) * pid->d_fs_hz;
+    const float d_term = -pid->kd * ((float)d_f * (1.0f / 65536.0f)) * d_scale_hz;
 
     // 4. Feedforward
     float ff_term = 0.0f;
