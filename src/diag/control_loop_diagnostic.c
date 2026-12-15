@@ -250,9 +250,6 @@ static void loop_diag_run_stage(float injected_hz,
             tone_cos = next_cos;
         }
 
-        const uint32_t control_start = time_us_32();
-        uint32_t stage_start = time_us_32();
-
         const uint32_t crsf_period_us = crsf_interval_us;
         stats->total_crsf_us += crsf_period_us;
         if (crsf_period_us > stats->max_crsf_us)
@@ -262,6 +259,9 @@ static void loop_diag_run_stage(float injected_hz,
         crsf_interval_us = 0u;
         crsf_interval_calls = 0u;
         crsf_interval_frames = 0u;
+
+        const uint32_t control_start = time_us_32();
+        uint32_t stage_start = control_start;
 
         // Reproduce the flight estimator cadence: one update per four PID cycles.
         for (uint8_t axis = 0u; axis < 3u; ++axis) {
