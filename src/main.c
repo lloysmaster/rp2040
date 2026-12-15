@@ -340,7 +340,7 @@ int main() {
                     attitude_estimate_gyro_sum[axis] = 0;
                 }
 #if ARMING_RUNTIME_DIAGNOSTIC
-                ARM_DIAG_LOG("[IMU FAULT EVENT] reason=FIFO_OVERFLOW pending=%lu samples_read=%u group=%u drdy=%lu seen=%lu\\r\\n",
+                ARM_DIAG_LOG("[IMU FAULT EVENT] reason=FIFO_OVERFLOW pending=%lu samples_read=%u group=%u drdy=%lu seen=%lu\r\n",
                     (unsigned long)pending_at_read, (unsigned)samples_read,
                     (unsigned)group, (unsigned long)drdy_count,
                     (unsigned long)drdy_seen);
@@ -458,7 +458,7 @@ int main() {
         if (imu_stale) {
 #if ARMING_RUNTIME_DIAGNOSTIC
             if (!imu_fault) {
-                ARM_DIAG_LOG("[IMU FAULT EVENT] reason=STALE age_us=%lu limit_us=%u pending=%lu drdy=%lu seen=%lu fifo_more=%u waiting=%u group=%u\\r\\n",
+                ARM_DIAG_LOG("[IMU FAULT EVENT] reason=STALE age_us=%lu limit_us=%u pending=%lu drdy=%lu seen=%lu fifo_more=%u waiting=%u group=%u\r\n",
                     (unsigned long)imu_age_us, (unsigned)IMU_TIMEOUT_US,
                     (unsigned long)(drdy_count - drdy_seen),
                     (unsigned long)drdy_count, (unsigned long)drdy_seen,
@@ -470,7 +470,7 @@ int main() {
         } else if (rc_data->channels[RC_CHANNEL_ARM] <= PREARM_ARM_SWITCH_MIN) {
 #if ARMING_RUNTIME_DIAGNOSTIC
             if (imu_fault) {
-                ARM_DIAG_LOG("[IMU FAULT CLEAR] reason=ARM_SWITCH_LOW age_us=%lu\\r\\n",
+                ARM_DIAG_LOG("[IMU FAULT CLEAR] reason=ARM_SWITCH_LOW age_us=%lu\r\n",
                     (unsigned long)imu_age_us);
             }
 #endif
@@ -478,7 +478,7 @@ int main() {
         }
 #if ARMING_RUNTIME_DIAGNOSTIC
         if (imu_fault != imu_fault_diag_prev) {
-            ARM_DIAG_LOG("[IMU FAULT STATE] active=%u stale=%u age_us=%lu\\r\\n",
+            ARM_DIAG_LOG("[IMU FAULT STATE] active=%u stale=%u age_us=%lu\r\n",
                 imu_fault ? 1u : 0u, imu_stale ? 1u : 0u,
                 (unsigned long)imu_age_us);
             imu_fault_diag_prev = imu_fault;
