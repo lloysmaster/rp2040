@@ -495,7 +495,7 @@ _Static_assert(
 #error "Seleccione solo un modo de diagnóstico por compilación"
 #endif
 #ifndef DIAG_SIMULATE_BLOCKING
-#define DIAG_SIMULATE_BLOCKING 1
+#define DIAG_SIMULATE_BLOCKING 0
 #endif
 #ifndef DIAG_DSHOT_SPIN_TEST
 #define DIAG_DSHOT_SPIN_TEST 0       // 1 = gira motores: SIN HELICES
