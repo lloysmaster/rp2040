@@ -95,6 +95,8 @@ typedef struct {
     uint32_t total_service_gap_us, max_service_gap_us;
     uint32_t total_drdy_latency_us, max_drdy_latency_us;
     uint32_t drdy_reads_performed;
+    uint32_t fifo_packets_read, fifo_service_calls, fifo_overflow_events;
+    uint32_t max_fifo_backlog, fifo_backlog_events;
     uint32_t stage_elapsed_us;
     uint32_t callback_count;
     uint32_t total_diag_us;
@@ -186,6 +188,7 @@ static void loop_diag_run_stage(float injected_hz,
     uint32_t block_samples = 0u;
     uint32_t samples = 0u;
     bool timeout = false;
+    bool fifo_overflow_detected = false;
     uint32_t crsf_interval_us = 0u;
     uint32_t crsf_interval_calls = 0u;
     uint32_t crsf_interval_frames = 0u;
@@ -202,57 +205,63 @@ static void loop_diag_run_stage(float injected_hz,
         if (crsf_frame_ready) ++crsf_interval_frames;
 
         const loop_diag_drdy_snapshot_t drdy = loop_diag_take_drdy_snapshot();
-        if (drdy.pending_count == 0u) {
+        if (drdy.pending_count == 0u && !fifo_more_samples) {
             if ((uint32_t)(time_us_32() - last_drdy_us) > drdy_timeout_us) {
                 timeout = true;
                 break;
             }
-            /* Match flight-loop idle behavior instead of burning cycles in a spin loop. */
             (void)best_effort_wfe_or_timeout(
                 make_timeout_time_us(LOOP_DIAG_DRDY_PERIOD_US));
             continue;
         }
+
         const uint32_t service_us = time_us_32();
-        const uint32_t drdy_latency_us = service_us - drdy.first_pending_edge_us;
-        stats->total_drdy_latency_us += drdy_latency_us;
-        if (drdy_latency_us > stats->max_drdy_latency_us) stats->max_drdy_latency_us = drdy_latency_us;
-        const uint32_t service_gap_us = service_us - last_drdy_us;
-        last_drdy_us = service_us;
-        stats->total_service_gap_us += service_gap_us;
-        if (service_gap_us > stats->max_service_gap_us)
-            stats->max_service_gap_us = service_gap_us;
+        if (drdy.pending_count != 0u) {
+            const uint32_t drdy_latency_us = service_us - drdy.first_pending_edge_us;
+            stats->total_drdy_latency_us += drdy_latency_us;
+            if (drdy_latency_us > stats->max_drdy_latency_us)
+                stats->max_drdy_latency_us = drdy_latency_us;
+            const uint32_t service_gap_us = service_us - last_drdy_us;
+            last_drdy_us = service_us;
+            stats->total_service_gap_us += service_gap_us;
+            if (service_gap_us > stats->max_service_gap_us)
+                stats->max_service_gap_us = service_gap_us;
 
-        const uint32_t pending = drdy.pending_count;
-        *drdy_seen += pending;
-        if (pending > stats->max_drdy_pending) stats->max_drdy_pending = pending;
-        if (pending > 1u) {
-            stats->skipped_callback_events += pending - 1u;
-            ++stats->multi_event_batches;
+            *drdy_seen += drdy.pending_count;
+            if (drdy.pending_count > stats->max_drdy_pending)
+                stats->max_drdy_pending = drdy.pending_count;
+            if (drdy.pending_count > 1u) {
+                stats->skipped_callback_events += drdy.pending_count - 1u;
+                ++stats->multi_event_batches;
+            }
         }
-        ++stats->drdy_reads_performed;
 
-        /*
-         * Advance the decimation phase by elapsed DRDY events, not by the
-         * number of service batches. If IRQs coalesce, the MPU only exposes
-         * the newest register sample, so acquire it once but keep the control
-         * cadence aligned with the sensor's event timeline.
-         */
-        const uint32_t group_total = (uint32_t)(*decimation_group) + pending;
-        const uint32_t control_ticks_due = group_total / LOOP_DECIMATION;
-        if (control_ticks_due > 1u)
-            stats->missed_control_ticks += control_ticks_due - 1u;
-        const bool control_due = control_ticks_due != 0u;
-        *decimation_group = (uint8_t)(group_total % LOOP_DECIMATION);
-
+        /* DRDY is only a wake-up notification; FIFO packets are the samples. */
         const uint32_t read_start = time_us_32();
-        if (!control_due) {
-            mpu_accumulate_gyro();
-        } else {
-            mpu_accumulate_imu();
-        }
+        bool more_samples = false;
+        bool fifo_overflow = false;
+        uint8_t fifo_available = 0u;
+        const uint8_t needed = (uint8_t)(LOOP_DECIMATION - *decimation_group);
+        const uint8_t samples_read = mpu_fifo_accumulate_samples(
+            needed, &more_samples, &fifo_overflow, &fifo_available);
         sample_acquisition_us += time_us_32() - read_start;
+        ++stats->fifo_service_calls;
+        ++stats->drdy_reads_performed;
+        stats->fifo_packets_read += samples_read;
+        if (fifo_available > stats->max_fifo_backlog)
+            stats->max_fifo_backlog = fifo_available;
+        if (more_samples) ++stats->fifo_backlog_events;
+        fifo_more_samples = more_samples;
 
-        if (*decimation_group != 0u) continue;
+        if (fifo_overflow) {
+            ++stats->fifo_overflow_events;
+            *decimation_group = 0u;
+            fifo_overflow_detected = true;
+            break;
+        }
+        *decimation_group = (uint8_t)(*decimation_group + samples_read);
+        if (*decimation_group < LOOP_DECIMATION) continue;
+        *decimation_group = (uint8_t)(*decimation_group - LOOP_DECIMATION);
 
         q16_16 accel[3];
         q16_16 gyro[3];
@@ -449,7 +458,7 @@ static void loop_diag_run_stage(float injected_hz,
     const uint32_t final_pending = final_drdy.pending_count;
     if (final_pending > stats->max_drdy_pending)
         stats->max_drdy_pending = final_pending;
-    stats->skipped_callback_events += final_pending;
+    /* Remaining IRQ notifications are callbacks only; FIFO retains samples. */
     *drdy_seen += final_pending;
 
     stats->stage_elapsed_us = time_us_32() - stage_start_us;
@@ -498,8 +507,14 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)stats->stage_elapsed_us,
                      (unsigned long)stats->callback_count, callback_rate,
                      (unsigned long)stats->samples, control_rate);
-    loop_diag_printf("DRDY reads performed=%lu; callbacks coalesced without individual reads=%lu (%.2f%%)\r\n",
-                     (unsigned long)stats->drdy_reads_performed,
+    loop_diag_printf("FIFO service calls=%lu; packets consumed=%lu; max backlog snapshot=%lu packets; backlog remained after service=%lu times; overflow=%lu\\r\\n",
+                     (unsigned long)stats->fifo_service_calls,
+                     (unsigned long)stats->fifo_packets_read,
+                     (unsigned long)stats->max_fifo_backlog,
+                     (unsigned long)stats->fifo_backlog_events,
+                     (unsigned long)stats->fifo_overflow_events);
+    loop_diag_printf("DRDY notifications=%lu; coalesced IRQ callbacks=%lu (%.2f%%); notifications are not skipped FIFO samples\\r\\n",
+                     (unsigned long)stats->callback_count,
                      (unsigned long)stats->skipped_callback_events, skipped_percent);
     loop_diag_printf("Post-control diagnostic overhead %.2f us avg (max %lu us)\r\n",
                      diag_avg, (unsigned long)stats->max_diag_us);
@@ -523,7 +538,7 @@ static void loop_diag_report_stage(const char *name,
                      (double)stats->total_crsf_us / count, (unsigned long)stats->max_crsf_us,
                      (unsigned long)stats->crsf_update_calls,
                      (unsigned long)stats->crsf_valid_frames);
-    loop_diag_printf("DRDY batches=%lu; multi-event batches=%lu; skipped DRDY samples=%lu (%.2f%%); missed control ticks=%lu; max pending=%lu; service gap avg/max=%lu/%lu us\r\n",
+    loop_diag_printf("DRDY service batches=%lu; multi-event batches=%lu; coalesced notifications=%lu (%.2f%%); missed control ticks=%lu; max pending=%lu; service gap avg/max=%lu/%lu us\r\n",
                      (unsigned long)stats->drdy_reads_performed,
                      (unsigned long)stats->multi_event_batches,
                      (unsigned long)stats->skipped_callback_events,
@@ -533,7 +548,7 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)(stats->drdy_reads_performed != 0u
                          ? stats->total_service_gap_us / stats->drdy_reads_performed : 0u),
                      (unsigned long)stats->max_service_gap_us);
-    loop_diag_printf("DRDY edge-to-service latency avg/max=%lu/%lu us\r\n",
+    loop_diag_printf("DRDY edge-to-FIFO-service latency avg/max=%lu/%lu us\r\n",
                      (unsigned long)(stats->drdy_reads_performed != 0u ? stats->total_drdy_latency_us / stats->drdy_reads_performed : 0u),
                      (unsigned long)stats->max_drdy_latency_us);
     mpu_acquisition_diag_t acquisition_diag;
@@ -591,7 +606,7 @@ void control_loop_diagnostic_run(void)
                      (unsigned long)(SYS_CLOCK_KHZ / 1000u),
                      (unsigned)LOOP_FREQ_HZ, (unsigned)TARGET_LOOP_US,
                      (unsigned)DYN_SDFT_WINDOW);
-    loop_diag_printf("Real MPU + live CRSF DMA parser (synthetic full-range RC sweep to force rate-table cache misses) + injected gyro tones. DShot is NOT initialized.\r\n");
+    loop_diag_printf("Real MPU FIFO + live CRSF DMA parser (synthetic full-range RC sweep to force rate-table cache misses) + injected gyro tones. DShot is NOT initialized.\r\n");
     loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\r\n");
     loop_diag_printf("Tone sweep includes 300/325/375/400/420 Hz and 425 Hz (above configured max) to characterize SDFT bias and range rejection.\r\n");
     loop_diag_printf("Dynamic Notch: %u..%u Hz, Q=%.2f, update every %u samples, threshold %.3f rad/s.\r\n",
@@ -624,6 +639,7 @@ void control_loop_diagnostic_run(void)
     loop_diag_first_pending_edge_us = 0u;
     restore_interrupts(irq_state);
     mpu_enable_drdy();
+    mpu_enable_fifo();
     gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE,
                                        true, &loop_diag_gpio_callback);
 
@@ -662,6 +678,17 @@ void control_loop_diagnostic_run(void)
     for (uint8_t stage = 0u;
          stage < (uint8_t)(sizeof(stages) / sizeof(stages[0]));
          ++stage) {
+        mpu_enable_fifo();
+        const loop_diag_drdy_snapshot_t stage_irq = loop_diag_take_drdy_snapshot();
+        drdy_seen = stage_irq.total_count;
+        decimation_group = 0u;
+        estimate_count = 0u;
+        estimate_dt_sum = 0.0f;
+        for (uint8_t axis = 0u; axis < 3u; ++axis) {
+            estimate_accel_sum[axis] = 0;
+            estimate_gyro_sum[axis] = 0;
+        }
+        last_sample_us = time_us_32();
         for (uint8_t motor = 0u; motor < 4u; ++motor) {
             const float mech_hz = stages[stage].rpm_max_load
                 ? synthetic_motor_hz[motor] : 0.0f;
