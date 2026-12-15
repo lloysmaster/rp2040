@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <string.h>
+#include <math.h>
 #include "pico.h"
 
 /* exp(-j * 2*pi*k/N), Q2.30, for N=72 and bins 4..16.
@@ -103,25 +104,29 @@ bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdf
 
     if (best_mag == 0u) return false;
 
-    /* Scale magnitudes before the parabolic division to bound its numerator. */
+    /*
+     * Interpolate the peak in log-power space. A rectangular-window SDFT
+     * produces a Dirichlet-shaped lobe; fitting raw power biases the peak
+     * toward the nearest bin. Log interpolation is less biased for tones
+     * between bins. Keep the fit bounded and reject non-concave triplets.
+     */
     int32_t fraction_q16 = 0;
     if (best > 0u && best + 1u < DYN_SDFT_BIN_COUNT) {
-        uint64_t m0 = mags[best - 1u];
-        uint64_t m1 = mags[best];
-        uint64_t m2 = mags[best + 1u];
-        while (m0 > 0x3FFFFFFFu || m1 > 0x3FFFFFFFu || m2 > 0x3FFFFFFFu) {
-            m0 >>= 1;
-            m1 >>= 1;
-            m2 >>= 1;
-        }
-
-        const int64_t denominator = (int64_t)m0 - (int64_t)(2u * m1) + (int64_t)m2;
-        if (denominator < 0) {
-            const int64_t numerator = ((int64_t)m0 - (int64_t)m2) * 32768;
-            int64_t fraction_q15 = numerator / denominator;
-            if (fraction_q15 > 16384) fraction_q15 = 16384;
-            if (fraction_q15 < -16384) fraction_q15 = -16384;
-            fraction_q16 = (int32_t)(fraction_q15 * 2);
+        const float m0 = (float)mags[best - 1u];
+        const float m1 = (float)mags[best];
+        const float m2 = (float)mags[best + 1u];
+        if (m0 > 0.0f && m1 > 0.0f && m2 > 0.0f) {
+            const float l0 = logf(m0);
+            const float l1 = logf(m1);
+            const float l2 = logf(m2);
+            const float denominator = l0 - 2.0f * l1 + l2;
+            if (denominator < -1.0e-6f) {
+                float fraction = 0.5f * (l0 - l2) / denominator;
+                if (fraction > 0.5f) fraction = 0.5f;
+                if (fraction < -0.5f) fraction = -0.5f;
+                fraction_q16 = (int32_t)(fraction * 65536.0f +
+                                         (fraction >= 0.0f ? 0.5f : -0.5f));
+            }
         }
     }
 
