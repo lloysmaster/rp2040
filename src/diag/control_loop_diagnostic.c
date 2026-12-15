@@ -383,7 +383,7 @@ static void loop_diag_report_stage(const char *name,
                      total_avg, (unsigned long)stats->max_total_us, block_avg,
                      block_avg * 100.0f / (float)TARGET_LOOP_US,
                      (unsigned)TARGET_LOOP_US);
-    loop_diag_printf("Control p99/p99.9=%lu/%lu us; combined p99/p99.9=%lu/%lu us (1 us histogram bins)\\r\\n",
+    loop_diag_printf("Control p99/p99.9=%lu/%lu us; combined p99/p99.9=%lu/%lu us (1 us histogram bins)\r\n",
                      (unsigned long)loop_diag_percentile_us(stats->control_hist, stats->samples, 990u),
                      (unsigned long)loop_diag_percentile_us(stats->control_hist, stats->samples, 999u),
                      (unsigned long)loop_diag_percentile_us(stats->total_hist, stats->samples, 990u),
@@ -397,16 +397,16 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)stats->skipped_callback_events, skipped_percent);
     loop_diag_printf("Post-control diagnostic overhead %.2f us avg (max %lu us)\r\n",
 
-    loop_diag_printf("Stages avg/max us: estimator %.2f/%lu, attitude %.2f/%lu, mixer %.2f/%lu\\r\\n",
+    loop_diag_printf("Stages avg/max us: estimator %.2f/%lu, attitude %.2f/%lu, mixer %.2f/%lu\r\n",
                      (double)stats->total_estimator_us / count, (unsigned long)stats->max_estimator_us,
                      (double)stats->total_attitude_us / count, (unsigned long)stats->max_attitude_us,
                      (double)stats->total_mixer_us / count, (unsigned long)stats->max_mixer_us);
-    loop_diag_printf("Sub-stages avg/max us: RPM update %.2f/%lu, RPM apply %.2f/%lu, SDFT push %.2f/%lu, SDFT scan %.2f/%lu\\r\\n",
+    loop_diag_printf("Sub-stages avg/max us: RPM update %.2f/%lu, RPM apply %.2f/%lu, SDFT push %.2f/%lu, SDFT scan %.2f/%lu\r\n",
                      (double)stats->total_rpm_update_us / count, (unsigned long)stats->max_rpm_update_us,
                      (double)stats->total_rpm_apply_us / count, (unsigned long)stats->max_rpm_apply_us,
                      (double)stats->total_sdft_push_us / count, (unsigned long)stats->max_sdft_push_us,
                      (double)stats->total_sdft_scan_us / count, (unsigned long)stats->max_sdft_scan_us);
-    loop_diag_printf("Sub-stages avg/max us: gyro filters %.2f/%lu, PID %.2f/%lu\\r\\n",
+    loop_diag_printf("Sub-stages avg/max us: gyro filters %.2f/%lu, PID %.2f/%lu\r\n",
                      (double)stats->total_gyro_filter_us / count, (unsigned long)stats->max_gyro_filter_us,
                      (double)stats->total_pid_us / count, (unsigned long)stats->max_pid_us);                     diag_avg, (unsigned long)stats->max_diag_us);
     loop_diag_printf("DRDY max pending=%lu (one acquisition is performed per pending batch)\r\n",
@@ -443,7 +443,7 @@ void control_loop_diagnostic_run(void)
                      (unsigned)LOOP_FREQ_HZ, (unsigned)TARGET_LOOP_US,
                      (unsigned)DYN_SDFT_WINDOW);
     loop_diag_printf("Real MPU input + synthetic RC + injected gyro tones. CRSF and DShot are NOT initialized.\r\n");
-    loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\\r\\n");
+    loop_diag_printf("RPM_MAX_LOAD synthesizes four motor speeds to activate all 12 RPM notches; no ESC is driven.\r\n");
     loop_diag_printf("Dynamic Notch: %u..%u Hz, Q=%.2f, update every %u samples, threshold %.3f rad/s.\r\n",
                      (unsigned)DYNAMIC_NOTCH_MIN_HZ,
                      (unsigned)DYNAMIC_NOTCH_MAX_HZ,
