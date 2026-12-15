@@ -99,6 +99,9 @@ typedef struct {
     uint32_t max_fifo_backlog, fifo_backlog_events;
     uint32_t stage_elapsed_us;
     uint32_t callback_count;
+    uint32_t idle_wait_total_us, idle_wait_calls, idle_wait_max_us;
+    uint32_t fifo_zero_packet_calls;
+    uint32_t control_period_total_us, control_period_max_us;
     uint32_t total_diag_us;
     uint32_t max_diag_us;
     uint32_t total_estimator_us, max_estimator_us;
@@ -193,6 +196,7 @@ static void loop_diag_run_stage(float injected_hz,
     uint32_t crsf_interval_us = 0u;
     uint32_t crsf_interval_calls = 0u;
     uint32_t crsf_interval_frames = 0u;
+    uint32_t previous_control_sample_us = 0u;
 
     while (samples < stage_samples) {
         /* Poll the CRSF DMA parser at the same outer-loop cadence as flight. */
@@ -211,8 +215,14 @@ static void loop_diag_run_stage(float injected_hz,
                 timeout = true;
                 break;
             }
+            const uint32_t wait_start_us = time_us_32();
             (void)best_effort_wfe_or_timeout(
                 make_timeout_time_us(LOOP_DIAG_DRDY_PERIOD_US));
+            const uint32_t wait_us = time_us_32() - wait_start_us;
+            stats->idle_wait_total_us += wait_us;
+            ++stats->idle_wait_calls;
+            if (wait_us > stats->idle_wait_max_us)
+                stats->idle_wait_max_us = wait_us;
             continue;
         }
 
@@ -248,6 +258,7 @@ static void loop_diag_run_stage(float injected_hz,
             needed, &more_samples, &fifo_overflow, &fifo_available);
         sample_acquisition_us += time_us_32() - read_start;
         ++stats->fifo_service_calls;
+        if (samples_read == 0u) ++stats->fifo_zero_packet_calls;
         stats->fifo_packets_read += samples_read;
         if (fifo_available > stats->max_fifo_backlog)
             stats->max_fifo_backlog = fifo_available;
@@ -273,6 +284,13 @@ static void loop_diag_run_stage(float injected_hz,
         sample_acquisition_us = 0u;
 
         const uint32_t sample_us = time_us_32();
+        if (previous_control_sample_us != 0u) {
+            const uint32_t period_us = sample_us - previous_control_sample_us;
+            stats->control_period_total_us += period_us;
+            if (period_us > stats->control_period_max_us)
+                stats->control_period_max_us = period_us;
+        }
+        previous_control_sample_us = sample_us;
         *last_sample_us = sample_us;
         /* Four FIFO packets represent one fixed 2 kHz control interval. */
         const float dt_s = NOMINAL_LOOP_DT_S;
@@ -506,12 +524,19 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)stats->stage_elapsed_us,
                      (unsigned long)stats->callback_count, callback_rate,
                      (unsigned long)stats->samples, control_rate);
-    loop_diag_printf("FIFO service calls=%lu; packets consumed=%lu; max backlog snapshot=%lu packets; backlog remained after service=%lu times; overflow=%lu\\r\\n",
+    loop_diag_printf("FIFO service calls=%lu; packets consumed=%lu; zero-packet calls=%lu; max backlog snapshot=%lu packets; backlog remained after service=%lu times; overflow=%lu\\r\\n",
                      (unsigned long)stats->fifo_service_calls,
                      (unsigned long)stats->fifo_packets_read,
+                     (unsigned long)stats->fifo_zero_packet_calls,
                      (unsigned long)stats->max_fifo_backlog,
                      (unsigned long)stats->fifo_backlog_events,
                      (unsigned long)stats->fifo_overflow_events);
+    loop_diag_printf("Control sample period avg/max=%lu/%lu us; WFE idle wait total=%lu us (%lu calls, max %lu us)\\r\\n",
+                     (unsigned long)(stats->samples > 1u ? stats->control_period_total_us / (stats->samples - 1u) : 0u),
+                     (unsigned long)stats->control_period_max_us,
+                     (unsigned long)stats->idle_wait_total_us,
+                     (unsigned long)stats->idle_wait_calls,
+                     (unsigned long)stats->idle_wait_max_us);
     loop_diag_printf("DRDY notifications=%lu; coalesced IRQ callbacks=%lu (%.2f%%); notifications are not skipped FIFO samples\\r\\n",
                      (unsigned long)stats->callback_count,
                      (unsigned long)stats->skipped_callback_events, skipped_percent);
