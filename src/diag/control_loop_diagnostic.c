@@ -673,15 +673,15 @@ void control_loop_diagnostic_run(void)
         {"BASELINE", 0.0f, false, true},
         {"BASELINE_NO_DYNAMIC_NOTCH", 0.0f, false, false},
         {"RPM_MAX_LOAD", 0.0f, true, true},
-        {"TONE_180", 180.0f, false},
-        {"TONE_250", 250.0f, false},
-        {"TONE_300", 300.0f, false},
-        {"TONE_325", 325.0f, false},
-        {"TONE_350", 350.0f, false},
-        {"TONE_375", 375.0f, false},
-        {"TONE_400", 400.0f, false},
-        {"TONE_420", 420.0f, false},
-        {"TONE_425_OUT_OF_RANGE", 425.0f, false}
+        {"TONE_180", 180.0f, false, true},
+        {"TONE_250", 250.0f, false, true},
+        {"TONE_300", 300.0f, false, true},
+        {"TONE_325", 325.0f, false, true},
+        {"TONE_350", 350.0f, false, true},
+        {"TONE_375", 375.0f, false, true},
+        {"TONE_400", 400.0f, false, true},
+        {"TONE_420", 420.0f, false, true},
+        {"TONE_425_OUT_OF_RANGE", 425.0f, false, true}
     };
     static const float synthetic_motor_hz[4] = {87.0f, 93.0f, 101.0f, 109.0f};
 
