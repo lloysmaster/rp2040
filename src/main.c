@@ -878,7 +878,7 @@ int main() {
                         "M2 ok=%lu bad=%lu short=%lu frame=%lu "
                         "M3 ok=%lu bad=%lu short=%lu frame=%lu "
                         "M4 ok=%lu bad=%lu short=%lu frame=%lu "
-                        "pol=%lu/%lu\\r\\n",
+                        "pol=%lu/%lu\r\n",
                         (unsigned long)diag_elapsed,
                         (unsigned long)(dshot_get_valid_telemetry_count(0u) - diag_prev_valid[0]),
                         (unsigned long)(dshot_get_invalid_telemetry_count(0u) - diag_prev_invalid[0]),
