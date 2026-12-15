@@ -296,12 +296,16 @@ int main() {
                 group = (uint8_t)(group + samples_read);
                 if (samples_read == 0u) {
                     /*
-                     * DRDY may become visible just before the FIFO count is
-                     * updated. Do not acknowledge those edges: wait for a
-                     * newer DRDY edge, then retry once without busy-polling.
+                     * No complete FIFO packet was visible for this DRDY batch.
+                     * Acknowledge that batch instead of carrying its edge count
+                     * forward: otherwise a delayed/empty FIFO_COUNT read leaves
+                     * phantom pending events, causing repeated empty SPI reads
+                     * and an ever-growing service latency. Wait for fresh edges;
+                     * FIFO_COUNT remains the source of truth for actual samples.
                      */
+                    drdy_seen += pending_at_read;
                     fifo_waiting_for_drdy = true;
-                    fifo_wait_pending = pending_at_read;
+                    fifo_wait_pending = 0u;
                 } else {
                     fifo_waiting_for_drdy = false;
                     /* Acknowledge only the DRDY edges represented by packets
