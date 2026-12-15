@@ -78,8 +78,6 @@ typedef struct {
     uint32_t total_sdft_scan_us, max_sdft_scan_us;
     uint32_t total_gyro_filter_us, max_gyro_filter_us;
     uint32_t total_pid_us, max_pid_us;
-    uint16_t control_hist[LOOP_DIAG_HIST_BINS];
-    uint16_t total_hist[LOOP_DIAG_HIST_BINS];
     uint32_t active_samples[3];
     uint64_t input_sq_q8[3];
     uint64_t output_sq_q8[3];
@@ -87,6 +85,10 @@ typedef struct {
     float center_hz[3];
     bool active[3];
 } loop_diag_stats_t;
+
+/* Histograms live in static SRAM, not on the small Core 0 stack. */
+static uint16_t loop_diag_control_hist[LOOP_DIAG_HIST_BINS];
+static uint16_t loop_diag_total_hist[LOOP_DIAG_HIST_BINS];
 
 static uint32_t loop_diag_percentile_us(const uint16_t *hist,
                                                uint32_t samples,
@@ -259,9 +261,9 @@ static void loop_diag_run_stage(float injected_hz,
             ? control_us : LOOP_DIAG_HIST_BINS - 1u;
         const uint32_t total_bin = total_us < LOOP_DIAG_HIST_BINS
             ? total_us : LOOP_DIAG_HIST_BINS - 1u;
-        if (stats->control_hist[control_bin] < UINT16_MAX)
+        if (loop_diag_control_hist[control_bin] < UINT16_MAX)
             ++stats->control_hist[control_bin];
-        if (stats->total_hist[total_bin] < UINT16_MAX)
+        if (loop_diag_total_hist[total_bin] < UINT16_MAX)
             ++stats->total_hist[total_bin];
         attitude_loop_timing_t timing;
         attitude_get_loop_timing(&timing);
@@ -384,9 +386,9 @@ static void loop_diag_report_stage(const char *name,
                      block_avg * 100.0f / (float)TARGET_LOOP_US,
                      (unsigned)TARGET_LOOP_US);
     loop_diag_printf("Control p99/p99.9=%lu/%lu us; combined p99/p99.9=%lu/%lu us (1 us histogram bins)\r\n",
-                     (unsigned long)loop_diag_percentile_us(stats->control_hist, stats->samples, 990u),
+                     (unsigned long)loop_diag_percentile_us(loop_diag_control_hist, stats->samples, 990u),
                      (unsigned long)loop_diag_percentile_us(stats->control_hist, stats->samples, 999u),
-                     (unsigned long)loop_diag_percentile_us(stats->total_hist, stats->samples, 990u),
+                     (unsigned long)loop_diag_percentile_us(loop_diag_total_hist, stats->samples, 990u),
                      (unsigned long)loop_diag_percentile_us(stats->total_hist, stats->samples, 999u));
     loop_diag_printf("Stage wall time=%lu us; DRDY callbacks=%lu (%.1f Hz); control samples=%lu (%.1f Hz)\r\n",
                      (unsigned long)stats->stage_elapsed_us,
@@ -509,6 +511,8 @@ void control_loop_diagnostic_run(void)
         }
         loop_diag_stats_t stats;
         memset(&stats, 0, sizeof(stats));
+        memset(loop_diag_control_hist, 0, sizeof(loop_diag_control_hist));
+        memset(loop_diag_total_hist, 0, sizeof(loop_diag_total_hist));
         loop_diag_printf("\r\nCollecting stage %s (%lu control samples)...\r\n",
                          stages[stage].name,
                          (unsigned long)LOOP_DIAG_STAGE_SAMPLES);
