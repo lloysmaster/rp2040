@@ -81,6 +81,10 @@ typedef struct {
     uint32_t active_samples[3];
     uint64_t input_sq_q8[3];
     uint64_t output_sq_q8[3];
+    int64_t tone_input_sin_q23[3];
+    int64_t tone_input_cos_q23[3];
+    int64_t tone_output_sin_q23[3];
+    int64_t tone_output_cos_q23[3];
     float candidate_hz[3];
     float center_hz[3];
     bool active[3];
@@ -204,12 +208,16 @@ static void loop_diag_run_stage(float injected_hz,
         }
 
         q16_16 gyro_test[3];
+        float tone_sample_sin[3] = {0.0f, 0.0f, 0.0f};
+        float tone_sample_cos[3] = {0.0f, 0.0f, 0.0f};
         for (uint8_t axis = 0u; axis < 3u; ++axis) {
             int64_t value = gyro[axis];
             if (injected_hz > 0.0f) {
-                const float sample_sin = tone_sin * axis_cos[axis] +
-                                         tone_cos * axis_sin[axis];
-                value += (int64_t)(sample_sin *
+                tone_sample_sin[axis] = tone_sin * axis_cos[axis] +
+                                        tone_cos * axis_sin[axis];
+                tone_sample_cos[axis] = tone_cos * axis_cos[axis] -
+                                        tone_sin * axis_sin[axis];
+                value += (int64_t)(tone_sample_sin[axis] *
                                    LOOP_DIAG_TONE_AMPLITUDE_RAD_S * 65536.0f);
             }
             if (value > INT32_MAX) value = INT32_MAX;
@@ -324,6 +332,14 @@ static void loop_diag_run_stage(float injected_hz,
                 const uint32_t out_abs = (uint32_t)(out_q8 < 0 ? -out_q8 : out_q8);
                 stats->input_sq_q8[axis] += (uint64_t)in_abs * in_abs;
                 stats->output_sq_q8[axis] += (uint64_t)out_abs * out_abs;
+                if (injected_hz > 0.0f) {
+                    const int32_t ref_sin_q15 = (int32_t)lrintf(tone_sample_sin[axis] * 32767.0f);
+                    const int32_t ref_cos_q15 = (int32_t)lrintf(tone_sample_cos[axis] * 32767.0f);
+                    stats->tone_input_sin_q23[axis] += (int64_t)in_q8 * ref_sin_q15;
+                    stats->tone_input_cos_q23[axis] += (int64_t)in_q8 * ref_cos_q15;
+                    stats->tone_output_sin_q23[axis] += (int64_t)out_q8 * ref_sin_q15;
+                    stats->tone_output_cos_q23[axis] += (int64_t)out_q8 * ref_cos_q15;
+                }
                 ++stats->active_samples[axis];
             }
         }
@@ -419,10 +435,18 @@ static void loop_diag_report_stage(const char *name,
             const float ratio = sqrtf((float)stats->output_sq_q8[axis] /
                                       (float)stats->input_sq_q8[axis]);
             const float db = ratio > 0.0f ? 20.0f * log10f(ratio) : -120.0f;
-            loop_diag_printf("Axis %u: active=%u, SDFT candidate=%.1f Hz, notch center=%.1f Hz, measured notch-only RMS ratio=%.4f (%+.1f dB)\r\n",
+            const double in_sin = (double)stats->tone_input_sin_q23[axis];
+            const double in_cos = (double)stats->tone_input_cos_q23[axis];
+            const double out_sin = (double)stats->tone_output_sin_q23[axis];
+            const double out_cos = (double)stats->tone_output_cos_q23[axis];
+            const double tone_in = in_sin * in_sin + in_cos * in_cos;
+            const double tone_out = out_sin * out_sin + out_cos * out_cos;
+            const float tone_ratio = tone_in > 0.0 ? (float)sqrt(tone_out / tone_in) : 0.0f;
+            const float tone_db = tone_ratio > 0.0f ? 20.0f * log10f(tone_ratio) : -120.0f;
+            loop_diag_printf("Axis %u: active=%u, SDFT candidate=%.1f Hz, notch center=%.1f Hz, total RMS ratio=%.4f (%+.1f dB), injected-tone ratio=%.4f (%+.1f dB)\r\n",
                              (unsigned)(axis + 1u), stats->active[axis] ? 1u : 0u,
                              stats->candidate_hz[axis], stats->center_hz[axis],
-                             (double)ratio, (double)db);
+                             (double)ratio, (double)db, (double)tone_ratio, (double)tone_db);
         } else {
             loop_diag_printf("Axis %u: active=%u, SDFT candidate=%.1f Hz, notch center=%.1f Hz, attenuation N/A (no active samples)\r\n",
                              (unsigned)(axis + 1u), stats->active[axis] ? 1u : 0u,
