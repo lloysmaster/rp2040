@@ -170,11 +170,13 @@ int main() {
 
     uint32_t last_sample_us = time_us_32();
     static bool esc_armed = false;
+    bool arm_sequence_pending = false;
     static attitude_cmd_t last_attitude_cmd = {0};
     static mixer_output_t last_motor_cmd = {0};
     uint16_t esc_throttle[4] = {0, 0, 0, 0};
     bool msp_motor_test_active = false;
     bool esc_passthrough_active = false;
+    bool esc_passthrough_disarm_pending = false;
     uint16_t msp_motor_test_values[4] = {1000u, 1000u, 1000u, 1000u};
 
     bool imu_fault = false;
@@ -243,6 +245,10 @@ int main() {
 
 
     while (true) {
+        /* Avanza los bursts STOP de arranque/armado/desarmado sin bloquear
+         * el drenaje del FIFO del MPU ni el bucle de control. */
+        dshot_service();
+
         // 0. Cambios PID recibidos por MSP: solo Core 0 toca los controladores.
         // La petición se consume incluso armado, pero se descarta por seguridad.
         uint8_t msp_pid_update[9];
@@ -629,7 +635,8 @@ int main() {
          */
         if (msp_usb_claim_passthrough_request()) {
             const bool passthrough_safe =
-                !esc_armed && dshot_ok &&
+                !esc_armed && !arm_sequence_pending && dshot_ok &&
+                !dshot_sequence_busy() &&
                 (!pin.rc_connected || (!pin.arm_switch && pin.throttle_low));
             if (passthrough_safe) {
                 msp_motor_test_active = false;
@@ -639,20 +646,26 @@ int main() {
                     msp_motor_output[motor] = 0u;
                 }
 
-                /* Send a full disarm stop burst before releasing the PIO. */
+                /* El burst de desarmado se completa asincronicamente antes
+                 * de liberar el PIO para ESC 4-Way. */
                 if (dshot_disarm()) {
-                    dshot_deinit();
-                    dshot_ok = false;
-                    pin.dshot_ok = false;
-                    esc_passthrough_active = true;
-                    prearm = prearm_check(&pin);
-                    msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_ACTIVE);
+                    esc_passthrough_disarm_pending = true;
                 } else {
                     msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_REJECTED);
                 }
             } else {
                 msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_REJECTED);
             }
+        }
+
+        if (esc_passthrough_disarm_pending && !dshot_sequence_busy()) {
+            dshot_deinit();
+            dshot_ok = false;
+            pin.dshot_ok = false;
+            esc_passthrough_disarm_pending = false;
+            esc_passthrough_active = true;
+            prearm = prearm_check(&pin);
+            msp_usb_set_passthrough_state(MSP_USB_PASSTHROUGH_ACTIVE);
         }
 
         if (msp_usb_claim_passthrough_exit()) {
@@ -691,7 +704,8 @@ int main() {
         // el bucle despierta a 8 kHz y reenviar en cada despertar cortaria la
         // trama (y, en bidireccional, la respuesta del ESC). Con falla de IMU
         // no hay ciclos de control, asi que se sigue enviando en cada despertar.
-        if ((control_ran || imu_fault) && !esc_passthrough_active) {
+        if ((control_ran || imu_fault) && !esc_passthrough_active &&
+            !esc_passthrough_disarm_pending && !dshot_sequence_busy()) {
             for (int i = 0; i < 4; ++i) {
                 if (!esc_armed) {
                     esc_throttle[i] = 0;
@@ -704,16 +718,14 @@ int main() {
             }
 
             if ((!rc_data->is_connected || imu_fault) && !msp_motor_test_active) {
-                if (esc_armed) {
+                if (esc_armed || arm_sequence_pending) {
                     const bool disarm_ok = dshot_disarm();
                     ARM_DIAG_LOG("[ARM DISARM] cause=%s rc=%u imu_fault=%u dshot_disarm=%u\r\n",
                         !rc_data->is_connected ? "RC_LOSS" : "IMU_FAULT",
                         rc_data->is_connected ? 1u : 0u, imu_fault ? 1u : 0u,
                         disarm_ok ? 1u : 0u);
-                    resync_imu = true;
-                    if (disarm_ok) {
-                        esc_armed = false;
-                    }
+                    esc_armed = false;
+                    arm_sequence_pending = false;
                 }
                 attitude_reset_pids();
                 for (int i = 0; i < 4; ++i) {
@@ -729,7 +741,27 @@ int main() {
 #if DSHOT_BIDIRECTIONAL
                     escs_ok = esc_silent == 0;
 #endif
-                    if (arm_switch && prearm == PREARM_NONE && escs_ok) {
+                    if (arm_sequence_pending) {
+                        if (!arm_switch) {
+                            const bool cancel_ok = dshot_disarm();
+                            arm_sequence_pending = false;
+                            ARM_DIAG_LOG("[ARM DSHOT] canceled switch_low disarm=%u\r\n",
+                                cancel_ok ? 1u : 0u);
+                        } else if (dshot_is_armed()) {
+                            arm_sequence_pending = false;
+                            esc_armed = true;
+                            switch_seen_low = false;
+                            beep_step = 0u;
+#if DSHOT_BIDIRECTIONAL
+                            motor_check_arm(&mcheck, time_us_32());
+                            motor_failed = 0;
+#endif
+                            ARM_DIAG_LOG("[ARM DSHOT] completed\r\n");
+                        }
+                    }
+
+                    if (!arm_sequence_pending &&
+                        arm_switch && prearm == PREARM_NONE && escs_ok) {
 #if ARMING_RUNTIME_DIAGNOSTIC
 #if DSHOT_BIDIRECTIONAL
                         const uint32_t arm_now = time_us_32();
@@ -747,23 +779,20 @@ int main() {
                         ARM_DIAG_LOG("[ARM ATTEMPT] bidirectional=0\r\n");
 #endif
 #endif
-                        resync_imu = true;
                         const bool arm_ok = dshot_arm();
-                        ARM_DIAG_LOG("[ARM DSHOT] result=%u\r\n", arm_ok ? 1u : 0u);
+                        ARM_DIAG_LOG("[ARM DSHOT] started=%u\r\n", arm_ok ? 1u : 0u);
                         if (arm_ok) {
-                            esc_armed = true;
-                            switch_seen_low = false;   // un armado por cada subida del switch
-                            beep_step = 0;
-#if DSHOT_BIDIRECTIONAL
-                            motor_check_arm(&mcheck, time_us_32());
-                            motor_failed = 0;
-#endif
-                        
+                            arm_sequence_pending = true;
+                            beep_step = 0u;
                         } else {
-                            ARM_DIAG_LOG("[ARM DSHOT] FAILED: dshot_arm() returned false\r\n");
+                            ARM_DIAG_LOG("[ARM DSHOT] FAILED: could not start sequence\r\n");
                         }
                     }
-                    if (msp_motor_test_active) {
+                    if (arm_sequence_pending) {
+                        for (int i = 0; i < 4; ++i) {
+                            msp_dshot_set_throttle((uint8_t)i, 0u);
+                        }
+                    } else if (msp_motor_test_active) {
                         for (uint8_t i = 0; i < 4u; ++i) {
                             msp_dshot_set_throttle(i,
                                 msp_motor_test_to_dshot(msp_motor_test_values[i]));
@@ -792,7 +821,6 @@ int main() {
                         const bool disarm_ok = dshot_disarm();
                         ARM_DIAG_LOG("[ARM DISARM] cause=ARM_SWITCH_LOW dshot_disarm=%u\r\n",
                             disarm_ok ? 1u : 0u);
-                        resync_imu = true;
                         if (disarm_ok) {
                             esc_armed = false;
                         }
@@ -812,9 +840,9 @@ int main() {
                                 mcheck.replied[1] ? 1u : 0u,
                                 mcheck.replied[2] ? 1u : 0u,
                                 mcheck.replied[3] ? 1u : 0u);
-                            resync_imu = true;
                             if (dshot_disarm()) {
                                 esc_armed = false;
+                                for (int i = 0; i < 4; ++i) esc_throttle[i] = 0u;
                                 motor_failed = bad;
                             }
                         }
