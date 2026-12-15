@@ -20,6 +20,11 @@
 #define MPU_REG_ACCEL_CONFIG  0x1C
 #define MPU_REG_SIGNAL_RESET  0x68
 #define MPU_REG_USER_CTRL     0x6A
+#define MPU_REG_FIFO_EN       0x23
+#define MPU_REG_INT_STATUS    0x3A
+#define MPU_REG_FIFO_COUNT_H  0x72
+#define MPU_REG_FIFO_R_W      0x74
+#define MPU_FIFO_PACKET_SIZE  14u
 
 // Estructura de configuración
 typedef struct {
@@ -164,6 +169,12 @@ float mpu_get_nominal_gyro_sensitivity(void);
  * @brief Configura la interrupción Data Ready en el sensor.
  */
 void mpu_enable_drdy(void);
+/* Activa FIFO de accel+gyro y limpia datos previos. */
+void mpu_enable_fifo(void);
+/* Acumula hasta max_samples paquetes FIFO (accel+temp+gyro). */
+uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
+                                    bool *more_samples,
+                                    bool *overflowed);
 
 void mpu_accumulate_gyro(void);
 void mpu_accumulate_imu(void);
