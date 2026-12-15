@@ -259,21 +259,22 @@ int main() {
         // 2. Procesar datos del MPU (Acelerómetro y Giroscopio)
         bool control_ran = false;
         const uint32_t pending = drdy_count - drdy_seen;
-        if (pending != 0u) drdy_seen += pending;
+        const uint8_t needed = (uint8_t)(LOOP_DECIMATION - group);
 
         /*
-         * El FIFO conserva cada muestra aunque el bucle atienda varias IRQ
-         * juntas. Consumir solo las necesarias para completar el siguiente
-         * grupo de decimacion; si quedan paquetes, continuar en la proxima
-         * iteracion sin saltar muestras ni ejecutar varios PID atrasados.
+         * No consultar el FIFO por cada flanco DRDY: acumular notificaciones
+         * hasta disponer del grupo de decimacion completo. Cada consulta
+         * implica lecturas SPI de estado y contador; hacerlas a 8 kHz añade
+         * carga innecesaria y retrasa el ciclo de control. Si ya hay backlog,
+         * drenarlo sin esperar otra interrupcion.
          */
-        if (pending != 0u || fifo_more_samples) {
+        if (pending >= needed || fifo_more_samples) {
             bool fifo_overflow = false;
-            const uint8_t needed = (uint8_t)(LOOP_DECIMATION - group);
             const uint8_t samples_read = mpu_fifo_accumulate_samples(
                 needed, &fifo_more_samples, &fifo_overflow, NULL);
 
             if (fifo_overflow) {
+                drdy_seen += pending;
                 group = 0u;
                 attitude_sample_count = 0u;
                 attitude_estimate_dt_sum = 0.0f;
@@ -284,6 +285,12 @@ int main() {
                 imu_fault = true; /* pérdida de muestras: fail-safe */
             } else {
                 group = (uint8_t)(group + samples_read);
+                /* Confirmar solo los DRDY correspondientes a paquetes leídos.
+                 * Si el FIFO aún no refleja ningún paquete, descartar esas
+                 * notificaciones para evitar un sondeo SPI en bucle cerrado. */
+                drdy_seen += (samples_read == 0u)
+                    ? pending
+                    : (samples_read < pending ? samples_read : pending);
             }
 
             const bool control_due = !fifo_overflow &&
