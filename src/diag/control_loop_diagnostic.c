@@ -290,12 +290,18 @@ static void loop_diag_run_stage(float injected_hz,
         }
         if (samples_read == 0u) {
             /*
-             * The DRDY edge can precede FIFO_COUNT visibility. Preserve the
-             * pending edges and retry only after a newer edge arrives; this
-             * avoids both losing one 8 kHz sample and tight SPI polling.
+             * No complete FIFO packet was visible for the pending DRDY batch.
+             * Those notifications must not be carried forward as if they
+             * represented unread FIFO packets: doing so creates phantom
+             * backlog, repeated empty SPI transactions and an ever-growing
+             * "edge-to-service" age. Wait for a fresh DRDY batch instead.
+             * FIFO_COUNT remains authoritative; any delayed packet will be
+             * consumed when the next complete batch is serviced.
              */
+            pending_drdy_events = 0u;
+            first_pending_edge_us = 0u;
             fifo_waiting_for_new_drdy = true;
-            pending_at_empty_fifo = pending_drdy_events;
+            pending_at_empty_fifo = 0u;
         } else {
             fifo_waiting_for_new_drdy = false;
             pending_drdy_events = (samples_read >= pending_drdy_events)
@@ -629,6 +635,10 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned long)acquisition_diag.fifo_data_calls,
                      (unsigned long)acquisition_diag.fifo_decode_total_us,
                      (unsigned long)acquisition_diag.fifo_packets);
+    loop_diag_printf("FIFO empty-count reads=%lu; INT_STATUS data-ready on empty=%lu; max residual bytes=%lu\\r\\n",
+                     (unsigned long)acquisition_diag.fifo_empty_calls,
+                     (unsigned long)acquisition_diag.fifo_empty_data_ready_calls,
+                     (unsigned long)acquisition_diag.fifo_empty_max_bytes);
 
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         if (stats->active_samples[axis] != 0u && stats->input_sq_q8[axis] != 0u) {
