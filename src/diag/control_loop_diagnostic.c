@@ -397,18 +397,18 @@ static void loop_diag_report_stage(const char *name,
     loop_diag_printf("DRDY reads performed=%lu; callbacks coalesced without individual reads=%lu (%.2f%%)\r\n",
                      (unsigned long)stats->drdy_reads_performed,
                      (unsigned long)stats->skipped_callback_events, skipped_percent);
-    loop_diag_printf("Post-control diagnostic overhead %.2f us avg (max %lu us)\\r\\n",
+    loop_diag_printf("Post-control diagnostic overhead %.2f us avg (max %lu us)\r\n",
                      diag_avg, (unsigned long)stats->max_diag_us);
-    loop_diag_printf("Stages avg/max us: estimator %.2f/%lu, attitude %.2f/%lu, mixer %.2f/%lu\\r\\n",
+    loop_diag_printf("Stages avg/max us: estimator %.2f/%lu, attitude %.2f/%lu, mixer %.2f/%lu\r\n",
                      (double)stats->total_estimator_us / count, (unsigned long)stats->max_estimator_us,
                      (double)stats->total_attitude_us / count, (unsigned long)stats->max_attitude_us,
                      (double)stats->total_mixer_us / count, (unsigned long)stats->max_mixer_us);
-    loop_diag_printf("Sub-stages avg/max us: RPM update %.2f/%lu, RPM apply %.2f/%lu, SDFT push %.2f/%lu, SDFT scan %.2f/%lu\\r\\n",
+    loop_diag_printf("Sub-stages avg/max us: RPM update %.2f/%lu, RPM apply %.2f/%lu, SDFT push %.2f/%lu, SDFT scan %.2f/%lu\r\n",
                      (double)stats->total_rpm_update_us / count, (unsigned long)stats->max_rpm_update_us,
                      (double)stats->total_rpm_apply_us / count, (unsigned long)stats->max_rpm_apply_us,
                      (double)stats->total_sdft_push_us / count, (unsigned long)stats->max_sdft_push_us,
                      (double)stats->total_sdft_scan_us / count, (unsigned long)stats->max_sdft_scan_us);
-    loop_diag_printf("Sub-stages avg/max us: gyro filters %.2f/%lu, PID %.2f/%lu\\r\\n",
+    loop_diag_printf("Sub-stages avg/max us: gyro filters %.2f/%lu, PID %.2f/%lu\r\n",
                      (double)stats->total_gyro_filter_us / count, (unsigned long)stats->max_gyro_filter_us,
                      (double)stats->total_pid_us / count, (unsigned long)stats->max_pid_us);
     loop_diag_printf("DRDY max pending=%lu (one acquisition is performed per pending batch)\r\n",
