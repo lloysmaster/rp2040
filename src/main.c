@@ -176,6 +176,10 @@ int main() {
     uint32_t drdy_seen = drdy_count;   // flancos ya atendidos
     uint8_t  group = 0;                // muestras FIFO de 8 kHz juntadas para el ciclo actual
     bool fifo_more_samples = false;
+    /* An empty FIFO read can race the MPU's DRDY edge. Preserve the
+     * unconsumed edge count and wait for a newer edge before retrying. */
+    bool fifo_waiting_for_drdy = false;
+    uint32_t fifo_wait_pending = 0u;
     uint32_t housekeeping_count = 0;
     uint8_t attitude_sample_count = 0u;
     int64_t attitude_estimate_accel_sum[3] = {0};
@@ -260,6 +264,9 @@ int main() {
         bool control_ran = false;
         const uint32_t pending = drdy_count - drdy_seen;
         const uint8_t needed = (uint8_t)(LOOP_DECIMATION - group);
+        if (fifo_waiting_for_drdy && pending > fifo_wait_pending) {
+            fifo_waiting_for_drdy = false;
+        }
 
         /*
          * No consultar el FIFO por cada flanco DRDY: acumular notificaciones
@@ -268,13 +275,15 @@ int main() {
          * carga innecesaria y retrasa el ciclo de control. Si ya hay backlog,
          * drenarlo sin esperar otra interrupcion.
          */
-        if (pending >= needed || fifo_more_samples) {
+        if ((pending >= needed && !fifo_waiting_for_drdy) || fifo_more_samples) {
             bool fifo_overflow = false;
+            const uint32_t pending_at_read = pending;
             const uint8_t samples_read = mpu_fifo_accumulate_samples(
                 needed, &fifo_more_samples, &fifo_overflow, NULL);
 
             if (fifo_overflow) {
                 drdy_seen += pending;
+                fifo_waiting_for_drdy = false;
                 group = 0u;
                 attitude_sample_count = 0u;
                 attitude_estimate_dt_sum = 0.0f;
@@ -285,12 +294,21 @@ int main() {
                 imu_fault = true; /* pérdida de muestras: fail-safe */
             } else {
                 group = (uint8_t)(group + samples_read);
-                /* Confirmar solo los DRDY correspondientes a paquetes leídos.
-                 * Si el FIFO aún no refleja ningún paquete, descartar esas
-                 * notificaciones para evitar un sondeo SPI en bucle cerrado. */
-                drdy_seen += (samples_read == 0u)
-                    ? pending
-                    : (samples_read < pending ? samples_read : pending);
+                if (samples_read == 0u) {
+                    /*
+                     * DRDY may become visible just before the FIFO count is
+                     * updated. Do not acknowledge those edges: wait for a
+                     * newer DRDY edge, then retry once without busy-polling.
+                     */
+                    fifo_waiting_for_drdy = true;
+                    fifo_wait_pending = pending_at_read;
+                } else {
+                    fifo_waiting_for_drdy = false;
+                    /* Acknowledge only the DRDY edges represented by packets
+                     * actually removed from the FIFO. */
+                    drdy_seen += (samples_read < pending)
+                        ? samples_read : pending;
+                }
             }
 
             const bool control_due = !fifo_overflow &&
