@@ -116,6 +116,7 @@ int main() {
     const bool imu_detected = mpu_init(&cfg);
 
     mpu_enable_drdy();
+    mpu_enable_fifo();
 
     // La calibración del giro se hace dentro del bucle principal, se reintenta
     // sola y sin ella no se puede armar.
@@ -171,7 +172,8 @@ int main() {
     char status_text[16] = "NO CALIB";
 
     uint32_t drdy_seen = drdy_count;   // flancos ya atendidos
-    uint8_t  group = 0;                // muestras de 8 kHz juntadas para el ciclo actual
+    uint8_t  group = 0;                // muestras FIFO de 8 kHz juntadas para el ciclo actual
+    bool fifo_more_samples = false;
     uint32_t housekeeping_count = 0;
     uint8_t attitude_sample_count = 0u;
     int64_t attitude_estimate_accel_sum[3] = {0};
@@ -255,26 +257,37 @@ int main() {
         // 2. Procesar datos del MPU (Acelerómetro y Giroscopio)
         bool control_ran = false;
         const uint32_t pending = drdy_count - drdy_seen;
-        if (pending != 0) {
-            drdy_seen += pending;
+        if (pending != 0u) drdy_seen += pending;
 
-            /*
-             * Mantener la fase de decimacion alineada con los eventos DRDY
-             * transcurridos. Si varias IRQ se agrupan, el MPU solo conserva
-             * la muestra mas reciente: se lee una vez, pero el grupo avanza
-             * por todos los eventos observados.
-             */
-            const uint32_t group_total = (uint32_t)group + pending;
-            const bool control_due = group_total >= LOOP_DECIMATION;
-            group = (uint8_t)(group_total % LOOP_DECIMATION);
+        /*
+         * El FIFO conserva cada muestra aunque el bucle atienda varias IRQ
+         * juntas. Consumir solo las necesarias para completar el siguiente
+         * grupo de decimacion; si quedan paquetes, continuar en la proxima
+         * iteracion sin saltar muestras ni ejecutar varios PID atrasados.
+         */
+        if (pending != 0u || fifo_more_samples) {
+            bool fifo_overflow = false;
+            const uint8_t needed = (uint8_t)(LOOP_DECIMATION - group);
+            const uint8_t samples_read = mpu_fifo_accumulate_samples(
+                needed, &fifo_more_samples, &fifo_overflow);
 
-            if (!control_due) {
-                // Muestra intermedia disponible: acumular el giroscopio
-                mpu_accumulate_gyro();
+            if (fifo_overflow) {
+                group = 0u;
+                attitude_sample_count = 0u;
+                attitude_estimate_dt_sum = 0.0f;
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    attitude_estimate_accel_sum[axis] = 0;
+                    attitude_estimate_gyro_sum[axis] = 0;
+                }
+                imu_fault = true; /* pérdida de muestras: fail-safe */
             } else {
-                // Fin del grupo DRDY: leer acelerometro + giroscopio
-                mpu_accumulate_imu();
+                group = (uint8_t)(group + samples_read);
+            }
 
+            const bool control_due = !fifo_overflow &&
+                                     group >= LOOP_DECIMATION;
+            if (control_due) {
+                group = (uint8_t)(group - LOOP_DECIMATION);
                 q16_16 accel_data[3];
                 q16_16 gyro_data[3];
                 mpu_take_averaged_imu_fixed(accel_data, gyro_data);
