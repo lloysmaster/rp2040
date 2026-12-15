@@ -641,9 +641,15 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
     const float pitch_rate = q16_to_float(filtered_q[1]);
     const float yaw_rate = q16_to_float(filtered_q[2]);
 
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t rates_start_us = time_us_32();
+#endif
     const float desired_roll  = RC_SIGN_ROLL  * rates_get_axis(0u, rc_data->channels[RC_CHANNEL_ROLL]);
     const float desired_pitch = RC_SIGN_PITCH * rates_get_axis(1u, rc_data->channels[RC_CHANNEL_PITCH]);
     const float desired_yaw   = RC_SIGN_YAW   * rates_get_axis(2u, rc_data->channels[RC_CHANNEL_YAW]);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    attitude_loop_timing.rates_us = time_us_32() - rates_start_us;
+#endif
 
     const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
 
