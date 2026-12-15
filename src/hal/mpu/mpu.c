@@ -541,6 +541,62 @@ float mpu_get_nominal_gyro_sensitivity(void) {
     return mpu_gyro_nominal_sensitivity(g_gyro_fs_dps);
 }
 
+void mpu_enable_fifo(void)
+{
+    /* Cada paquete FIFO contiene ACCEL_X/Y/Z, TEMP y GYRO_X/Y/Z (14 bytes).
+     * Se habilitan accel + los tres ejes del gyro: FIFO_EN = 0x78.
+     * USER_CTRL bit 6 habilita el acceso al FIFO por SPI. */
+    mpu_write(MPU_REG_FIFO_EN, 0x78u);
+    mpu_write(MPU_REG_USER_CTRL, 0x44u); /* FIFO_EN + FIFO_RST */
+    mpu_write(MPU_REG_USER_CTRL, 0x40u); /* FIFO_EN */
+    g_gyro_sum[0] = g_gyro_sum[1] = g_gyro_sum[2] = 0;
+    g_sum_count = 0u;
+}
+
+uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
+                                    bool *more_samples,
+                                    bool *overflowed)
+{
+    if (more_samples != NULL) *more_samples = false;
+    if (overflowed != NULL) *overflowed = false;
+    if (max_samples == 0u) return 0u;
+
+    /* INT_STATUS se limpia al leerlo. Ante overflow, los datos más antiguos
+     * ya se perdieron: vaciar el FIFO y descartar el promedio parcial. */
+    const uint8_t int_status = mpu_read_config(MPU_REG_INT_STATUS);
+    if ((int_status & 0x10u) != 0u) {
+        mpu_write(MPU_REG_USER_CTRL, 0x44u);
+        mpu_write(MPU_REG_USER_CTRL, 0x40u);
+        g_gyro_sum[0] = g_gyro_sum[1] = g_gyro_sum[2] = 0;
+        g_sum_count = 0u;
+        if (overflowed != NULL) *overflowed = true;
+        return 0u;
+    }
+
+    uint8_t count_raw[2] = {0u, 0u};
+    mpu_read(MPU_REG_FIFO_COUNT_H, count_raw, 2u);
+    const uint16_t fifo_bytes = (uint16_t)(((uint16_t)count_raw[0] << 8) |
+                                            count_raw[1]);
+    uint16_t available = fifo_bytes / MPU_FIFO_PACKET_SIZE;
+    if (available > max_samples) available = max_samples;
+
+    for (uint16_t sample = 0u; sample < available; ++sample) {
+        uint8_t raw[MPU_FIFO_PACKET_SIZE];
+        int16_t gyro_raw[3];
+        mpu_read(MPU_REG_FIFO_R_W, raw, MPU_FIFO_PACKET_SIZE);
+        mpu_decode_raw(raw, g_accel_last);
+        mpu_decode_raw(&raw[8], gyro_raw); /* bytes 6..7 = temperatura */
+        for (uint8_t axis = 0u; axis < 3u; ++axis)
+            g_gyro_sum[axis] += gyro_raw[axis];
+        ++g_sum_count;
+    }
+
+    if (more_samples != NULL) {
+        *more_samples = (fifo_bytes / MPU_FIFO_PACKET_SIZE) > available;
+    }
+    return (uint8_t)available;
+}
+
 void mpu_enable_drdy(void) {
     // 1. Asegurar que el sensor está despierto (reloj interno automático)
     mpu_write(MPU_REG_PWR_MGMT_1, 0x01);
