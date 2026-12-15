@@ -9,6 +9,8 @@
 #include "hal/esc/dshot.h"
 #include "msp/msp_usb.h"
 
+#if ARM_DSHOT_DIAGNOSTIC_MODE
+
 #if !DSHOT_BIDIRECTIONAL
 #error "ARM_DSHOT_DIAGNOSTIC_MODE requiere DShot bidireccional"
 #endif
@@ -148,3 +150,7 @@ void arm_dshot_diagnostic_run(void)
     }
     diag_log("=== DIAGNOSTIC COMPLETE: ALL OUTPUTS STOP ===");
 }
+
+#else
+void arm_dshot_diagnostic_run(void) { }
+#endif /* ARM_DSHOT_DIAGNOSTIC_MODE */
