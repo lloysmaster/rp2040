@@ -670,8 +670,8 @@ int main() {
 
         if (msp_usb_claim_passthrough_exit()) {
             if (esc_passthrough_active) {
-                /* dshot_init includes the ESC stop/startup sequence (~1 s).
-                 * Keep the flight output path inhibited until it completes. */
+                /* dshot_init inicia el burst STOP de arranque sin bloquear.
+                 * dshot_sequence_busy() mantiene inhibidas las salidas de vuelo. */
                 dshot_ok = dshot_init(MOTOR_BASE_PIN);
                 esc_passthrough_active = false;
                 pin.dshot_ok = dshot_ok;
@@ -680,7 +680,6 @@ int main() {
                 esc_silent = 1;
                 motor_failed = 0;
 #endif
-                resync_imu = true;
                 prearm = prearm_check(&pin);
                 msp_usb_set_passthrough_state(
                     dshot_ok ? MSP_USB_PASSTHROUGH_RESTORED
