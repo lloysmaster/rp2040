@@ -28,29 +28,6 @@ static attitude_loop_timing_t attitude_loop_timing;
 static bool diagnostic_dynamic_notch_enabled = true;
 #endif
 
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
-void attitude_set_diagnostic_dynamic_notch_enabled(bool enabled) {
-#if DYNAMIC_NOTCH_ENABLED
-    if (diagnostic_dynamic_notch_enabled == enabled) return;
-    diagnostic_dynamic_notch_enabled = enabled;
-    dynamic_notch_update_accumulator = 0u;
-    dynamic_notch_next_axis = 0u;
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
-    diagnostic_dynamic_notch_enabled = true;
-#endif
-    for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
-        dyn_sdft_init(&dynamic_sdft[axis], LOOP_FREQ_HZ);
-        biquad_reset(&dynamic_notch[axis]);
-        dynamic_notch_state[axis] = (dynamic_notch_axis_state_t){0};
-        dynamic_notch_diag_input[axis] = 0;
-        dynamic_notch_diag_output[axis] = 0;
-    }
-#else
-    (void)enabled;
-#endif
-}
-#endif
-
 void attitude_get_loop_timing(attitude_loop_timing_t *timing) {
     if (timing == NULL) return;
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
@@ -427,6 +404,24 @@ static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
 }
 
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
+void attitude_set_diagnostic_dynamic_notch_enabled(bool enabled) {
+#if DYNAMIC_NOTCH_ENABLED
+    if (diagnostic_dynamic_notch_enabled == enabled) return;
+    diagnostic_dynamic_notch_enabled = enabled;
+    dynamic_notch_update_accumulator = 0u;
+    dynamic_notch_next_axis = 0u;
+    for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
+        dyn_sdft_init(&dynamic_sdft[axis], LOOP_FREQ_HZ);
+        biquad_reset(&dynamic_notch[axis]);
+        dynamic_notch_state[axis] = (dynamic_notch_axis_state_t){0};
+        dynamic_notch_diag_input[axis] = 0;
+        dynamic_notch_diag_output[axis] = 0;
+    }
+#else
+    (void)enabled;
+#endif
+}
+
 bool attitude_get_dynamic_notch_diagnostic(uint8_t axis,
                                            float *candidate_hz,
                                            float *center_hz,
@@ -490,6 +485,9 @@ pid_set_iterm_relax(axis_pid[i],
 #if DYNAMIC_NOTCH_ENABLED
     dynamic_notch_update_accumulator = 0u;
     dynamic_notch_next_axis = 0u;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    diagnostic_dynamic_notch_enabled = true;
+#endif
     for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
         dyn_sdft_init(&dynamic_sdft[axis], LOOP_FREQ_HZ);
         biquad_reset(&dynamic_notch[axis]);
