@@ -199,6 +199,8 @@ static void loop_diag_run_stage(float injected_hz,
     uint32_t previous_control_sample_us = 0u;
     uint32_t pending_drdy_events = 0u;
     uint32_t first_pending_edge_us = 0u;
+    bool fifo_waiting_for_new_drdy = false;
+    uint32_t pending_at_empty_fifo = 0u;
 
     while (samples < stage_samples) {
         /* Poll the CRSF DMA parser at the same outer-loop cadence as flight. */
@@ -220,7 +222,12 @@ static void loop_diag_run_stage(float injected_hz,
         }
 
         const uint8_t needed = (uint8_t)(LOOP_DECIMATION - *decimation_group);
-        if (pending_drdy_events < needed && !fifo_more_samples) {
+        if (fifo_waiting_for_new_drdy &&
+            pending_drdy_events > pending_at_empty_fifo) {
+            fifo_waiting_for_new_drdy = false;
+        }
+        if ((pending_drdy_events < needed || fifo_waiting_for_new_drdy) &&
+            !fifo_more_samples) {
             if ((uint32_t)(time_us_32() - last_drdy_us) > drdy_timeout_us) {
                 timeout = true;
                 break;
@@ -276,13 +283,24 @@ static void loop_diag_run_stage(float injected_hz,
         if (fifo_overflow) {
             ++stats->fifo_overflow_events;
             pending_drdy_events = 0u;
+            fifo_waiting_for_new_drdy = false;
             *decimation_group = 0u;
             fifo_overflow_detected = true;
             break;
         }
-        pending_drdy_events = (samples_read == 0u ||
-                               samples_read >= pending_drdy_events)
-            ? 0u : pending_drdy_events - samples_read;
+        if (samples_read == 0u) {
+            /*
+             * The DRDY edge can precede FIFO_COUNT visibility. Preserve the
+             * pending edges and retry only after a newer edge arrives; this
+             * avoids both losing one 8 kHz sample and tight SPI polling.
+             */
+            fifo_waiting_for_new_drdy = true;
+            pending_at_empty_fifo = pending_drdy_events;
+        } else {
+            fifo_waiting_for_new_drdy = false;
+            pending_drdy_events = (samples_read >= pending_drdy_events)
+                ? 0u : pending_drdy_events - samples_read;
+        }
         *decimation_group = (uint8_t)(*decimation_group + samples_read);
         if (*decimation_group < LOOP_DECIMATION) continue;
         *decimation_group = (uint8_t)(*decimation_group - LOOP_DECIMATION);
