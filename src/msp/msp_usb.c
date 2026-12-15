@@ -117,7 +117,7 @@ static bool usb_cli_last_was_cr;
 static volatile uint32_t passthrough_state;
 static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 
-#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE
+#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE
 #define DIAG_USB_QUEUE_SIZE 4096u
 static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
 static volatile uint32_t diag_usb_write_index;
@@ -1776,7 +1776,7 @@ void msp_usb_core1(void)
     }
 
     usb_ready = true;
-#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE
+#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE
     /* Raw CDC text is enabled only in the isolated diagnostic firmware. */
     for (;;) {
         tud_task();
