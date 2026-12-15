@@ -615,6 +615,15 @@ uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
 #endif
     const uint16_t fifo_bytes = (uint16_t)(((uint16_t)count_raw[0] << 8) | count_raw[1]);
     const uint16_t available_total = fifo_bytes / MPU_FIFO_PACKET_SIZE;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    if (available_total == 0u) {
+        ++g_acquisition_diag.fifo_empty_calls;
+        if ((int_status & 0x01u) != 0u)
+            ++g_acquisition_diag.fifo_empty_data_ready_calls;
+        if (fifo_bytes > g_acquisition_diag.fifo_empty_max_bytes)
+            g_acquisition_diag.fifo_empty_max_bytes = fifo_bytes;
+    }
+#endif
     if (available_samples != NULL)
         *available_samples = (uint8_t)(available_total > 255u ? 255u : available_total);
     uint16_t available = available_total;
