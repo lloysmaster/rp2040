@@ -25,6 +25,30 @@ static pid_t yaw_pid;
 static bool attitude_ready = false;
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
 static attitude_loop_timing_t attitude_loop_timing;
+static bool diagnostic_dynamic_notch_enabled = true;
+#endif
+
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+void attitude_set_diagnostic_dynamic_notch_enabled(bool enabled) {
+#if DYNAMIC_NOTCH_ENABLED
+    if (diagnostic_dynamic_notch_enabled == enabled) return;
+    diagnostic_dynamic_notch_enabled = enabled;
+    dynamic_notch_update_accumulator = 0u;
+    dynamic_notch_next_axis = 0u;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    diagnostic_dynamic_notch_enabled = true;
+#endif
+    for (uint8_t axis = 0u; axis < DYN_SDFT_AXIS_COUNT; ++axis) {
+        dyn_sdft_init(&dynamic_sdft[axis], LOOP_FREQ_HZ);
+        biquad_reset(&dynamic_notch[axis]);
+        dynamic_notch_state[axis] = (dynamic_notch_axis_state_t){0};
+        dynamic_notch_diag_input[axis] = 0;
+        dynamic_notch_diag_output[axis] = 0;
+    }
+#else
+    (void)enabled;
+#endif
+}
 #endif
 
 void attitude_get_loop_timing(attitude_loop_timing_t *timing) {
@@ -345,22 +369,26 @@ static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
         filter_input[axis] = v;
 #if DYNAMIC_NOTCH_ENABLED
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
-        stage_start_us = time_us_32();
-#endif
+        if (diagnostic_dynamic_notch_enabled) {
+            stage_start_us = time_us_32();
+            dyn_sdft_push(&dynamic_sdft[axis], v);
+            attitude_loop_timing.sdft_push_us += time_us_32() - stage_start_us;
+        }
+#else
         dyn_sdft_push(&dynamic_sdft[axis], v);
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
-        attitude_loop_timing.sdft_push_us += time_us_32() - stage_start_us;
 #endif
 #endif
     }
 
 #if DYNAMIC_NOTCH_ENABLED
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
-    stage_start_us = time_us_32();
-#endif
+    if (diagnostic_dynamic_notch_enabled) {
+        stage_start_us = time_us_32();
+        dynamic_notch_update();
+        attitude_loop_timing.sdft_scan_us = time_us_32() - stage_start_us;
+    }
+#else
     dynamic_notch_update();
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
-    attitude_loop_timing.sdft_scan_us = time_us_32() - stage_start_us;
 #endif
 #endif
 
@@ -373,9 +401,15 @@ static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
         dynamic_notch_diag_input[axis] = v;
 #endif
 #if DYNAMIC_NOTCH_ENABLED
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        if (diagnostic_dynamic_notch_enabled && dynamic_notch_state[axis].active) {
+            v = biquad_apply(&dynamic_notch[axis], v);
+        }
+#else
         if (dynamic_notch_state[axis].active) {
             v = biquad_apply(&dynamic_notch[axis], v);
         }
+#endif
 #endif
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
         dynamic_notch_diag_output[axis] = v;
