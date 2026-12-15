@@ -19,6 +19,10 @@
 #include "diag/filter_diagnostic.h"
 #include "diag/control_loop_diagnostic.h"
 
+#if ARM_DSHOT_DIAGNOSTIC_MODE
+void arm_dshot_diagnostic_run(void);
+#endif
+
 #define SAFE_ARMED_IDLE_THROTTLE DSHOT_MIN_THROTTLE
 #define MSP_CORE1_HEARTBEAT_TIMEOUT_US 100000u
 #if DSHOT_BIDIRECTIONAL
@@ -98,6 +102,13 @@ int main() {
     // Banco Dynamic Notch: MPU real + RC sintético; CRSF y DShot nunca se inicializan.
     msp_usb_start_core1();
     control_loop_diagnostic_run();
+    for (;;) tight_loop_contents(); // fail-safe: never fall through to flight initialization
+#endif
+
+#if ARM_DSHOT_DIAGNOSTIC_MODE
+    // Diagnostico aislado: no inicializa IMU ni CRSF, no arma y nunca aplica throttle.
+    msp_usb_start_core1();
+    arm_dshot_diagnostic_run();
     for (;;) tight_loop_contents(); // fail-safe: never fall through to flight initialization
 #endif
 
