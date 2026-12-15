@@ -262,9 +262,9 @@ static void loop_diag_run_stage(float injected_hz,
         const uint32_t total_bin = total_us < LOOP_DIAG_HIST_BINS
             ? total_us : LOOP_DIAG_HIST_BINS - 1u;
         if (loop_diag_control_hist[control_bin] < UINT16_MAX)
-            ++stats->control_hist[control_bin];
+            ++loop_diag_control_hist[control_bin];
         if (loop_diag_total_hist[total_bin] < UINT16_MAX)
-            ++stats->total_hist[total_bin];
+            ++loop_diag_total_hist[total_bin];
         attitude_loop_timing_t timing;
         attitude_get_loop_timing(&timing);
 
@@ -387,9 +387,9 @@ static void loop_diag_report_stage(const char *name,
                      (unsigned)TARGET_LOOP_US);
     loop_diag_printf("Control p99/p99.9=%lu/%lu us; combined p99/p99.9=%lu/%lu us (1 us bins; 1024 means >=1024 us)\r\n",
                      (unsigned long)loop_diag_percentile_us(loop_diag_control_hist, stats->samples, 990u),
-                     (unsigned long)loop_diag_percentile_us(stats->control_hist, stats->samples, 999u),
+                     (unsigned long)loop_diag_percentile_us(loop_diag_control_hist, stats->samples, 999u),
                      (unsigned long)loop_diag_percentile_us(loop_diag_total_hist, stats->samples, 990u),
-                     (unsigned long)loop_diag_percentile_us(stats->total_hist, stats->samples, 999u));
+                     (unsigned long)loop_diag_percentile_us(loop_diag_total_hist, stats->samples, 999u));
     loop_diag_printf("Stage wall time=%lu us; DRDY callbacks=%lu (%.1f Hz); control samples=%lu (%.1f Hz)\r\n",
                      (unsigned long)stats->stage_elapsed_us,
                      (unsigned long)stats->callback_count, callback_rate,
