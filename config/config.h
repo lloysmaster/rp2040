@@ -491,8 +491,16 @@ _Static_assert(
 #ifndef FILTER_DIAGNOSTIC_MODE
 #define FILTER_DIAGNOSTIC_MODE 0  // 1 = ejecuta benchmark aislado y bloquea el arranque de vuelo
 #endif
-#if CONTROL_LOOP_DIAGNOSTIC_MODE && FILTER_DIAGNOSTIC_MODE
-#error "Seleccione solo un modo de diagnóstico por compilación"
+#ifndef ARM_DSHOT_DIAGNOSTIC_MODE
+#define ARM_DSHOT_DIAGNOSTIC_MODE 0 // 1 = RC sintetico + salidas simuladas + telemetria ESC individual
+#endif
+#if ARM_DSHOT_DIAGNOSTIC_MODE
+#ifndef DSHOT_DEBUG
+#define DSHOT_DEBUG
+#endif
+#endif
+#if (CONTROL_LOOP_DIAGNOSTIC_MODE + FILTER_DIAGNOSTIC_MODE + ARM_DSHOT_DIAGNOSTIC_MODE) > 1
+#error "Seleccione un solo modo de diagnostico por compilacion"
 #endif
 #ifndef DIAG_SIMULATE_BLOCKING
 #define DIAG_SIMULATE_BLOCKING 0
