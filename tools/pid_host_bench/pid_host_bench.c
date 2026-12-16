@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #define pid_t fc_pid_t
 #include "control/pid.h"
@@ -38,6 +41,8 @@ typedef struct {
     double block_p95_ms, block_p99_ms;
     double output_sum;
     double output_sq_sum;
+    double p_sq_sum, i_sq_sum, d_sq_sum, ff_sq_sum;
+    float p_abs_max, i_abs_max, d_abs_max, ff_abs_max;
     float output_min;
     float output_max;
     uint32_t output_clamps;
@@ -46,6 +51,20 @@ typedef struct {
     uint32_t changed_outputs;
     float last_output[AXES];
 } result_t;
+
+static double now_ns(void)
+{
+#ifdef _WIN32
+    LARGE_INTEGER counter, frequency;
+    QueryPerformanceCounter(&counter);
+    QueryPerformanceFrequency(&frequency);
+    return (double)counter.QuadPart * 1.0e9 / (double)frequency.QuadPart;
+#else
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec * 1.0e9 + (double)ts.tv_nsec;
+#endif
+}
 
 static uint32_t rng_state = 0x6D2B79F5u;
 
@@ -95,7 +114,7 @@ static void make_inputs(unsigned pattern, uint32_t n, unsigned axis,
         break;
     case 4: /* abrupt RC setpoint steps to exercise FF and I-term relax */
         m_q = (int32_t)(next_u32() % 32769u) - 16384;
-        sp_milli = ((n / 80u) & 1u) ? 12000 : -12000;
+        sp_milli = ((n / 200u) & 1u) ? 1000 : -1000;
         break;
     case 5: /* sustained error to exercise I-term and output limiting */
         m_q = (int32_t)(axis + 1u) * 2500;
@@ -154,12 +173,16 @@ static result_t run_scenario(const scenario_t *s)
             (void)pid_update_fixed(&pids[a], sp, measurement, mq, dt_s, d_scale_hz);
         }
     }
-    for (unsigned a = 0; a < AXES; ++a) pid_reset(&pids[a]);
+    for (unsigned a = 0; a < AXES; ++a) {
+        pid_reset(&pids[a]);
+        /* pid_reset clears the runtime I-gain multiplier; restore scenario config. */
+        pid_set_i_gain_boost(&pids[a], s->i_boost);
+    }
 
     double block_ms[BLOCK_COUNT];
-    const clock_t start = clock();
+    const double start = now_ns();
     for (uint32_t block = 0; block < BLOCK_COUNT; ++block) {
-        const clock_t block_start = clock();
+        const double block_start = now_ns();
         const uint32_t first_n = block * BLOCK_SAMPLES;
         for (uint32_t offset = 0; offset < BLOCK_SAMPLES; ++offset) {
             const uint32_t n = first_n + offset;
@@ -171,6 +194,21 @@ static result_t run_scenario(const scenario_t *s)
                 make_inputs(s->pattern, n, a, &sp, &measurement, &mq);
                 const float out = pid_update_fixed(&pids[a], sp, measurement, mq,
                                                    dt_s, d_scale_hz);
+                const float p_term = pids[a].kp * (sp - measurement);
+                const float i_term = pids[a].ki * pids[a].integral;
+                const float d_term = -pids[a].kd *
+                    ((float)pids[a].d_lpf[1].y * (1.0f / 65536.0f)) * d_scale_hz;
+                float ff_term = pids[a].kff * pids[a].ff_filtered;
+                if (ff_term > pids[a].max_ff_term) ff_term = pids[a].max_ff_term;
+                else if (ff_term < -pids[a].max_ff_term) ff_term = -pids[a].max_ff_term;
+                r.p_sq_sum += (double)p_term * p_term;
+                r.i_sq_sum += (double)i_term * i_term;
+                r.d_sq_sum += (double)d_term * d_term;
+                r.ff_sq_sum += (double)ff_term * ff_term;
+                if (fabsf(p_term) > r.p_abs_max) r.p_abs_max = fabsf(p_term);
+                if (fabsf(i_term) > r.i_abs_max) r.i_abs_max = fabsf(i_term);
+                if (fabsf(d_term) > r.d_abs_max) r.d_abs_max = fabsf(d_term);
+                if (fabsf(ff_term) > r.ff_abs_max) r.ff_abs_max = fabsf(ff_term);
                 if (!isfinite(out)) ++r.non_finite;
                 if (fabsf(out) >= s->max_output[a] - 1.0e-4f)
                     ++r.output_clamps;
@@ -182,12 +220,11 @@ static result_t run_scenario(const scenario_t *s)
                 r.output_sq_sum += (double)out * (double)out;
             }
         }
-        const clock_t block_end = clock();
-        block_ms[block] = 1000.0 * (double)(block_end - block_start) /
-                          (double)CLOCKS_PER_SEC;
+        const double block_end = now_ns();
+        block_ms[block] = (block_end - block_start) * 1.0e-6;
     }
-    const clock_t end = clock();
-    r.elapsed_ms = 1000.0 * (double)(end - start) / (double)CLOCKS_PER_SEC;
+    const double end = now_ns();
+    r.elapsed_ms = (end - start) * 1.0e-6;
     r.block_min_ms = r.block_max_ms = block_ms[0];
     double block_sum = 0.0, block_sq_sum = 0.0;
     for (unsigned i = 0; i < BLOCK_COUNT; ++i) {
@@ -276,6 +313,6 @@ int main(void)
     }
 
     puts("Benchmark complete. Compare numeric results across compiler/build variants;");
-    puts("do not interpret host nanoseconds as RP2040 execution time.");
+    puts("timing uses a high-resolution host counter; do not interpret it as RP2040 execution time.");
     return 0;
 }
