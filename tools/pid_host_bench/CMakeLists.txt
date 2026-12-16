@@ -10,6 +10,10 @@ add_executable(pid_host_bench
     pid_host_bench.c
     ../../src/control/pid.c
 )
+set_source_files_properties(../../src/control/pid.c PROPERTIES
+    COMPILE_DEFINITIONS "pid_t=fc_pid_t"
+)
+
 target_include_directories(pid_host_bench PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../..
