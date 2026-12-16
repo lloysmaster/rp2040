@@ -21,7 +21,9 @@ With a single-configuration generator such as MinGW, the executable is usually a
 - Small disturbances, wide ranges, oscillations and abrupt setpoint steps.
 - Feedforward, I-term relax and fixed I-gain boost.
 - Sustained error and output saturation.
-- Finite-state checks, output range, mean, RMS and variance.
+- Synthetic loop-period jitter of +/-5 us around 500 us, with one shared reciprocal per control sample (matching `attitude.c`).
+- Host timing distribution over 250 blocks of 1,000 control samples: min, max, standard deviation, p95 and p99.
+- Finite-state checks, output range, mean, RMS and output variance.
 
 The test sequence uses a fixed seed, so repeated runs use the same synthetic input stream.
 
