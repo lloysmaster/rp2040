@@ -306,6 +306,11 @@ int main(void)
         printf("  block time (1000 samples): min=%.3f ms mean=%.3f sd=%.3f max=%.3f p95=%.3f p99=%.3f\n",
                r.block_min_ms, r.block_mean_ms, r.block_stddev_ms, r.block_max_ms,
                r.block_p95_ms, r.block_p99_ms);
+        printf("  component RMS P/I/D/FF: %.6f / %.6f / %.6f / %.6f\n",
+               sqrt(r.p_sq_sum / count), sqrt(r.i_sq_sum / count),
+               sqrt(r.d_sq_sum / count), sqrt(r.ff_sq_sum / count));
+        printf("  component abs max P/I/D/FF: %.6f / %.6f / %.6f / %.6f\n",
+               r.p_abs_max, r.i_abs_max, r.d_abs_max, r.ff_abs_max);
         printf("  output min/max: %.6f / %.6f; mean=%.6f; RMS=%.6f; variance=%.9g\n",
                r.output_min, r.output_max, mean, rms, variance);
         printf("  output clamp observations=%u; changed outputs=%u; non-finite=%u; bad states=%u\n\n",
