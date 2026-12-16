@@ -321,7 +321,9 @@ int main(void)
                r.p_abs_max, r.i_abs_max, r.d_abs_max, r.ff_abs_max);
         printf("  output min/max: %.6f / %.6f; mean=%.6f; RMS=%.6f; variance=%.9g\n",
                r.output_min, r.output_max, mean, rms, variance);
-        printf("  output clamp observations=%u; changed outputs=%u; non-finite=%u; bad states=%u\n\n",
+        printf("  reconstructed-sum error: RMS=%.9g max=%.9g (should be 0)\\n",
+               sqrt(r.reconstruction_error_sq_sum / count), r.reconstruction_error_abs_max);
+        printf("  actual output clamp events=%u; changed outputs=%u; non-finite=%u; bad states=%u\\n\\n",
                r.output_clamps, r.changed_outputs, r.non_finite, r.state_non_finite);
     }
 
