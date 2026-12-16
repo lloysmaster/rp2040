@@ -4,7 +4,9 @@
 #include <stdlib.h>
 #include <time.h>
 
+#define pid_t fc_pid_t
 #include "control/pid.h"
+#undef pid_t
 #include "config/config.h"
 
 #define AXES 3u
@@ -101,7 +103,7 @@ static void make_inputs(unsigned pattern, uint32_t n, unsigned axis,
     *setpoint = (float)sp_milli * 0.001f;
 }
 
-static void init_axis(pid_t *pid, const scenario_t *s, unsigned axis)
+static void init_axis(fc_pid_t *pid, const scenario_t *s, unsigned axis)
 {
     pid_init(pid, s->kp[axis], s->ki[axis], s->kd[axis],
              s->max_output[axis], s->max_i[axis]);
@@ -112,7 +114,7 @@ static void init_axis(pid_t *pid, const scenario_t *s, unsigned axis)
 
 static result_t run_scenario(const scenario_t *s)
 {
-    pid_t pids[AXES];
+    fc_pid_t pids[AXES];
     result_t r = {0};
     r.output_min = INFINITY;
     r.output_max = -INFINITY;
@@ -138,7 +140,7 @@ static result_t run_scenario(const scenario_t *s)
             const float out = pid_update_fixed(&pids[a], sp, measurement, mq,
                                                DT_S, D_SCALE_HZ);
             if (!isfinite(out)) ++r.non_finite;
-            if (out > s->max_output[a] || out < -s->max_output[a])
+            if (fabsf(out) >= s->max_output[a] - 1.0e-4f)
                 ++r.output_clamps;
             if (out != r.last_output[a]) ++r.changed_outputs;
             r.last_output[a] = out;
@@ -183,7 +185,7 @@ static const scenario_t scenarios[] = {
         ITERM_RELAX_SETPOINT_RATE_RAD_S, 1, 4
     },
     {
-        "PID + FF + relax + anti-gravity boost", {150,150,180}, {95,95,80},
+        "PID + FF + relax + fixed I boost", {150,150,180}, {95,95,80},
         {0.04f,0.04f,0}, {0.25f,0.25f,0.25f}, {500,500,300},
         {200,200,100}, {200,200,120}, 1, ITERM_RELAX_SETPOINT_RATE_RAD_S,
         ANTI_GRAVITY_I_BOOST, 5
