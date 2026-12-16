@@ -209,9 +209,17 @@ static result_t run_scenario(const scenario_t *s)
                 if (fabsf(i_term) > r.i_abs_max) r.i_abs_max = fabsf(i_term);
                 if (fabsf(d_term) > r.d_abs_max) r.d_abs_max = fabsf(d_term);
                 if (fabsf(ff_term) > r.ff_abs_max) r.ff_abs_max = fabsf(ff_term);
-                if (!isfinite(out)) ++r.non_finite;
-                if (fabsf(out) >= s->max_output[a] - 1.0e-4f)
+                /* Rebuild the exact pre-output-clamp sum from production PID state. */
+                const float reconstructed = p_term + i_term + d_term + ff_term;
+                const float expected_out = reconstructed > pids[a].max_output ? pids[a].max_output :
+                    (reconstructed < -pids[a].max_output ? -pids[a].max_output : reconstructed);
+                const float reconstruction_error = fabsf(out - expected_out);
+                r.reconstruction_error_sq_sum += (double)reconstruction_error * reconstruction_error;
+                if (reconstruction_error > r.reconstruction_error_abs_max)
+                    r.reconstruction_error_abs_max = reconstruction_error;
+                if (reconstructed > pids[a].max_output || reconstructed < -pids[a].max_output)
                     ++r.output_clamps;
+                if (!isfinite(out) || !isfinite(reconstructed)) ++r.non_finite;
                 if (out != r.last_output[a]) ++r.changed_outputs;
                 r.last_output[a] = out;
                 if (out < r.output_min) r.output_min = out;
