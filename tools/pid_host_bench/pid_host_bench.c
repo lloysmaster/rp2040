@@ -238,12 +238,12 @@ static const scenario_t scenarios[] = {
         "PID + FF + relax + fixed I boost", {150,150,180}, {95,95,80},
         {0.04f,0.04f,0}, {0.25f,0.25f,0.25f}, {500,500,300},
         {200,200,100}, {200,200,120}, 1, ITERM_RELAX_SETPOINT_RATE_RAD_S,
-        ANTI_GRAVITY_I_BOOST, 5
+        ANTI_GRAVITY_I_BOOST, 4
     },
     {
         "Saturation / sustained error", {150,150,180}, {95,95,80}, {0.04f,0.04f,0},
         {0.25f,0.25f,0.25f}, {500,500,300}, {200,200,100}, {200,200,120}, 1,
-        ITERM_RELAX_SETPOINT_RATE_RAD_S, ANTI_GRAVITY_I_BOOST, 5
+        ITERM_RELAX_SETPOINT_RATE_RAD_S, 1, 5
     }
 };
 
