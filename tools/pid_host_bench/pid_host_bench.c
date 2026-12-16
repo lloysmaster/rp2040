@@ -128,12 +128,12 @@ static result_t run_scenario(const scenario_t *s)
 
     /* Warm up math/runtime paths; do not include this in reported time. */
     for (uint32_t n = 0; n < 10000u; ++n) {
+        const float dt_s = sample_dt_s(n);
+        const float d_scale_hz = 1.0f / dt_s; /* shared by all three axes */
         for (unsigned a = 0; a < AXES; ++a) {
             float sp, measurement;
             q16_16 mq;
             make_inputs(s->pattern, n, a, &sp, &measurement, &mq);
-            const float dt_s = sample_dt_s(n);
-            const float d_scale_hz = 1.0f / dt_s; /* same shared reciprocal as attitude.c */
             (void)pid_update_fixed(&pids[a], sp, measurement, mq, dt_s, d_scale_hz);
         }
     }
@@ -141,12 +141,12 @@ static result_t run_scenario(const scenario_t *s)
 
     const clock_t start = clock();
     for (uint32_t n = 0; n < ITERATIONS; ++n) {
+        const float dt_s = sample_dt_s(n);
+        const float d_scale_hz = 1.0f / dt_s; /* one reciprocal per control sample */
         for (unsigned a = 0; a < AXES; ++a) {
             float sp, measurement;
             q16_16 mq;
             make_inputs(s->pattern, n, a, &sp, &measurement, &mq);
-            const float dt_s = sample_dt_s(n);
-            const float d_scale_hz = 1.0f / dt_s; /* one reciprocal per sample, shared by axes */
             const float out = pid_update_fixed(&pids[a], sp, measurement, mq,
                                                dt_s, d_scale_hz);
             if (!isfinite(out)) ++r.non_finite;
