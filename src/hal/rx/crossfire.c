@@ -378,14 +378,17 @@ bool crsf_update(void) {
     }
 
     /*
-     * Receiver presence is determined by fresh, CRC-valid RC_CHANNELS frames.
-     * LINK_STATISTICS is useful telemetry, but must not be an arming prerequisite:
-     * some compatible transmitters/receivers do not forward that frame.
+     * RC_CHANNELS pueden seguir llegando durante el failsafe del receptor
+     * (por ejemplo, ESP-NOW) aunque ya no exista enlace real con la emisora.
+     * Exigir tambien LINK_STATISTICS reciente y calidad de enlace > 0.
      */
     const uint32_t now = time_us_32();
     const bool rc_fresh =
         (uint32_t)(now - crsf_state.last_packet_time) <= CRSF_FAILSAFE_TIMEOUT_US;
-    crsf_state.is_connected = rc_fresh;
+    const bool link_stats_fresh = crsf_state.link_stats_valid &&
+        (uint32_t)(now - crsf_state.last_link_stats_time) <= CRSF_LINK_STATS_TIMEOUT_US;
+    crsf_state.is_connected = rc_fresh && link_stats_fresh &&
+                              (crsf_state.link_quality > 0u);
     if (!crsf_state.is_connected) {
         memset(crsf_state.channels, 0, sizeof(crsf_state.channels));
     }
