@@ -11,8 +11,14 @@
 
 #define AXES 3u
 #define ITERATIONS 250000u
-#define DT_S (1.0f / (float)LOOP_FREQ_HZ)
-#define D_SCALE_HZ ((float)LOOP_FREQ_HZ)
+#define NOMINAL_DT_S (1.0f / (float)LOOP_FREQ_HZ)
+
+static float sample_dt_s(uint32_t n)
+{
+    /* Deterministic +/-5 us jitter around the firmware's nominal 500 us. */
+    const int32_t dt_us = 500 + (int32_t)(n % 11u) - 5;
+    return (float)dt_us * 1.0e-6f;
+}
 
 typedef struct {
     const char *name;
@@ -126,7 +132,9 @@ static result_t run_scenario(const scenario_t *s)
             float sp, measurement;
             q16_16 mq;
             make_inputs(s->pattern, n, a, &sp, &measurement, &mq);
-            (void)pid_update_fixed(&pids[a], sp, measurement, mq, DT_S, D_SCALE_HZ);
+            const float dt_s = sample_dt_s(n);
+            const float d_scale_hz = 1.0f / dt_s; /* same shared reciprocal as attitude.c */
+            (void)pid_update_fixed(&pids[a], sp, measurement, mq, dt_s, d_scale_hz);
         }
     }
     for (unsigned a = 0; a < AXES; ++a) pid_reset(&pids[a]);
@@ -137,8 +145,10 @@ static result_t run_scenario(const scenario_t *s)
             float sp, measurement;
             q16_16 mq;
             make_inputs(s->pattern, n, a, &sp, &measurement, &mq);
+            const float dt_s = sample_dt_s(n);
+            const float d_scale_hz = 1.0f / dt_s; /* one reciprocal per sample, shared by axes */
             const float out = pid_update_fixed(&pids[a], sp, measurement, mq,
-                                               DT_S, D_SCALE_HZ);
+                                               dt_s, d_scale_hz);
             if (!isfinite(out)) ++r.non_finite;
             if (fabsf(out) >= s->max_output[a] - 1.0e-4f)
                 ++r.output_clamps;
