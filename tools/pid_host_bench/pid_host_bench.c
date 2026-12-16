@@ -251,8 +251,8 @@ int main(void)
 {
     printf("RP2040 flight-controller PID host benchmark\n");
     printf("Production source: src/control/pid.c (compiled unchanged)\n");
-    printf("Loop: %u Hz, dt=%.9f s, axes=%u, samples/scenario=%u\n",
-           (unsigned)LOOP_FREQ_HZ, (double)DT_S, AXES, ITERATIONS);
+    printf("Loop: %u Hz, nominal dt=%.9f s (+/-5 us synthetic jitter), axes=%u, samples/scenario=%u\n",
+           (unsigned)LOOP_FREQ_HZ, (double)NOMINAL_DT_S, AXES, ITERATIONS);
     printf("IMPORTANT: host timing is NOT RP2040 timing; host uses its own float ABI/runtime.\n");
     printf("Inputs are deterministic and gyro measurements are quantized to Q16.16.\n\n");
 
@@ -266,6 +266,9 @@ int main(void)
         printf("[%u] %s\n", i + 1u, scenarios[i].name);
         printf("  host elapsed: %.3f ms (%.1f ns / axis update; NOT target WCET)\n",
                r.elapsed_ms, r.elapsed_ms * 1.0e6 / count);
+        printf("  block time (1000 samples): min=%.3f ms mean=%.3f sd=%.3f max=%.3f p95=%.3f p99=%.3f\n",
+               r.block_min_ms, r.block_mean_ms, r.block_stddev_ms, r.block_max_ms,
+               r.block_p95_ms, r.block_p99_ms);
         printf("  output min/max: %.6f / %.6f; mean=%.6f; RMS=%.6f; variance=%.9g\n",
                r.output_min, r.output_max, mean, rms, variance);
         printf("  output clamp observations=%u; changed outputs=%u; non-finite=%u; bad states=%u\n\n",
