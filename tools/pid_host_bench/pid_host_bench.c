@@ -42,6 +42,8 @@ typedef struct {
     double output_sum;
     double output_sq_sum;
     double p_sq_sum, i_sq_sum, d_sq_sum, ff_sq_sum;
+    double reconstruction_error_sq_sum;
+    float reconstruction_error_abs_max;
     float p_abs_max, i_abs_max, d_abs_max, ff_abs_max;
     float output_min;
     float output_max;
