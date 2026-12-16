@@ -11,6 +11,8 @@
 
 #define AXES 3u
 #define ITERATIONS 250000u
+#define BLOCK_SAMPLES 1000u
+#define BLOCK_COUNT (ITERATIONS / BLOCK_SAMPLES)
 #define NOMINAL_DT_S (1.0f / (float)LOOP_FREQ_HZ)
 
 static float sample_dt_s(uint32_t n)
@@ -32,6 +34,8 @@ typedef struct {
 
 typedef struct {
     double elapsed_ms;
+    double block_min_ms, block_max_ms, block_mean_ms, block_stddev_ms;
+    double block_p95_ms, block_p99_ms;
     double output_sum;
     double output_sq_sum;
     float output_min;
@@ -118,6 +122,19 @@ static void init_axis(fc_pid_t *pid, const scenario_t *s, unsigned axis)
     pid_set_i_gain_boost(pid, s->i_boost);
 }
 
+static void sort_doubles(double *values, unsigned count)
+{
+    for (unsigned i = 1; i < count; ++i) {
+        const double value = values[i];
+        unsigned j = i;
+        while (j > 0u && values[j - 1u] > value) {
+            values[j] = values[j - 1u];
+            --j;
+        }
+        values[j] = value;
+    }
+}
+
 static result_t run_scenario(const scenario_t *s)
 {
     fc_pid_t pids[AXES];
@@ -139,29 +156,52 @@ static result_t run_scenario(const scenario_t *s)
     }
     for (unsigned a = 0; a < AXES; ++a) pid_reset(&pids[a]);
 
+    double block_ms[BLOCK_COUNT];
     const clock_t start = clock();
-    for (uint32_t n = 0; n < ITERATIONS; ++n) {
-        const float dt_s = sample_dt_s(n);
-        const float d_scale_hz = 1.0f / dt_s; /* one reciprocal per control sample */
-        for (unsigned a = 0; a < AXES; ++a) {
-            float sp, measurement;
-            q16_16 mq;
-            make_inputs(s->pattern, n, a, &sp, &measurement, &mq);
-            const float out = pid_update_fixed(&pids[a], sp, measurement, mq,
-                                               dt_s, d_scale_hz);
-            if (!isfinite(out)) ++r.non_finite;
-            if (fabsf(out) >= s->max_output[a] - 1.0e-4f)
-                ++r.output_clamps;
-            if (out != r.last_output[a]) ++r.changed_outputs;
-            r.last_output[a] = out;
-            if (out < r.output_min) r.output_min = out;
-            if (out > r.output_max) r.output_max = out;
-            r.output_sum += (double)out;
-            r.output_sq_sum += (double)out * (double)out;
+    for (uint32_t block = 0; block < BLOCK_COUNT; ++block) {
+        const clock_t block_start = clock();
+        const uint32_t first_n = block * BLOCK_SAMPLES;
+        for (uint32_t offset = 0; offset < BLOCK_SAMPLES; ++offset) {
+            const uint32_t n = first_n + offset;
+            const float dt_s = sample_dt_s(n);
+            const float d_scale_hz = 1.0f / dt_s; /* one reciprocal per control sample */
+            for (unsigned a = 0; a < AXES; ++a) {
+                float sp, measurement;
+                q16_16 mq;
+                make_inputs(s->pattern, n, a, &sp, &measurement, &mq);
+                const float out = pid_update_fixed(&pids[a], sp, measurement, mq,
+                                                   dt_s, d_scale_hz);
+                if (!isfinite(out)) ++r.non_finite;
+                if (fabsf(out) >= s->max_output[a] - 1.0e-4f)
+                    ++r.output_clamps;
+                if (out != r.last_output[a]) ++r.changed_outputs;
+                r.last_output[a] = out;
+                if (out < r.output_min) r.output_min = out;
+                if (out > r.output_max) r.output_max = out;
+                r.output_sum += (double)out;
+                r.output_sq_sum += (double)out * (double)out;
+            }
         }
+        const clock_t block_end = clock();
+        block_ms[block] = 1000.0 * (double)(block_end - block_start) /
+                          (double)CLOCKS_PER_SEC;
     }
     const clock_t end = clock();
     r.elapsed_ms = 1000.0 * (double)(end - start) / (double)CLOCKS_PER_SEC;
+    r.block_min_ms = r.block_max_ms = block_ms[0];
+    double block_sum = 0.0, block_sq_sum = 0.0;
+    for (unsigned i = 0; i < BLOCK_COUNT; ++i) {
+        if (block_ms[i] < r.block_min_ms) r.block_min_ms = block_ms[i];
+        if (block_ms[i] > r.block_max_ms) r.block_max_ms = block_ms[i];
+        block_sum += block_ms[i];
+        block_sq_sum += block_ms[i] * block_ms[i];
+    }
+    r.block_mean_ms = block_sum / (double)BLOCK_COUNT;
+    r.block_stddev_ms = sqrt(block_sq_sum / (double)BLOCK_COUNT -
+                             r.block_mean_ms * r.block_mean_ms);
+    sort_doubles(block_ms, BLOCK_COUNT);
+    r.block_p95_ms = block_ms[(BLOCK_COUNT * 95u) / 100u];
+    r.block_p99_ms = block_ms[(BLOCK_COUNT * 99u) / 100u];
 
     for (unsigned a = 0; a < AXES; ++a) {
         if (!isfinite(pids[a].integral) ||
