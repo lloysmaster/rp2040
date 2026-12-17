@@ -93,7 +93,7 @@ static float attitude_q[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
 static biquad_t gyro_notch[3];
 #endif
 
-static float q16_to_float(q16_16 value) {
+static float __not_in_flash_func(q16_to_float)(q16_16 value) {
     return (float)value / 65536.0f;
 }
 
@@ -210,7 +210,7 @@ bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
 // Los coeficientes se calculan una vez para LOOP_FREQ_HZ (el bucle está
 // sincronizado con el sensor).
 #if DYNAMIC_NOTCH_ENABLED
-static void dynamic_notch_update_axis(uint8_t axis) {
+static void __not_in_flash_func(dynamic_notch_update_axis)(uint8_t axis) {
     dyn_sdft_peak_t peak;
     dynamic_notch_axis_state_t *state = &dynamic_notch_state[axis];
 
@@ -287,7 +287,7 @@ static void dynamic_notch_update_axis(uint8_t axis) {
     }
 }
 
-static void dynamic_notch_update(void) {
+static void __not_in_flash_func(dynamic_notch_update)(void) {
     /*
      * Preserve the original average scan rate (3 axes / UPDATE_DIV loops),
      * but never scan all axes in the same control iteration. With the
@@ -326,7 +326,7 @@ bool attitude_get_dynamic_notch_state(uint8_t axis, uint16_t *candidate_dhz,
 #endif
 }
 
-static void apply_sensor_filter(const q16_16 gyro[3], q16_16 filtered_q[3]) {
+static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_16 filtered_q[3]) {
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     attitude_loop_timing = (attitude_loop_timing_t){0};
     uint32_t stage_start_us;
