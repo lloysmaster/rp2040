@@ -222,14 +222,12 @@ int main() {
     /* Activar y vaciar FIFO después de la inicialización de periféricos,
      * justo antes del bucle: no acumular muestras sin atender durante el boot. */
     mpu_enable_fifo();
-    uint32_t drdy_seen = drdy_count;   // flancos ya atendidos
-    uint8_t  group = 0;                // muestras FIFO de 8 kHz juntadas para el ciclo actual
+    /* DRDY is diagnostic only. FIFO_COUNT is the acquisition source of truth.
+     * Poll at the control cadence; never gate sensor reads on IRQ edge counts. */
+    uint32_t drdy_seen = drdy_count;
+    uint32_t next_fifo_poll_us = time_us_32() + TARGET_LOOP_US;
+    uint8_t group = 0;
     bool fifo_more_samples = false;
-    /* An empty FIFO read can race the MPU's DRDY edge. Discard that
-     * unproductive notification batch and wait for fresh edges; FIFO_COUNT
-     * remains authoritative for how many samples were actually acquired. */
-    bool fifo_waiting_for_drdy = false;
-    uint32_t fifo_wait_pending = 0u;
     uint32_t housekeeping_count = 0;
     uint8_t attitude_sample_count = 0u;
     int64_t attitude_estimate_accel_sum[3] = {0};
@@ -318,26 +316,25 @@ int main() {
         bool control_ran = false;
         const uint32_t pending = drdy_count - drdy_seen;
         const uint8_t needed = (uint8_t)(LOOP_DECIMATION - group);
-        if (fifo_waiting_for_drdy && pending > fifo_wait_pending) {
-            fifo_waiting_for_drdy = false;
-        }
+        const uint32_t poll_now_us = time_us_32();
+        const bool fifo_poll_due = (int32_t)(poll_now_us - next_fifo_poll_us) >= 0;
 
         /*
-         * No consultar el FIFO por cada flanco DRDY: acumular notificaciones
-         * hasta disponer del grupo de decimacion completo. Cada consulta
-         * implica lecturas SPI de estado y contador; hacerlas a 8 kHz añade
-         * carga innecesaria y retrasa el ciclo de control. Si ya hay backlog,
-         * drenarlo sin esperar otra interrupcion.
+         * El FIFO se consulta por tiempo, no por cantidad de IRQ DRDY.
+         * Una interrupcion perdida/coalescida no debe impedir leer muestras
+         * que ya estan disponibles en FIFO_COUNT. Si hay backlog, se drena
+         * inmediatamente en iteraciones sucesivas.
          */
-        if ((pending >= needed && !fifo_waiting_for_drdy) || fifo_more_samples) {
+        if (fifo_poll_due || fifo_more_samples) {
+            if (fifo_poll_due) next_fifo_poll_us += TARGET_LOOP_US;
             bool fifo_overflow = false;
             const uint32_t pending_at_read = pending;
             const uint8_t samples_read = mpu_fifo_accumulate_samples(
                 needed, &fifo_more_samples, &fifo_overflow, NULL);
+            /* Solo para diagnostico: DRDY ya no gobierna la adquisicion. */
+            drdy_seen = drdy_count;
 
             if (fifo_overflow) {
-                drdy_seen += pending;
-                fifo_waiting_for_drdy = false;
                 group = 0u;
                 attitude_sample_count = 0u;
                 attitude_estimate_dt_sum = 0.0f;
@@ -354,24 +351,10 @@ int main() {
                 imu_fault = true; /* pérdida de muestras: fail-safe */
             } else {
                 group = (uint8_t)(group + samples_read);
+                /* If no full packet was visible yet, retain the partial
+                 * control group and retry at the next timed FIFO poll. */
                 if (samples_read == 0u) {
-                    /*
-                     * No complete FIFO packet was visible for this DRDY batch.
-                     * Acknowledge that batch instead of carrying its edge count
-                     * forward: otherwise a delayed/empty FIFO_COUNT read leaves
-                     * phantom pending events, causing repeated empty SPI reads
-                     * and an ever-growing service latency. Wait for fresh edges;
-                     * FIFO_COUNT remains the source of truth for actual samples.
-                     */
-                    drdy_seen += pending_at_read;
-                    fifo_waiting_for_drdy = true;
-                    fifo_wait_pending = 0u;
-                } else {
-                    fifo_waiting_for_drdy = false;
-                    /* Acknowledge only the DRDY edges represented by packets
-                     * actually removed from the FIFO. */
-                    drdy_seen += (samples_read < pending)
-                        ? samples_read : pending;
+                    fifo_more_samples = false;
                 }
             }
 
@@ -464,12 +447,11 @@ int main() {
         if (imu_stale) {
 #if ARMING_RUNTIME_DIAGNOSTIC
             if (!imu_fault) {
-                ARM_DIAG_LOG("[IMU FAULT EVENT] reason=STALE age_us=%lu limit_us=%u pending=%lu drdy=%lu seen=%lu fifo_more=%u waiting=%u group=%u\r\n",
+                ARM_DIAG_LOG("[IMU FAULT EVENT] reason=STALE age_us=%lu limit_us=%u pending=%lu drdy=%lu seen=%lu fifo_more=%u group=%u\r\n",
                     (unsigned long)imu_age_us, (unsigned)IMU_TIMEOUT_US,
                     (unsigned long)(drdy_count - drdy_seen),
                     (unsigned long)drdy_count, (unsigned long)drdy_seen,
-                    fifo_more_samples ? 1u : 0u,
-                    fifo_waiting_for_drdy ? 1u : 0u, (unsigned)group);
+                    fifo_more_samples ? 1u : 0u, (unsigned)group);
             }
 #endif
             imu_fault = true;
@@ -873,6 +855,7 @@ int main() {
                 fifo_more_samples = false;
                 group = 0;
                 last_sample_us = time_us_32();
+                next_fifo_poll_us = last_sample_us + TARGET_LOOP_US;
                 imu_fault = false;
             }
         }
@@ -1091,15 +1074,16 @@ int main() {
                     }
 
         
-        // Esperar hasta reunir el siguiente grupo de decimacion, no solo
-        // hasta el primer flanco. De lo contrario, al conservar DRDY sin
-        // confirmar, el bucle giraria en vacio entre el 1.er y 4.o paquete.
-        // Si el FIFO ya tiene backlog, volver inmediatamente a drenarlo.
-        const uint8_t wait_needed = (uint8_t)(LOOP_DECIMATION - group);
-        absolute_time_t limite = make_timeout_time_us(DRDY_WAIT_US);
-        while ((drdy_count - drdy_seen) < wait_needed &&
-               !fifo_more_samples &&
-               !best_effort_wfe_or_timeout(limite)) { }
+        /* Sleep until the next scheduled FIFO service. DRDY may wake us
+         * earlier, but it never advances or blocks the acquisition schedule. */
+        if (!fifo_more_samples) {
+            const uint32_t wait_now_us = time_us_32();
+            const int32_t wait_us = (int32_t)(next_fifo_poll_us - wait_now_us);
+            if (wait_us > 0) {
+                absolute_time_t limite = make_timeout_time_us((uint32_t)wait_us);
+                (void)best_effort_wfe_or_timeout(limite);
+            }
+        }
     }
 
     return 0;
