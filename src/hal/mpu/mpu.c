@@ -569,7 +569,7 @@ void mpu_enable_fifo(void)
     g_accel_count = 0u;
 }
 
-uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
+uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
                                     bool *more_samples,
                                     bool *overflowed,
                                     uint8_t *available_samples)
