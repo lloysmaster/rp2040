@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include "pico/platform.h"
 #include "config/config.h"
 
 /*
