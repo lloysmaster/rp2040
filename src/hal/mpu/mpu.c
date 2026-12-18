@@ -235,8 +235,14 @@ void __not_in_flash_func(mpu_read)(uint8_t reg, uint8_t *buf, uint8_t len) {
     // Disparar ambos canales en simultáneo usando una máscara de bits
     dma_start_channel_mask((1u << dma_rx_chan) | (1u << dma_tx_chan));
 
-    // Esperar a que el canal RX termine de recolectar todos los datos solicitados
+    // RX termina cuando llegaron todos los bytes, pero eso no garantiza por
+    // si solo que el DMA TX haya cerrado su contador ni que el periférico SPI
+    // haya salido de BUSY. No liberar CS hasta completar ambos lados.
     dma_channel_wait_for_finish_blocking(dma_rx_chan);
+    dma_channel_wait_for_finish_blocking(dma_tx_chan);
+    while (spi_is_busy(g_cfg->spi)) {
+        tight_loop_contents();
+    }
 
     gpio_put(g_cfg->pin_cs, 1);
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
