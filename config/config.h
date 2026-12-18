@@ -210,6 +210,16 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 // Filtro complementario de angulos
 #define ATTITUDE_COMPLEMENTARY_TAU_S 0.245f
 
+// Estimador de actitud (cuaternion + correccion del acelerometro).
+// 0 reproduce el comportamiento del firmware de vuelo del 7/12/2026:
+// el control PID usa gyro directamente y la estimacion queda desactivada.
+#ifndef ATTITUDE_ESTIMATION_ENABLED
+#define ATTITUDE_ESTIMATION_ENABLED 0
+#endif
+#if (ATTITUDE_ESTIMATION_ENABLED != 0) && (ATTITUDE_ESTIMATION_ENABLED != 1)
+#error "ATTITUDE_ESTIMATION_ENABLED debe ser 0 o 1"
+#endif
+
 
 // ===========================================================================
 // 6. FILTROS DEL GIROSCOPIO
