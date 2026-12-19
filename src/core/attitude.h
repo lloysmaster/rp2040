@@ -40,6 +40,13 @@ bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
                                  uint16_t iterm_relax_rate_dhz);
 
 typedef struct {
+    uint32_t accel_input_us, accel_correction_us;
+    uint32_t quaternion_us, euler_us;
+} attitude_estimator_timing_t;
+
+void attitude_get_estimator_timing(attitude_estimator_timing_t *timing);
+
+typedef struct {
     uint32_t rpm_update_us, rpm_apply_us;
     uint32_t sdft_push_us, sdft_scan_us;
     uint32_t sdft_bins_us, sdft_interp_us, sdft_other_us;

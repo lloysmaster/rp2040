@@ -122,10 +122,10 @@ static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
 static volatile uint32_t diag_usb_write_index;
 static volatile uint32_t diag_usb_read_index;
-static uint32_t imu_fifo_diag_mailbox[221];
+static uint32_t imu_fifo_diag_mailbox[269];
 static volatile uint32_t imu_fifo_diag_mailbox_state;
 
-bool msp_usb_diag_publish_imu_fifo(const uint32_t values[221])
+bool msp_usb_diag_publish_imu_fifo(const uint32_t values[269])
 {
     if (values == NULL) return false;
     uint32_t expected = 0u;
@@ -162,7 +162,7 @@ static void consume_imu_fifo_diag_report(void)
         return;
     }
 
-    uint32_t values[221];
+    uint32_t values[269];
     memcpy(values, imu_fifo_diag_mailbox, sizeof(values));
     __atomic_store_n(&imu_fifo_diag_mailbox_state, 0u, __ATOMIC_RELEASE);
 
@@ -198,12 +198,12 @@ static void consume_imu_fifo_diag_report(void)
 
     /* Format the eight slowest iterations on Core 1, not the control core. */
     for (uint32_t sample = 0u; sample < 8u; ++sample) {
-        const uint32_t base = 45u + sample * 22u;
+        const uint32_t base = 45u + sample * 28u;
         const uint32_t total_us = values[base];
         if (total_us == 0u) continue;
         char sample_line[512];
         const int sample_length = snprintf(sample_line, sizeof(sample_line),
-            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu imu_safety_us=%lu prearm_us=%lu esc_mgmt_us=%lu motor_output_us=%lu rpm_update_us=%lu rpm_apply_us=%lu sdft_push_us=%lu sdft_scan_us=%lu gyro_filter_us=%lu pid_us=%lu rates_us=%lu sdft_bins_us=%lu sdft_interp_us=%lu sdft_other_us=%lu flags=0x%02lx\r\n",
+            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu imu_safety_us=%lu prearm_us=%lu esc_mgmt_us=%lu motor_output_us=%lu rpm_update_us=%lu rpm_apply_us=%lu sdft_push_us=%lu sdft_scan_us=%lu gyro_filter_us=%lu pid_us=%lu rates_us=%lu sdft_bins_us=%lu sdft_interp_us=%lu sdft_other_us=%lu est_input_us=%lu est_correction_us=%lu est_quaternion_us=%lu est_euler_us=%lu dshot_submit_us=%lu motor_output_other_us=%lu flags=0x%02lx\r\n",
             (unsigned long)(sample + 1u), (unsigned long)total_us,
             (unsigned long)values[base + 1u], (unsigned long)values[base + 2u],
             (unsigned long)values[base + 3u], (unsigned long)values[base + 4u],
@@ -215,7 +215,10 @@ static void consume_imu_fifo_diag_report(void)
             (unsigned long)values[base + 15u], (unsigned long)values[base + 16u],
             (unsigned long)values[base + 17u], (unsigned long)values[base + 18u],
             (unsigned long)values[base + 19u], (unsigned long)values[base + 20u],
-            (unsigned long)values[base + 21u]);
+            (unsigned long)values[base + 21u], (unsigned long)values[base + 22u],
+            (unsigned long)values[base + 23u], (unsigned long)values[base + 24u],
+            (unsigned long)values[base + 25u], (unsigned long)values[base + 26u],
+            (unsigned long)values[base + 27u]);
         if (sample_length > 0 && (size_t)sample_length < sizeof(sample_line))
             (void)msp_usb_diag_write(sample_line);
     }

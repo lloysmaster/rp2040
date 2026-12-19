@@ -28,7 +28,17 @@ static bool diagnostic_dynamic_notch_enabled = true;
 #endif
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
 static attitude_loop_timing_t attitude_loop_timing;
+static attitude_estimator_timing_t attitude_estimator_timing;
 #endif
+
+void attitude_get_estimator_timing(attitude_estimator_timing_t *timing) {
+    if (timing == NULL) return;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    *timing = attitude_estimator_timing;
+#else
+    *timing = (attitude_estimator_timing_t){0};
+#endif
+}
 
 void attitude_get_loop_timing(attitude_loop_timing_t *timing) {
     if (timing == NULL) return;
@@ -603,6 +613,9 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
      * mundo->cuerpo. Las velocidades del MPU ya están expresadas en los ejes
      * del cuerpo y en rad/s.
      */
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    uint32_t estimate_stage_start_us = time_us_32();
+#endif
     const float ax = q16_to_float(accel[0]);
     const float ay = q16_to_float(accel[1]);
     const float az = q16_to_float(accel[2]);
@@ -611,6 +624,10 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
     float gz = q16_to_float(gyro[2]);
 
     const float accel_magnitude = sqrtf(ax * ax + ay * ay + az * az);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    attitude_estimator_timing.accel_input_us = time_us_32() - estimate_stage_start_us;
+    estimate_stage_start_us = time_us_32();
+#endif
     if (isfinite(accel_magnitude) &&
         accel_magnitude > 0.7f && accel_magnitude < 1.3f) {
         const float inv_accel = 1.0f / accel_magnitude;
@@ -642,6 +659,10 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
         gy += kp * ey;
         gz += kp * ez;
     }
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    attitude_estimator_timing.accel_correction_us = time_us_32() - estimate_stage_start_us;
+    estimate_stage_start_us = time_us_32();
+#endif
 
     /* q_dot = -0.5 * [0, omega] * q (q es mundo->cuerpo). */
     const float qw = attitude_q[0];
@@ -674,6 +695,10 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
     attitude_q[1] *= inv_q_norm;
     attitude_q[2] *= inv_q_norm;
     attitude_q[3] *= inv_q_norm;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    attitude_estimator_timing.quaternion_us = time_us_32() - estimate_stage_start_us;
+    estimate_stage_start_us = time_us_32();
+#endif
 
     const float qw_n = attitude_q[0];
     const float qx_n = attitude_q[1];
@@ -684,9 +709,15 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
     /* Quaternion integration stays at 500 Hz; Euler conversion is only
      * consumed by CRSF/MSP telemetry, so refresh it at 125 Hz. */
     if (++attitude_euler_update_divider < 4u) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+        attitude_estimator_timing.euler_us = 0u;
+#endif
         return;
     }
     attitude_euler_update_divider = 0u;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    estimate_stage_start_us = time_us_32();
+#endif
 
     angle_roll = atan2f(2.0f * (qw_n * qx_n + qy_n * qz_n),
                         1.0f - 2.0f * (qx_n * qx_n + qy_n * qy_n));
@@ -698,6 +729,9 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
                         1.0f - 2.0f * (qy_n * qy_n + qz_n * qz_n));
     while (angle_yaw > PI_F) angle_yaw -= 2.0f * PI_F;
     while (angle_yaw < -PI_F) angle_yaw += 2.0f * PI_F;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    attitude_estimator_timing.euler_us = time_us_32() - estimate_stage_start_us;
+#endif
 }
 
 void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad) {

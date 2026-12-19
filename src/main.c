@@ -51,7 +51,10 @@ typedef struct {
     uint32_t imu_safety_us, prearm_us, esc_management_us, motor_output_us;
     uint32_t rpm_update_us, rpm_apply_us, sdft_push_us, sdft_scan_us;
     uint32_t sdft_bins_us, sdft_interp_us, sdft_other_us;
-    uint32_t gyro_filter_us, pid_us, rates_us, flags;
+    uint32_t gyro_filter_us, pid_us, rates_us;
+    uint32_t estimate_input_us, estimate_correction_us;
+    uint32_t estimate_quaternion_us, estimate_euler_us;
+    uint32_t dshot_submit_us, motor_output_other_us, flags;
 } imu_fifo_loop_sample_t;
 #endif
 
@@ -72,6 +75,9 @@ void __not_in_flash_func(gpio_callback)(uint gpio, uint32_t events) {
     }
 }
 
+#if IMU_FIFO_DIAGNOSTIC
+static uint32_t fifo_diag_dshot_submit_us;
+#endif
 static uint16_t msp_motor_output[4];
 static uint32_t msp_motor_rpm[4];
 static uint16_t msp_motor_rpm_age[4];
@@ -79,7 +85,13 @@ static uint16_t msp_motor_rpm_age[4];
 static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
 {
     if (motor >= 4u) return;
+#if IMU_FIFO_DIAGNOSTIC
+    const uint32_t dshot_start_us = time_us_32();
+#endif
     msp_motor_output[motor] = dshot_set_throttle(motor, throttle) ? throttle : 0u;
+#if IMU_FIFO_DIAGNOSTIC
+    fifo_diag_dshot_submit_us += time_us_32() - dshot_start_us;
+#endif
 }
 
 /* Match Betaflight's DShot external conversion:
@@ -351,6 +363,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         bool control_ran = false;
 #if IMU_FIFO_DIAGNOSTIC
         attitude_loop_timing_t loop_diag_attitude_timing = {0};
+        attitude_estimator_timing_t loop_diag_estimator_timing = {0};
+        uint32_t loop_diag_dshot_submit_us = 0u;
+        uint32_t loop_diag_motor_output_other_us = 0u;
 #endif
         bool control_due = false;
         bool imu_control_pending = false;
@@ -675,6 +690,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                         attitude_estimate_gyro_sum[axis] = 0;
                     }
                     attitude_estimate(accel_avg, gyro_avg, attitude_estimate_dt_sum);
+#if IMU_FIFO_DIAGNOSTIC
+                    attitude_get_estimator_timing(&loop_diag_estimator_timing);
+#endif
                     attitude_estimate_dt_sum = 0.0f;
                     attitude_sample_count = 0u;
                 }
@@ -753,7 +771,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #if IMU_FIFO_DIAGNOSTIC
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            uint32_t fifo_diag_values[221] = {
+            uint32_t fifo_diag_values[269] = {
                 fifo_diag_now_us - fifo_diag_window_us,
                 fifo_diag_service_count,
                 fifo_diag_max_backlog_samples,
@@ -801,7 +819,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_total_esc_management_us
             };
             for (uint32_t sample = 0u; sample < IMU_FIFO_LOOP_SAMPLE_COUNT; ++sample) {
-                const uint32_t base = 45u + sample * 22u;
+                const uint32_t base = 45u + sample * 28u;
                 const imu_fifo_loop_sample_t *entry = &fifo_diag_loop_samples[sample];
                 fifo_diag_values[base] = entry->total_us;
                 fifo_diag_values[base + 1u] = entry->gap_us;
@@ -824,7 +842,13 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_values[base + 18u] = entry->sdft_bins_us;
                 fifo_diag_values[base + 19u] = entry->sdft_interp_us;
                 fifo_diag_values[base + 20u] = entry->sdft_other_us;
-                fifo_diag_values[base + 21u] = entry->flags;
+                fifo_diag_values[base + 21u] = entry->estimate_input_us;
+                fifo_diag_values[base + 22u] = entry->estimate_correction_us;
+                fifo_diag_values[base + 23u] = entry->estimate_quaternion_us;
+                fifo_diag_values[base + 24u] = entry->estimate_euler_us;
+                fifo_diag_values[base + 25u] = entry->dshot_submit_us;
+                fifo_diag_values[base + 26u] = entry->motor_output_other_us;
+                fifo_diag_values[base + 27u] = entry->flags;
             }
             (void)msp_usb_diag_publish_imu_fifo(fifo_diag_values);
             fifo_diag_window_us = fifo_diag_now_us;
@@ -1141,6 +1165,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             loop_diag_esc_management_us = elapsed;
         }
         fifo_diag_stage_start_us = time_us_32();
+        fifo_diag_dshot_submit_us = 0u;
 #endif
 
         // 3. Salida a los motores. DShot se envia UNA vez por ciclo de control:
@@ -1326,6 +1351,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             if (elapsed > fifo_diag_max_motor_output_us) fifo_diag_max_motor_output_us = elapsed;
             fifo_diag_total_motor_output_us += elapsed;
             loop_diag_motor_output_us = elapsed;
+            loop_diag_dshot_submit_us = fifo_diag_dshot_submit_us;
+            loop_diag_motor_output_other_us =
+                elapsed > fifo_diag_dshot_submit_us
+                    ? elapsed - fifo_diag_dshot_submit_us : 0u;
         }
         {
             const uint32_t elapsed = time_us_32() - fifo_diag_safety_output_start_us;
@@ -1603,6 +1632,12 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 loop_diag_attitude_timing.gyro_filter_us,
                 loop_diag_attitude_timing.pid_us,
                 loop_diag_attitude_timing.rates_us,
+                loop_diag_estimator_timing.accel_input_us,
+                loop_diag_estimator_timing.accel_correction_us,
+                loop_diag_estimator_timing.quaternion_us,
+                loop_diag_estimator_timing.euler_us,
+                loop_diag_dshot_submit_us,
+                loop_diag_motor_output_other_us,
                 loop_diag_flags
             };
             uint32_t insert = fifo_diag_loop_sample_count;
