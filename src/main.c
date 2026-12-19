@@ -725,7 +725,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         fifo_diag_stage_start_us = time_us_32();
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            const uint32_t fifo_diag_values[35] = {
+            const uint32_t fifo_diag_values[45] = {
                 fifo_diag_now_us - fifo_diag_window_us,
                 fifo_diag_service_count,
                 fifo_diag_max_backlog_samples,
