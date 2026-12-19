@@ -48,7 +48,9 @@ void arm_dshot_diagnostic_run(void);
 typedef struct {
     uint32_t total_us, gap_us, fifo_us, protocol_us;
     uint32_t control_us, safety_us, housekeeping_us;
-    uint32_t imu_safety_us, prearm_us, esc_management_us, motor_output_us, flags;
+    uint32_t imu_safety_us, prearm_us, esc_management_us, motor_output_us;
+    uint32_t rpm_update_us, rpm_apply_us, sdft_push_us, sdft_scan_us;
+    uint32_t gyro_filter_us, pid_us, rates_us, flags;
 } imu_fifo_loop_sample_t;
 #endif
 
@@ -346,6 +348,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             fifo_diag_max_loop_gap_us = loop_gap_us;
 #endif
         bool control_ran = false;
+#if IMU_FIFO_DIAGNOSTIC
+        attitude_loop_timing_t loop_diag_attitude_timing = {0};
+#endif
         bool control_due = false;
         bool imu_control_pending = false;
         q16_16 accel_data[3] = {0};
@@ -683,6 +688,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #endif
                 attitude_update(rc_data, gyro_data, &last_attitude_cmd, dt_s);
 #if IMU_FIFO_DIAGNOSTIC
+                attitude_get_loop_timing(&loop_diag_attitude_timing);
                 {
                     const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
                     if (elapsed > fifo_diag_max_attitude_us) fifo_diag_max_attitude_us = elapsed;
@@ -746,7 +752,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #if IMU_FIFO_DIAGNOSTIC
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            uint32_t fifo_diag_values[141] = {
+            uint32_t fifo_diag_values[197] = {
                 fifo_diag_now_us - fifo_diag_window_us,
                 fifo_diag_service_count,
                 fifo_diag_max_backlog_samples,
@@ -794,7 +800,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_total_esc_management_us
             };
             for (uint32_t sample = 0u; sample < IMU_FIFO_LOOP_SAMPLE_COUNT; ++sample) {
-                const uint32_t base = 45u + sample * 12u;
+                const uint32_t base = 45u + sample * 19u;
                 const imu_fifo_loop_sample_t *entry = &fifo_diag_loop_samples[sample];
                 fifo_diag_values[base] = entry->total_us;
                 fifo_diag_values[base + 1u] = entry->gap_us;
@@ -807,7 +813,14 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_values[base + 8u] = entry->prearm_us;
                 fifo_diag_values[base + 9u] = entry->esc_management_us;
                 fifo_diag_values[base + 10u] = entry->motor_output_us;
-                fifo_diag_values[base + 11u] = entry->flags;
+                fifo_diag_values[base + 11u] = entry->rpm_update_us;
+                fifo_diag_values[base + 12u] = entry->rpm_apply_us;
+                fifo_diag_values[base + 13u] = entry->sdft_push_us;
+                fifo_diag_values[base + 14u] = entry->sdft_scan_us;
+                fifo_diag_values[base + 15u] = entry->gyro_filter_us;
+                fifo_diag_values[base + 16u] = entry->pid_us;
+                fifo_diag_values[base + 17u] = entry->rates_us;
+                fifo_diag_values[base + 18u] = entry->flags;
             }
             (void)msp_usb_diag_publish_imu_fifo(fifo_diag_values);
             fifo_diag_window_us = fifo_diag_now_us;
@@ -1575,7 +1588,15 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 loop_diag_control_us, loop_diag_safety_us,
                 loop_diag_housekeeping_us, loop_diag_imu_safety_us,
                 loop_diag_prearm_us, loop_diag_esc_management_us,
-                loop_diag_motor_output_us, loop_diag_flags
+                loop_diag_motor_output_us,
+                loop_diag_attitude_timing.rpm_update_us,
+                loop_diag_attitude_timing.rpm_apply_us,
+                loop_diag_attitude_timing.sdft_push_us,
+                loop_diag_attitude_timing.sdft_scan_us,
+                loop_diag_attitude_timing.gyro_filter_us,
+                loop_diag_attitude_timing.pid_us,
+                loop_diag_attitude_timing.rates_us,
+                loop_diag_flags
             };
             uint32_t insert = fifo_diag_loop_sample_count;
             if (insert < IMU_FIFO_LOOP_SAMPLE_COUNT) ++fifo_diag_loop_sample_count;
