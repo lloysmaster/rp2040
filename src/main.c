@@ -47,7 +47,8 @@ void arm_dshot_diagnostic_run(void);
 #define IMU_FIFO_LOOP_SAMPLE_COUNT 8u
 typedef struct {
     uint32_t total_us, gap_us, fifo_us, protocol_us;
-    uint32_t control_us, safety_us, housekeeping_us, flags;
+    uint32_t control_us, safety_us, housekeeping_us;
+    uint32_t imu_safety_us, prearm_us, esc_management_us, motor_output_us, flags;
 } imu_fifo_loop_sample_t;
 #endif
 
@@ -356,6 +357,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         uint32_t loop_diag_fifo_us = 0u, loop_diag_protocol_us = 0u;
         uint32_t loop_diag_control_us = 0u, loop_diag_safety_us = 0u;
         uint32_t loop_diag_housekeeping_us = 0u, loop_diag_flags = 0u;
+        uint32_t loop_diag_imu_safety_us = 0u, loop_diag_prearm_us = 0u;
+        uint32_t loop_diag_esc_management_us = 0u, loop_diag_motor_output_us = 0u;
 #endif
 
         // 2. Procesar datos del MPU (Acelerómetro y Giroscopio)
@@ -745,7 +748,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         fifo_diag_stage_start_us = time_us_32();
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            uint32_t fifo_diag_values[109] = {
+            uint32_t fifo_diag_values[141] = {
                 fifo_diag_now_us - fifo_diag_window_us,
                 fifo_diag_service_count,
                 fifo_diag_max_backlog_samples,
@@ -793,7 +796,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_total_esc_management_us
             };
             for (uint32_t sample = 0u; sample < IMU_FIFO_LOOP_SAMPLE_COUNT; ++sample) {
-                const uint32_t base = 45u + sample * 8u;
+                const uint32_t base = 45u + sample * 12u;
                 const imu_fifo_loop_sample_t *entry = &fifo_diag_loop_samples[sample];
                 fifo_diag_values[base] = entry->total_us;
                 fifo_diag_values[base + 1u] = entry->gap_us;
@@ -889,6 +892,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         {
             const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
             if (elapsed > fifo_diag_max_imu_safety_us) fifo_diag_max_imu_safety_us = elapsed;
+            loop_diag_imu_safety_us = elapsed;
         }
         fifo_diag_stage_start_us = time_us_32();
 #endif
@@ -960,6 +964,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         {
             const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
             if (elapsed > fifo_diag_max_prearm_us) fifo_diag_max_prearm_us = elapsed;
+            loop_diag_prearm_us = elapsed;
         }
         fifo_diag_stage_start_us = time_us_32();
 #endif
@@ -1114,6 +1119,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
             if (elapsed > fifo_diag_max_esc_management_us) fifo_diag_max_esc_management_us = elapsed;
             fifo_diag_total_esc_management_us += elapsed;
+            loop_diag_esc_management_us = elapsed;
         }
         fifo_diag_stage_start_us = time_us_32();
 #endif
@@ -1300,6 +1306,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
             if (elapsed > fifo_diag_max_motor_output_us) fifo_diag_max_motor_output_us = elapsed;
             fifo_diag_total_motor_output_us += elapsed;
+            loop_diag_motor_output_us = elapsed;
         }
         {
             const uint32_t elapsed = time_us_32() - fifo_diag_safety_output_start_us;
@@ -1564,7 +1571,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             imu_fifo_loop_sample_t sample = {
                 elapsed, loop_gap_us, loop_diag_fifo_us, loop_diag_protocol_us,
                 loop_diag_control_us, loop_diag_safety_us,
-                loop_diag_housekeeping_us, loop_diag_flags
+                loop_diag_housekeeping_us, loop_diag_imu_safety_us,
+                loop_diag_prearm_us, loop_diag_esc_management_us,
+                loop_diag_motor_output_us, loop_diag_flags
             };
             uint32_t insert = fifo_diag_loop_sample_count;
             if (insert < IMU_FIFO_LOOP_SAMPLE_COUNT) ++fifo_diag_loop_sample_count;
