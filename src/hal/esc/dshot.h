@@ -64,6 +64,8 @@ typedef struct {
 } dshot_diag_timing_t;
 /* Timing for the most recent dshot_set_throttle() call; diagnostic builds only. */
 void dshot_diag_get_last_timing(dshot_diag_timing_t *timing);
+typedef struct { uint32_t drain_us, levels_us, decode_us, words, frames; } dshot_rx_diag_timing_t;
+void dshot_diag_get_last_rx_timing(dshot_rx_diag_timing_t *timing);
 #endif
 
 #ifdef DSHOT_DEBUG
