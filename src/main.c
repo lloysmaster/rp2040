@@ -243,8 +243,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     /* FIFO-consumption sequence, not a hardware timestamp. */
     uint32_t group_first_sequence = 0u;
     uint32_t group_last_sequence = 0u;
-    uint32_t group_last_read_us = 0u;
-    uint8_t group_backlog_after_read = 0u;
+    uint32_t group_first_sample_est_us = 0u;
+    uint32_t group_last_sample_est_us = 0u;
     uint32_t housekeeping_count = 0;
 #if IMU_FIFO_DIAGNOSTIC
     /* FIFO service diagnostics: maxima are reported once per second. */
@@ -341,8 +341,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 group = 0u;
                 group_first_sequence = 0u;
                 group_last_sequence = 0u;
-                group_last_read_us = 0u;
-                group_backlog_after_read = 0u;
+                group_first_sample_est_us = 0u;
+                group_last_sample_est_us = 0u;
 #if ATTITUDE_ESTIMATION_ENABLED
                 attitude_sample_count = 0u;
                 attitude_estimate_dt_sum = 0.0f;
@@ -361,12 +361,18 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 imu_fault = true; /* pérdida de muestras: fail-safe */
             } else {
                 if (samples_read != 0u) {
-                    if (group == 0u)
+                    const uint32_t batch_read_us = time_us_32();
+                    const uint32_t sample_period_us = 1000000u / MPU_SAMPLE_HZ;
+                    const uint32_t batch_first_sample_est_us = batch_read_us -
+                        ((uint32_t)(fifo_available_samples - 1u) * sample_period_us);
+                    const uint32_t batch_last_sample_est_us = batch_first_sample_est_us +
+                        ((uint32_t)(samples_read - 1u) * sample_period_us);
+                    if (group == 0u) {
                         group_first_sequence = fifo_first_sequence;
+                        group_first_sample_est_us = batch_first_sample_est_us;
+                    }
                     group_last_sequence = fifo_first_sequence + samples_read - 1u;
-                    group_last_read_us = time_us_32();
-                    group_backlog_after_read = fifo_available_samples > samples_read
-                        ? (uint8_t)(fifo_available_samples - samples_read) : 0u;
+                    group_last_sample_est_us = batch_last_sample_est_us;
                 }
                 group = (uint8_t)(group + samples_read);
                 /* If no full packet was visible yet, retain the partial
@@ -387,19 +393,20 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 // nominal falsea la deriva, los angulos integrados y las ganancias I.
                 sample_us = time_us_32();
                 last_sample_us = sample_us;
-                /* FIFO has no per-packet timestamp. Estimate age from the
-                 * remaining depth; uncertainty is about one MPU sample period. */
-                const uint32_t control_data_age_est_us =
-                    (sample_us - group_last_read_us) +
-                    ((uint32_t)group_backlog_after_read *
-                     (1000000u / MPU_SAMPLE_HZ));
+                /* FIFO has no per-packet timestamp. Estimate the timestamp
+                 * of the group's midpoint from FIFO depth and sample cadence.
+                 * Uncertainty is approximately one MPU sample period. */
 #if IMU_FIFO_DIAGNOSTIC
+                const uint32_t group_midpoint_offset_us =
+                    (group_last_sample_est_us - group_first_sample_est_us) / 2u;
+                const uint32_t control_data_age_est_us = sample_us -
+                    (group_first_sample_est_us + group_midpoint_offset_us);
                 if (control_data_age_est_us > fifo_diag_max_control_age_us)
                     fifo_diag_max_control_age_us = control_data_age_est_us;
                 fifo_diag_last_control_sequence = group_last_sequence;
 #endif
-                /* The consumed sequence range is retained for diagnostics.
-                 * It must span exactly LOOP_DECIMATION consecutive packets. */
+                /* The sequence range identifies the exact consumed FIFO
+                 * packets; it is not a hardware timestamp or a loss counter. */
                 (void)group_first_sequence;
                 /* Cada grupo FIFO representa exactamente LOOP_DECIMATION
                  * muestras del MPU: el dt del control es el periodo del
