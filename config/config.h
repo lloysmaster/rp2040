@@ -519,7 +519,7 @@ _Static_assert(
 // IMU_FIFO_DIAGNOSTIC se conserva por compatibilidad: 1 activa los tres.
 #define IMU_DIAG_LOOP_DETAIL       1
 #define IMU_DIAG_ATTITUDE_DETAIL   0
-#define IMU_DIAG_DSHOT_DETAIL      1
+#define IMU_DIAG_DSHOT_DETAIL      0
 
 #ifndef IMU_DIAGNOSTICS_ENABLED
 #define IMU_DIAGNOSTICS_ENABLED 1
