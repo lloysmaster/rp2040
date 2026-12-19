@@ -162,11 +162,12 @@ static void consume_imu_fifo_diag_report(void)
         return;
     }
 
-    uint32_t values[389];
+    /* Core 1 has a small dedicated stack; keep report buffers in static RAM. */
+    static uint32_t values[389];
     memcpy(values, imu_fifo_diag_mailbox, sizeof(values));
     __atomic_store_n(&imu_fifo_diag_mailbox_state, 0u, __ATOMIC_RELEASE);
 
-    char report[1024];
+    static char report[1024];
     const int length = snprintf(report, sizeof(report),
         "[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu max_rpm_us=%lu max_estimator_us=%lu max_attitude_us=%lu max_mixer_us=%lu max_cal_us=%lu max_control_residual_us=%lu max_imu_safety_us=%lu max_prearm_us=%lu max_esc_mgmt_us=%lu max_motor_output_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu max_control_dispatch_us=%lu max_fifo_poll_lateness_us=%lu control_count=%lu loop_count=%lu over_500_count=%lu total_service_us=%lu total_protocol_us=%lu total_control_us=%lu total_safety_output_us=%lu total_housekeeping_us=%lu total_loop_work_us=%lu total_motor_output_us=%lu total_esc_management_us=%lu\r\n",
         (unsigned long)values[0], (unsigned long)values[1],
@@ -201,7 +202,7 @@ static void consume_imu_fifo_diag_report(void)
         const uint32_t base = 45u + sample * 43u;
         const uint32_t total_us = values[base];
         if (total_us == 0u) continue;
-        char sample_line[1536];
+        static char sample_line[1536];
         const int sample_length = snprintf(sample_line, sizeof(sample_line),
             "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu imu_safety_us=%lu prearm_us=%lu esc_mgmt_us=%lu motor_output_us=%lu rpm_update_us=%lu rpm_apply_us=%lu sdft_push_us=%lu sdft_scan_us=%lu gyro_filter_us=%lu pid_us=%lu rates_us=%lu sdft_bins_us=%lu sdft_interp_us=%lu sdft_other_us=%lu est_input_us=%lu est_correction_us=%lu est_quaternion_us=%lu est_euler_us=%lu dshot_submit_us=%lu motor_output_other_us=%lu flags=0x%02lx dshot_build_us=%lu dshot_rx_drain_us=%lu dshot_sm_setup_us=%lu dshot_tx_put_us=%lu dshot_tx_fifo_level=%lu dshot_rx_words=%lu rpm_rx_drain_us=%lu rpm_rx_levels_us=%lu rpm_rx_decode_us=%lu rpm_rx_words=%lu rpm_rx_frames=%lu rpm_m0_us=%lu rpm_m1_us=%lu rpm_m2_us=%lu rpm_m3_us=%lu\r\n",
             (unsigned long)(sample + 1u), (unsigned long)total_us,
