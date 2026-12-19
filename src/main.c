@@ -180,6 +180,8 @@ int main() {
     uint16_t msp_motor_test_values[4] = {1000u, 1000u, 1000u, 1000u};
 
     bool imu_fault = false;
+/* Retain the first cause of the current IMU fault for CRSF flight-mode telemetry. */
+uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #if ARMING_RUNTIME_DIAGNOSTIC
     static bool imu_fault_diag_prev = false;
 #endif
@@ -350,6 +352,7 @@ int main() {
                     (unsigned)group, (unsigned long)drdy_count,
                     (unsigned long)drdy_seen);
 #endif
+                imu_fault_reason = 1u; /* FIFO_OVERFLOW */
                 imu_fault = true; /* pérdida de muestras: fail-safe */
             } else {
                 group = (uint8_t)(group + samples_read);
@@ -449,6 +452,7 @@ int main() {
         const uint32_t imu_age_us = time_us_32() - last_sample_us;
         const bool imu_stale = imu_age_us > IMU_TIMEOUT_US;
         if (imu_stale) {
+            if (!imu_fault) imu_fault_reason = 2u; /* STALE */
 #if ARMING_RUNTIME_DIAGNOSTIC
             if (!imu_fault) {
                 ARM_DIAG_LOG("[IMU FAULT EVENT] reason=STALE age_us=%lu limit_us=%u pending=%lu drdy=%lu seen=%lu fifo_more=%u group=%u\r\n",
@@ -1071,6 +1075,11 @@ int main() {
                     snprintf(status_text, sizeof(status_text), "ESC M%d MUDO", esc_silent);
                 }
 #endif
+                if (imu_fault_reason == 1u) {
+                    snprintf(status_text, sizeof(status_text), "IMUF:FIFO");
+                } else if (imu_fault_reason == 2u) {
+                    snprintf(status_text, sizeof(status_text), "IMUF:STALE");
+                }
             }
             telemetry_set_status(status_text);
             telemetry_update();
