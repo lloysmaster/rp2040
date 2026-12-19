@@ -82,6 +82,8 @@ static float runtime_iterm_relax_rate = ITERM_RELAX_SETPOINT_RATE_RAD_S;
 static float angle_roll = 0.0f;
 static float angle_pitch = 0.0f;
 static float angle_yaw = 0.0f;
+/* Euler angles are telemetry outputs, not control-loop feedback. */
+static uint8_t attitude_euler_update_divider = 0u;
 
 /* Cuaternión mundo->cuerpo: w, x, y, z. */
 static float attitude_q[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
@@ -528,6 +530,7 @@ pid_set_iterm_relax(axis_pid[i],
     angle_roll = 0.0f;
     angle_pitch = 0.0f;
     angle_yaw = 0.0f;
+    attitude_euler_update_divider = 0u;
     attitude_q[0] = 1.0f;
     attitude_q[1] = 0.0f;
     attitude_q[2] = 0.0f;
@@ -635,15 +638,20 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
     const float qy_n = attitude_q[2];
     const float qz_n = attitude_q[3];
 
+    /* q es mundo->cuerpo; se invierte yaw para conservar el signo previo. */
+    /* Quaternion integration stays at 500 Hz; Euler conversion is only
+     * consumed by CRSF/MSP telemetry, so refresh it at 125 Hz. */
+    if (++attitude_euler_update_divider < 4u) {
+        return;
+    }
+    attitude_euler_update_divider = 0u;
+
     angle_roll = atan2f(2.0f * (qw_n * qx_n + qy_n * qz_n),
                         1.0f - 2.0f * (qx_n * qx_n + qy_n * qy_n));
-
     float sin_pitch = 2.0f * (qw_n * qy_n - qz_n * qx_n);
     if (sin_pitch > 1.0f) sin_pitch = 1.0f;
     if (sin_pitch < -1.0f) sin_pitch = -1.0f;
     angle_pitch = -asinf(sin_pitch);
-
-    /* q es mundo->cuerpo; se invierte yaw para conservar el signo previo. */
     angle_yaw = -atan2f(2.0f * (qw_n * qz_n + qx_n * qy_n),
                         1.0f - 2.0f * (qy_n * qy_n + qz_n * qz_n));
     while (angle_yaw > PI_F) angle_yaw -= 2.0f * PI_F;
