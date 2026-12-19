@@ -116,8 +116,6 @@ static uint16_t dshot_build_frame(uint16_t value, bool telemetry)
 
 #if DSHOT_BIDIRECTIONAL
 
-#define RX_SAMPLE(w, n) ((((w)[(n) >> 5]) >> ((n) & 31u)) & 1u)
-
 /*
  * Recupera las 21 celdas (niveles) de la respuesta a partir de las muestras
  * sobremuestreadas (4 por celda). El reloj de bit se re-sincroniza en CADA
