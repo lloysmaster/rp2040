@@ -217,8 +217,18 @@ bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
 static void __not_in_flash_func(dynamic_notch_update_axis)(uint8_t axis) {
     dyn_sdft_peak_t peak;
     dynamic_notch_axis_state_t *state = &dynamic_notch_state[axis];
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    uint32_t bins_us = 0u;
+    uint32_t interpolation_us = 0u;
+    const bool peak_valid = dyn_sdft_get_peak(&dynamic_sdft[axis], &peak,
+                                               &bins_us, &interpolation_us);
+    attitude_loop_timing.sdft_bins_us += bins_us;
+    attitude_loop_timing.sdft_interp_us += interpolation_us;
+#else
+    const bool peak_valid = dyn_sdft_get_peak(&dynamic_sdft[axis], &peak, NULL, NULL);
+#endif
 
-    if (!dyn_sdft_get_peak(&dynamic_sdft[axis], &peak)) {
+    if (!peak_valid) {
         if (state->missed_scans < DYNAMIC_NOTCH_RELEASE_SCANS)
             ++state->missed_scans;
         if (state->missed_scans >= DYNAMIC_NOTCH_RELEASE_SCANS)
@@ -391,6 +401,11 @@ static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_1
         dynamic_notch_update();
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
         attitude_loop_timing.sdft_scan_us = time_us_32() - stage_start_us;
+        const uint32_t measured_parts = attitude_loop_timing.sdft_bins_us +
+            attitude_loop_timing.sdft_interp_us;
+            attitude_loop_timing.sdft_track_us =
+                attitude_loop_timing.sdft_scan_us > measured_parts
+                    ? attitude_loop_timing.sdft_scan_us - measured_parts : 0u;
 #endif
     }
 #else
@@ -400,6 +415,11 @@ static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_1
     dynamic_notch_update();
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     attitude_loop_timing.sdft_scan_us = time_us_32() - stage_start_us;
+    const uint32_t measured_parts = attitude_loop_timing.sdft_bins_us +
+        attitude_loop_timing.sdft_interp_us;
+        attitude_loop_timing.sdft_track_us =
+            attitude_loop_timing.sdft_scan_us > measured_parts
+                ? attitude_loop_timing.sdft_scan_us - measured_parts : 0u;
 #endif
 #endif
 #endif
