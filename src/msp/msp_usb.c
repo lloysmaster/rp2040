@@ -122,10 +122,10 @@ static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
 static volatile uint32_t diag_usb_write_index;
 static volatile uint32_t diag_usb_read_index;
-static uint32_t imu_fifo_diag_mailbox[109];
+static uint32_t imu_fifo_diag_mailbox[141];
 static volatile uint32_t imu_fifo_diag_mailbox_state;
 
-bool msp_usb_diag_publish_imu_fifo(const uint32_t values[109])
+bool msp_usb_diag_publish_imu_fifo(const uint32_t values[141])
 {
     if (values == NULL) return false;
     uint32_t expected = 0u;
@@ -198,17 +198,19 @@ static void consume_imu_fifo_diag_report(void)
 
     /* Format the eight slowest iterations on Core 1, not the control core. */
     for (uint32_t sample = 0u; sample < 8u; ++sample) {
-        const uint32_t base = 45u + sample * 8u;
+        const uint32_t base = 45u + sample * 12u;
         const uint32_t total_us = values[base];
         if (total_us == 0u) continue;
-        char sample_line[192];
+        char sample_line[256];
         const int sample_length = snprintf(sample_line, sizeof(sample_line),
-            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu flags=0x%02lx\r\n",
+            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu imu_safety_us=%lu prearm_us=%lu esc_mgmt_us=%lu motor_output_us=%lu flags=0x%02lx\r\n",
             (unsigned long)(sample + 1u), (unsigned long)total_us,
             (unsigned long)values[base + 1u], (unsigned long)values[base + 2u],
             (unsigned long)values[base + 3u], (unsigned long)values[base + 4u],
             (unsigned long)values[base + 5u], (unsigned long)values[base + 6u],
-            (unsigned long)values[base + 7u]);
+            (unsigned long)values[base + 7u], (unsigned long)values[base + 8u],
+            (unsigned long)values[base + 9u], (unsigned long)values[base + 10u],
+            (unsigned long)values[base + 11u]);
         if (sample_length > 0 && (size_t)sample_length < sizeof(sample_line))
             (void)msp_usb_diag_write(sample_line);
     }
