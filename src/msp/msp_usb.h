@@ -88,4 +88,6 @@ void msp_usb_start_core1(void);
 bool msp_usb_is_ready(void);
 /* Diagnostic-only text mailbox. Isolated diagnostic builds stream it as CDC text. */
 bool msp_usb_diag_write(const char *text);
+/* Core 0 publishes one compact IMU FIFO report; Core 1 formats and queues CDC text. */
+bool msp_usb_diag_publish_imu_fifo(const uint32_t values[32]);
 #endif
