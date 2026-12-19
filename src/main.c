@@ -529,6 +529,17 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                  * midpoint from FIFO_COUNT's bracketed read time and nominal
                  * sample cadence. Residual uncertainty remains about one
                  * MPU sample period (125 us at 8 kHz), plus sensor clock error. */
+#if IMU_DIAG_AGE_ENABLED
+                const uint32_t age_group_midpoint_offset_us =
+                    (group_last_sample_est_us - group_first_sample_est_us) / 2u;
+                const uint32_t age_group_midpoint_est_us =
+                    group_first_sample_est_us + age_group_midpoint_offset_us;
+                const uint32_t control_data_age_est_us =
+                    sample_us - age_group_midpoint_est_us;
+                if (control_data_age_est_us > fifo_age_max_us)
+                    fifo_age_max_us = control_data_age_est_us;
+                ++fifo_age_group_count;
+#endif
 #if IMU_DIAG_LOOP_ENABLED
                 const uint32_t group_midpoint_offset_us =
                     (group_last_sample_est_us - group_first_sample_est_us) / 2u;
@@ -536,15 +547,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     group_first_sample_est_us + group_midpoint_offset_us;
                 const uint32_t control_data_age_est_us =
                     sample_us - group_midpoint_est_us;
-#if IMU_DIAG_AGE_ENABLED
-                if (control_data_age_est_us > fifo_age_max_us)
-                    fifo_age_max_us = control_data_age_est_us;
-                ++fifo_age_group_count;
-#endif
-#if IMU_DIAG_LOOP_ENABLED
                 if (control_data_age_est_us > fifo_diag_max_control_age_us)
                     fifo_diag_max_control_age_us = control_data_age_est_us;
-#endif
                 fifo_diag_last_control_first_sequence = group_first_sequence;
                 fifo_diag_last_control_sequence = group_last_sequence;
 
