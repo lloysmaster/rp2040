@@ -1842,7 +1842,6 @@ void msp_usb_core1(void)
 #endif
         diag_usb_was_connected = connected;
         consume_imu_fifo_diag_report();
-        consume_imu_fifo_diag_report();
         consume_diag_usb_text();
         tight_loop_contents();
     }
@@ -1853,6 +1852,7 @@ void msp_usb_core1(void)
         const bool connected = tud_cdc_n_connected(0);
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
 #if ARMING_RUNTIME_DIAGNOSTIC || IMU_FIFO_DIAGNOSTIC
+        consume_imu_fifo_diag_report();
         consume_diag_usb_text();
 #endif
         if (!connected) {
