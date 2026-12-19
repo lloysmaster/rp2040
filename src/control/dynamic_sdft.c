@@ -4,6 +4,7 @@
 #include <string.h>
 #include <math.h>
 #include "pico.h"
+#include "pico/time.h"
 
 /* exp(-j * 2*pi*k/N), Q2.30, for N=72 and bins 4..16.
  * Constants are generated offline; no trigonometry is used at runtime.
@@ -101,7 +102,11 @@ void __not_in_flash_func(dyn_sdft_push)(dyn_sdft_axis_t *sdft, q16_16 sample) {
     }
 }
 
-bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak) {
+bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak,
+                                             uint32_t *bin_scan_us,
+                                             uint32_t *interpolation_us) {
+    if (bin_scan_us != NULL) *bin_scan_us = 0u;
+    if (interpolation_us != NULL) *interpolation_us = 0u;
     if (sdft == NULL || peak == NULL ||
         sdft->samples_seen < DYN_SDFT_WINDOW ||
         sdft->sample_rate_hz == 0u) {
@@ -111,6 +116,7 @@ bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdf
     uint8_t best = 0u;
     uint64_t best_mag = 0u;
     uint64_t mags[DYN_SDFT_BIN_COUNT];
+    uint32_t stage_start_us = (bin_scan_us != NULL) ? time_us_32() : 0u;
 
     for (uint8_t i = 0; i < DYN_SDFT_BIN_COUNT; ++i) {
         mags[i] = magnitude_squared(&sdft->bins[i]);
@@ -119,8 +125,10 @@ bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdf
             best = i;
         }
     }
-
+    if (bin_scan_us != NULL) *bin_scan_us = time_us_32() - stage_start_us;
     if (best_mag == 0u) return false;
+
+    stage_start_us = (interpolation_us != NULL) ? time_us_32() : 0u;
 
     /*
      * Estimate the fractional-bin offset from the ratio of the adjacent
@@ -149,6 +157,8 @@ bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdf
         fraction_q16 = (int32_t)(bounded_fraction * 65536.0f +
                                  (bounded_fraction >= 0.0f ? 0.5f : -0.5f));
     }
+    if (interpolation_us != NULL)
+        *interpolation_us = time_us_32() - stage_start_us;
 
     const uint32_t bin_q16 =
         ((uint32_t)(DYN_SDFT_MIN_BIN + best) << 16) + (uint32_t)fraction_q16;
