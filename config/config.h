@@ -510,7 +510,7 @@ _Static_assert(
 
 // Diagnostico aislado de servicio FIFO IMU por USB CDC (sin activar DShot debug).
 #ifndef IMU_FIFO_DIAGNOSTIC
-#define IMU_FIFO_DIAGNOSTIC 0
+#define IMU_FIFO_DIAGNOSTIC 1
 #endif
 #if (IMU_FIFO_DIAGNOSTIC != 0) && (IMU_FIFO_DIAGNOSTIC != 1)
 #error "IMU_FIFO_DIAGNOSTIC debe ser 0 o 1"
