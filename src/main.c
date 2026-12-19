@@ -98,6 +98,8 @@ static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
     msp_motor_output[motor] = dshot_set_throttle(motor, throttle) ? throttle : 0u;
 #if IMU_DIAG_LOOP_ENABLED
     fifo_diag_dshot_submit_us += time_us_32() - dshot_start_us;
+#endif
+#if IMU_DIAG_DSHOT_ENABLED
     dshot_diag_timing_t timing;
     dshot_diag_get_last_timing(&timing);
     loop_diag_dshot_timing.build_us += timing.build_us;
@@ -671,7 +673,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 for (int m = 0; m < 4; ++m) {
                     uint32_t rpm;
                     const bool ok = dshot_get_rpm((uint8_t)m, &rpm);
-#if IMU_DIAG_LOOP_ENABLED
+#if IMU_DIAG_DSHOT_ENABLED
                     dshot_rx_diag_timing_t rx_timing;
                     dshot_diag_get_last_rx_timing(&rx_timing);
                     loop_diag_rpm_rx_timing.drain_us += rx_timing.drain_us;
@@ -720,7 +722,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                         attitude_estimate_gyro_sum[axis] = 0;
                     }
                     attitude_estimate(accel_avg, gyro_avg, attitude_estimate_dt_sum);
-#if IMU_DIAG_LOOP_ENABLED
+#if IMU_DIAG_ATTITUDE_ENABLED
                     attitude_get_estimator_timing(&loop_diag_estimator_timing);
 #endif
                     attitude_estimate_dt_sum = 0.0f;
@@ -736,8 +738,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_stage_start_us = time_us_32();
 #endif
                 attitude_update(rc_data, gyro_data, &last_attitude_cmd, dt_s);
-#if IMU_DIAG_LOOP_ENABLED
+#if IMU_DIAG_ATTITUDE_ENABLED
                 attitude_get_loop_timing(&loop_diag_attitude_timing);
+#endif
+#if IMU_DIAG_LOOP_ENABLED
                 {
                     const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
                     if (elapsed > fifo_diag_max_attitude_us) fifo_diag_max_attitude_us = elapsed;
