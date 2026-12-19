@@ -201,7 +201,7 @@ static void consume_imu_fifo_diag_report(void)
         const uint32_t base = 45u + sample * 43u;
         const uint32_t total_us = values[base];
         if (total_us == 0u) continue;
-        char sample_line[1024];
+        char sample_line[1536];
         const int sample_length = snprintf(sample_line, sizeof(sample_line),
             "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu imu_safety_us=%lu prearm_us=%lu esc_mgmt_us=%lu motor_output_us=%lu rpm_update_us=%lu rpm_apply_us=%lu sdft_push_us=%lu sdft_scan_us=%lu gyro_filter_us=%lu pid_us=%lu rates_us=%lu sdft_bins_us=%lu sdft_interp_us=%lu sdft_other_us=%lu est_input_us=%lu est_correction_us=%lu est_quaternion_us=%lu est_euler_us=%lu dshot_submit_us=%lu motor_output_other_us=%lu flags=0x%02lx dshot_build_us=%lu dshot_rx_drain_us=%lu dshot_sm_setup_us=%lu dshot_tx_put_us=%lu dshot_tx_fifo_level=%lu dshot_rx_words=%lu rpm_rx_drain_us=%lu rpm_rx_levels_us=%lu rpm_rx_decode_us=%lu rpm_rx_words=%lu rpm_rx_frames=%lu rpm_m0_us=%lu rpm_m1_us=%lu rpm_m2_us=%lu rpm_m3_us=%lu\r\n",
             (unsigned long)(sample + 1u), (unsigned long)total_us,
