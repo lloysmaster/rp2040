@@ -517,7 +517,8 @@ _Static_assert(
 // ATTITUDE y DSHOT se publican mediante el informe LOOP, por lo que requieren
 // IMU_DIAG_LOOP_DETAIL=1.
 // IMU_FIFO_DIAGNOSTIC se conserva por compatibilidad: 1 activa los tres.
-#define IMU_DIAG_LOOP_DETAIL       1
+#define IMU_DIAG_AGE_DETAIL        1
+#define IMU_DIAG_LOOP_DETAIL       0
 #define IMU_DIAG_ATTITUDE_DETAIL   0
 #define IMU_DIAG_DSHOT_DETAIL      0
 
@@ -534,6 +535,9 @@ _Static_assert(
 #error "IMU_FIFO_DIAGNOSTIC debe ser 0 o 1"
 #endif
 
+#ifndef IMU_DIAG_AGE_DETAIL
+#define IMU_DIAG_AGE_DETAIL 0
+#endif
 #ifndef IMU_DIAG_LOOP_DETAIL
 #define IMU_DIAG_LOOP_DETAIL IMU_FIFO_DIAGNOSTIC
 #endif
@@ -544,6 +548,9 @@ _Static_assert(
 #define IMU_DIAG_DSHOT_DETAIL IMU_FIFO_DIAGNOSTIC
 #endif
 
+#if (IMU_DIAG_AGE_DETAIL != 0) && (IMU_DIAG_AGE_DETAIL != 1)
+#error "IMU_DIAG_AGE_DETAIL debe ser 0 o 1"
+#endif
 #if (IMU_DIAG_LOOP_DETAIL != 0) && (IMU_DIAG_LOOP_DETAIL != 1)
 #error "IMU_DIAG_LOOP_DETAIL debe ser 0 o 1"
 #endif
@@ -559,6 +566,8 @@ _Static_assert(
 #error "ATTITUDE_DETAIL y DSHOT_DETAIL requieren LOOP_DETAIL para publicar el informe"
 #endif
 
+#define IMU_DIAG_AGE_ENABLED \
+    (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_AGE_DETAIL)
 #define IMU_DIAG_LOOP_ENABLED \
     (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_LOOP_DETAIL)
 #define IMU_DIAG_ATTITUDE_ENABLED \

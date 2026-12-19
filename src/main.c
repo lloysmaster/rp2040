@@ -354,6 +354,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     imu_fifo_loop_sample_t fifo_diag_loop_samples[IMU_FIFO_LOOP_SAMPLE_COUNT] = {0};
     uint8_t fifo_diag_loop_sample_count = 0u;
 #endif
+#if IMU_DIAG_AGE_ENABLED
+    uint32_t fifo_age_window_us = time_us_32();
+    uint32_t fifo_age_max_us = 0u;
+    uint32_t fifo_age_group_count = 0u;
+#endif
 #if ATTITUDE_ESTIMATION_ENABLED
     uint8_t attitude_sample_count = 0u;
     int64_t attitude_estimate_accel_sum[3] = {0};
@@ -531,8 +536,15 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     group_first_sample_est_us + group_midpoint_offset_us;
                 const uint32_t control_data_age_est_us =
                     sample_us - group_midpoint_est_us;
+#if IMU_DIAG_AGE_ENABLED
+                if (control_data_age_est_us > fifo_age_max_us)
+                    fifo_age_max_us = control_data_age_est_us;
+                ++fifo_age_group_count;
+#endif
+#if IMU_DIAG_LOOP_ENABLED
                 if (control_data_age_est_us > fifo_diag_max_control_age_us)
                     fifo_diag_max_control_age_us = control_data_age_est_us;
+#endif
                 fifo_diag_last_control_first_sequence = group_first_sequence;
                 fifo_diag_last_control_sequence = group_last_sequence;
 
@@ -954,6 +966,29 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
          * The report copy/publication is diagnostic overhead, not safety work. */
         fifo_diag_stage_start_us = time_us_32();
         fifo_diag_safety_output_start_us = fifo_diag_stage_start_us;
+#endif
+#if IMU_DIAG_AGE_ENABLED
+        {
+            const uint32_t age_now_us = time_us_32();
+            const uint32_t age_window_us = age_now_us - fifo_age_window_us;
+            if (age_window_us >= 1000000u) {
+                char age_report[128];
+                const int age_report_len = snprintf(
+                    age_report, sizeof(age_report),
+                    "[IMU AGE] window_us=%lu groups=%lu max_est_us=%lu uncertainty_us=%lu\r\n",
+                    (unsigned long)age_window_us,
+                    (unsigned long)fifo_age_group_count,
+                    (unsigned long)fifo_age_max_us,
+                    (unsigned long)(1000000u / MPU_SAMPLE_HZ));
+                if (age_report_len > 0 &&
+                    (size_t)age_report_len < sizeof(age_report)) {
+                    (void)msp_usb_diag_write(age_report);
+                }
+                fifo_age_window_us = age_now_us;
+                fifo_age_max_us = 0u;
+                fifo_age_group_count = 0u;
+            }
+        }
 #endif
         const uint32_t imu_age_us = time_us_32() - last_sample_us;
         const bool imu_stale = imu_age_us > IMU_TIMEOUT_US;

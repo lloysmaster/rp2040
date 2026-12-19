@@ -633,13 +633,19 @@ uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
     stage_us = time_us_32();
 #endif
     uint8_t count_raw[2] = {0u, 0u};
+#if IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOOP_ENABLED
     const uint32_t fifo_count_read_start_us = time_us_32();
+#endif
     mpu_read(MPU_REG_FIFO_COUNT_H, count_raw, 2u);
+#if IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOOP_ENABLED
     const uint32_t fifo_count_read_end_us = time_us_32();
     if (fifo_count_midpoint_us != NULL) {
         *fifo_count_midpoint_us = fifo_count_read_start_us +
             ((fifo_count_read_end_us - fifo_count_read_start_us) / 2u);
     }
+#else
+    (void)fifo_count_midpoint_us;
+#endif
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     g_acquisition_diag.fifo_count_total_us += time_us_32() - stage_us;
     ++g_acquisition_diag.fifo_count_calls;
