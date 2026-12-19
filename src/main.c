@@ -759,10 +759,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             fifo_diag_overflows = 0u;
             fifo_diag_service_count = 0u;
         }
-        {
-            const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
-            if (elapsed > fifo_diag_max_control_residual_us) fifo_diag_max_control_residual_us = elapsed;
-        }
+        /* Start the IMU-safety phase timer. Do not fold this loop/report
+         * bookkeeping into max_control_residual_us: that metric is reserved
+         * for the per-invocation control total minus its measured subphases. */
         fifo_diag_stage_start_us = time_us_32();
 #endif
         const uint32_t imu_age_us = time_us_32() - last_sample_us;
