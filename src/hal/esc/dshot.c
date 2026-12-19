@@ -129,35 +129,65 @@ static bool dshot_samples_to_levels(const uint32_t w[DSHOT_RX_WORDS],
                                     uint32_t *levels)
 {
     const unsigned total = DSHOT_RX_WORDS * 32u;
+    uint32_t transitions[DSHOT_RX_WORDS];
     unsigned pos = 0u;
     unsigned cells = 0u;
-    uint32_t level = RX_SAMPLE(w, 0u);
+    uint32_t level = w[0] & 1u;
     uint32_t out = 0u;
 
     if (level != 0u) {
         return false;               /* la respuesta debe empezar en bajo */
     }
 
+    /*
+     * Marca cada muestra que cambia respecto de la anterior. El bit 0 de
+     * cada palabra necesita el ultimo bit de la palabra previa; el bit 0
+     * de la primera palabra no representa una transicion util.
+     */
+    for (unsigned i = 0u; i < DSHOT_RX_WORDS; ++i) {
+        transitions[i] = w[i] ^ (w[i] << 1);
+        transitions[i] &= ~1u;
+        if (i != 0u &&
+            ((w[i] & 1u) != ((w[i - 1u] >> 31) & 1u))) {
+            transitions[i] |= 1u;
+        }
+    }
+
     while (cells < 21u && pos < total) {
-        unsigned run = 1u;
-        while ((pos + run) < total && RX_SAMPLE(w, pos + run) == level) {
-            ++run;
+        const unsigned first_edge = pos + 1u;
+        unsigned edge = total;
+
+        /*
+         * Busca el siguiente flanco con operaciones de palabra, evitando
+         * volver a leer y comparar cada muestra individualmente.
+         */
+        for (unsigned word = first_edge >> 5;
+             word < DSHOT_RX_WORDS; ++word) {
+            const unsigned bit = (word == (first_edge >> 5))
+                                     ? (first_edge & 31u)
+                                     : 0u;
+            const uint32_t candidates = transitions[word] & (0xFFFFFFFFu << bit);
+            if (candidates != 0u) {
+                edge = (word << 5) + (unsigned)__builtin_ctz(candidates);
+                break;
+            }
         }
 
-        const bool open_run = (pos + run) >= total;
-        unsigned n = (run + 2u) / 4u;               /* round(run / 4) */
+        const unsigned run = edge - pos;
+        const bool open_run = edge >= total;
+        unsigned n = (run + 2u) / 4u;             /* round(run / 4) */
         if (n == 0u) {
-            n = 1u;                                 /* glitch corto */
+            n = 1u;                               /* glitch corto */
         }
         if (open_run || (cells + n) > 21u) {
-            n = 21u - cells;                        /* ultimo tramo */
+            n = 21u - cells;                      /* ultimo tramo */
         }
 
-        for (unsigned i = 0; i < n; ++i) {
+        for (unsigned i = 0u; i < n; ++i) {
             out = (out << 1) | level;
         }
         cells += n;
-        pos += run;
+        pos = edge;
         level ^= 1u;
     }
 
