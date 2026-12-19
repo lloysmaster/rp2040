@@ -279,6 +279,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t fifo_diag_max_mixer_us = 0u;
     uint32_t fifo_diag_max_calibration_us = 0u;
     uint32_t fifo_diag_max_control_residual_us = 0u;
+    uint32_t fifo_diag_max_control_dispatch_us = 0u;
+    uint32_t fifo_diag_max_fifo_poll_lateness_us = 0u;
+    uint32_t fifo_diag_control_count = 0u;
     uint32_t fifo_diag_max_imu_safety_us = 0u;
     uint32_t fifo_diag_max_prearm_us = 0u;
     uint32_t fifo_diag_max_esc_management_us = 0u;
@@ -342,7 +345,14 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
          * inmediatamente en iteraciones sucesivas.
          */
         if (fifo_poll_due || fifo_more_samples) {
-            if (fifo_poll_due) next_fifo_poll_us += TARGET_LOOP_US;
+            if (fifo_poll_due) {
+#if IMU_FIFO_DIAGNOSTIC
+            const uint32_t poll_lateness_us = poll_now_us - next_fifo_poll_us;
+            if (poll_lateness_us > fifo_diag_max_fifo_poll_lateness_us)
+                fifo_diag_max_fifo_poll_lateness_us = poll_lateness_us;
+#endif
+            next_fifo_poll_us += TARGET_LOOP_US;
+        }
             bool fifo_overflow = false;
             uint8_t fifo_available_samples = 0u;
             const uint32_t pending_at_read = pending;
@@ -570,6 +580,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         if (imu_control_pending) {
 #if IMU_FIFO_DIAGNOSTIC
             fifo_diag_control_start_us = time_us_32();
+            const uint32_t control_dispatch_us =
+                fifo_diag_control_start_us - sample_us;
+            if (control_dispatch_us > fifo_diag_max_control_dispatch_us)
+                fifo_diag_max_control_dispatch_us = control_dispatch_us;
+            ++fifo_diag_control_count;
 #endif
             /* Control runs only after the FIFO has been serviced and the
              * non-blocking DShot service has advanced. */
@@ -696,7 +711,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         fifo_diag_stage_start_us = time_us_32();
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            const uint32_t fifo_diag_values[32] = {
+            const uint32_t fifo_diag_values[35] = {
                 fifo_diag_now_us - fifo_diag_window_us,
                 fifo_diag_service_count,
                 fifo_diag_max_backlog_samples,
@@ -728,7 +743,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_max_service_us,
                 fifo_diag_max_service_gap_us,
                 fifo_diag_max_loop_gap_us,
-                fifo_diag_overflows
+                fifo_diag_overflows,
+                fifo_diag_max_control_dispatch_us,
+                fifo_diag_max_fifo_poll_lateness_us,
+                fifo_diag_control_count
             };
             (void)msp_usb_diag_publish_imu_fifo(fifo_diag_values);
             fifo_diag_window_us = fifo_diag_now_us;
@@ -752,6 +770,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             fifo_diag_max_mixer_us = 0u;
             fifo_diag_max_calibration_us = 0u;
             fifo_diag_max_control_residual_us = 0u;
+            fifo_diag_max_control_dispatch_us = 0u;
+            fifo_diag_max_fifo_poll_lateness_us = 0u;
+            fifo_diag_control_count = 0u;
             fifo_diag_max_imu_safety_us = 0u;
             fifo_diag_max_prearm_us = 0u;
             fifo_diag_max_esc_management_us = 0u;
