@@ -1894,7 +1894,7 @@ void msp_usb_core1(void)
         __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
         const bool connected = tud_cdc_n_connected(0);
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
-#if ARMING_RUNTIME_DIAGNOSTIC || IMU_DIAG_LOOP_ENABLED
+#if ARMING_RUNTIME_DIAGNOSTIC || IMU_DIAG_LOOP_ENABLED || IMU_DIAG_AGE_ENABLED
         consume_imu_fifo_diag_report();
         consume_diag_usb_text();
 #endif
