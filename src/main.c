@@ -340,12 +340,14 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 
             if (fifo_overflow) {
                 group = 0u;
+#if ATTITUDE_ESTIMATION_ENABLED
                 attitude_sample_count = 0u;
                 attitude_estimate_dt_sum = 0.0f;
                 for (uint8_t axis = 0u; axis < 3u; ++axis) {
                     attitude_estimate_accel_sum[axis] = 0;
                     attitude_estimate_gyro_sum[axis] = 0;
                 }
+#endif
 #if ARMING_RUNTIME_DIAGNOSTIC
                 ARM_DIAG_LOG("[IMU FAULT EVENT] reason=FIFO_OVERFLOW pending=%lu samples_read=%u group=%u drdy=%lu seen=%lu\r\n",
                     (unsigned long)pending_at_read, (unsigned)samples_read,
