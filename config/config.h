@@ -507,6 +507,14 @@ _Static_assert(
 #ifndef ARMING_RUNTIME_DIAGNOSTIC
 #define ARMING_RUNTIME_DIAGNOSTIC 0 // 1 = registra el armado REAL por USB CDC, sin alterar la logica de vuelo
 #endif
+
+// Diagnostico aislado de servicio FIFO IMU por USB CDC (sin activar DShot debug).
+#ifndef IMU_FIFO_DIAGNOSTIC
+#define IMU_FIFO_DIAGNOSTIC 0
+#endif
+#if (IMU_FIFO_DIAGNOSTIC != 0) && (IMU_FIFO_DIAGNOSTIC != 1)
+#error "IMU_FIFO_DIAGNOSTIC debe ser 0 o 1"
+#endif
 #if ARMING_RUNTIME_DIAGNOSTIC && DSHOT_BIDIRECTIONAL
 #ifndef DSHOT_DEBUG
 #define DSHOT_DEBUG
