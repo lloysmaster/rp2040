@@ -1799,7 +1799,7 @@ void msp_usb_core1(void)
         __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
         const bool connected = tud_cdc_n_connected(0);
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
-#if ARMING_RUNTIME_DIAGNOSTIC
+#if ARMING_RUNTIME_DIAGNOSTIC || IMU_FIFO_DIAGNOSTIC
         consume_diag_usb_text();
 #endif
         if (!connected) {
