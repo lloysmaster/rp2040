@@ -214,7 +214,7 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 // 0 reproduce el comportamiento del firmware de vuelo del 7/12/2026:
 // el control PID usa gyro directamente y la estimacion queda desactivada.
 #ifndef ATTITUDE_ESTIMATION_ENABLED
-#define ATTITUDE_ESTIMATION_ENABLED 0
+#define ATTITUDE_ESTIMATION_ENABLED 1
 #endif
 #if (ATTITUDE_ESTIMATION_ENABLED != 0) && (ATTITUDE_ESTIMATION_ENABLED != 1)
 #error "ATTITUDE_ESTIMATION_ENABLED debe ser 0 o 1"
@@ -262,7 +262,7 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
 #define DYNAMIC_NOTCH_ENABLED 1
 #else
-#define DYNAMIC_NOTCH_ENABLED 0
+#define DYNAMIC_NOTCH_ENABLED 1
 #endif
 #endif
 

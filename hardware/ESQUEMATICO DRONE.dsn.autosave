@@ -1,0 +1,907 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!--This file was written by TinyCAD 3.00.04 develop
+If you wish to view this file go to https://www.tinycad.net to
+download the executable.-->
+<TinyCADSheets>
+	<TinyCAD>
+		<NAME>Sheet 1</NAME>
+		<DETAILS>
+			<Size width='1485' height='1050'/>
+			<GUIDES horiz='7' vert='5'/>
+			<TITLE></TITLE>
+			<AUTHOR></AUTHOR>
+			<REVISION>1.0</REVISION>
+			<DOCNUMBER></DOCNUMBER>
+			<ORGANISATION></ORGANISATION>
+			<SHEETS>1 of 1</SHEETS>
+			<SHOWS>1</SHOWS>
+			<DATE></DATE>
+			<GRID spacing='100.00000' snap='1'/>
+		</DETAILS>
+		<FONT id='1'>
+			<HEIGHT>-10</HEIGHT>
+			<WIDTH>0</WIDTH>
+			<WEIGHT>400</WEIGHT>
+			<ITALIC>0</ITALIC>
+			<UNDERLINE>0</UNDERLINE>
+			<STRIKEOUT>0</STRIKEOUT>
+			<CHARSET>0</CHARSET>
+			<FACENAME>Arial</FACENAME>
+		</FONT>
+		<FONT id='3'>
+			<HEIGHT>-13</HEIGHT>
+			<WIDTH>6</WIDTH>
+			<WEIGHT>400</WEIGHT>
+			<ITALIC>0</ITALIC>
+			<UNDERLINE>0</UNDERLINE>
+			<STRIKEOUT>0</STRIKEOUT>
+			<CHARSET>0</CHARSET>
+			<FACENAME>Arial</FACENAME>
+		</FONT>
+		<FONT id='4'>
+			<HEIGHT>-11</HEIGHT>
+			<WIDTH>5</WIDTH>
+			<WEIGHT>400</WEIGHT>
+			<ITALIC>0</ITALIC>
+			<UNDERLINE>0</UNDERLINE>
+			<STRIKEOUT>0</STRIKEOUT>
+			<CHARSET>0</CHARSET>
+			<FACENAME>Arial</FACENAME>
+		</FONT>
+		<FONT id='5'>
+			<HEIGHT>-5</HEIGHT>
+			<WIDTH>2</WIDTH>
+			<WEIGHT>400</WEIGHT>
+			<ITALIC>0</ITALIC>
+			<UNDERLINE>0</UNDERLINE>
+			<STRIKEOUT>0</STRIKEOUT>
+			<CHARSET>0</CHARSET>
+			<FACENAME>Arial</FACENAME>
+		</FONT>
+		<STYLE id='3'>
+			<STYLE>0</STYLE>
+			<COLOR>00FF80</COLOR>
+			<THICKNESS>5</THICKNESS>
+		</STYLE>
+		<STYLE id='4'>
+			<STYLE>0</STYLE>
+			<COLOR>000000</COLOR>
+			<THICKNESS>5</THICKNESS>
+		</STYLE>
+		<STYLE id='5'>
+			<STYLE>0</STYLE>
+			<COLOR>000000</COLOR>
+			<THICKNESS>1</THICKNESS>
+		</STYLE>
+		<STYLE id='6'>
+			<STYLE>0</STYLE>
+			<COLOR>00FF00</COLOR>
+			<THICKNESS>1</THICKNESS>
+		</STYLE>
+		<STYLE id='7'>
+			<STYLE>1</STYLE>
+			<COLOR>000000</COLOR>
+			<THICKNESS>1</THICKNESS>
+		</STYLE>
+		<FILL id='0'>
+			<INDEX>-1</INDEX>
+			<COLOR>000000</COLOR>
+		</FILL>
+		<FILL id='1'>
+			<INDEX>0</INDEX>
+			<COLOR>000000</COLOR>
+		</FILL>
+		<FILL id='2'>
+			<INDEX>0</INDEX>
+			<COLOR>408000</COLOR>
+		</FILL>
+		<FILL id='3'>
+			<INDEX>2</INDEX>
+			<COLOR>000000</COLOR>
+		</FILL>
+		<FILL id='4'>
+			<INDEX>5</INDEX>
+			<COLOR>000000</COLOR>
+		</FILL>
+		<FILL id='5'>
+			<INDEX>0</INDEX>
+			<COLOR>FF8000</COLOR>
+		</FILL>
+		<FILL id='6'>
+			<INDEX>3</INDEX>
+			<COLOR>000000</COLOR>
+		</FILL>
+		<FILL id='7'>
+			<INDEX>0</INDEX>
+			<COLOR>808080</COLOR>
+		</FILL>
+		<FILL id='8'>
+			<INDEX>6</INDEX>
+			<COLOR>000040</COLOR>
+		</FILL>
+		<FILL id='9'>
+			<INDEX>3</INDEX>
+			<COLOR>808080</COLOR>
+		</FILL>
+		<FILL id='10'>
+			<INDEX>6</INDEX>
+			<COLOR>000000</COLOR>
+		</FILL>
+		<SYMBOLDEF id='1'>
+			<NAME type='0'>MPU6500</NAME>
+			<REF type='0'>MPU6500</REF>
+			<DESCRIPTION>MPU6500</DESCRIPTION>
+			<PPP>1</PPP>
+			<GUID></GUID>
+			<FIELD>
+				<NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>Package</NAME>
+				<DEFAULT>mpu6500</DEFAULT>
+				<FT>000001</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<REF_POINT power='0' part='0' pos='116.00000,98.00000'/>
+			<TinyCAD>
+				<PIN pos='100.00000,76.00000' which='0' elec='0' direction='2' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>VCC</PIN>
+				<PIN pos='100.00000,78.00000' which='0' elec='0' direction='2' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='100.00000,80.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>SCL</PIN>
+				<PIN pos='100.00000,82.00000' which='0' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>SDA</PIN>
+				<PIN pos='100.00000,84.00000' which='0' elec='0' direction='2' part='0' number='5' show='1' length='10' number_pos='0' centre_name='0'>EDA</PIN>
+				<PIN pos='100.00000,90.00000' which='0' elec='0' direction='2' part='0' number='6' show='1' length='10' number_pos='0' centre_name='0'>ECL</PIN>
+				<PIN pos='100.00000,92.00000' which='0' elec='0' direction='2' part='0' number='7' show='1' length='10' number_pos='0' centre_name='0'>ADO</PIN>
+				<PIN pos='100.00000,94.00000' which='0' elec='0' direction='2' part='0' number='8' show='1' length='10' number_pos='0' centre_name='0'>INT</PIN>
+				<PIN pos='100.00000,96.00000' which='0' elec='0' direction='2' part='0' number='9' show='1' length='10' number_pos='0' centre_name='0'>NCS</PIN>
+				<PIN pos='100.00000,98.00000' which='0' elec='0' direction='2' part='0' number='10' show='1' length='10' number_pos='0' centre_name='0'>FSYNC</PIN>
+				<RECTANGLE a='100.00000,76.00000' b='116.00000,98.00000' style='5' fill='5'/>
+				<TEXT pos='102.00000,90.00000' direction='3' font='3' color='000000'>MPU6500</TEXT>
+				<ELLIPSE a='110.00000,76.00000' b='116.00000,82.00000' style='5' fill='0'/>
+				<ELLIPSE a='110.00000,92.00000' b='116.00000,98.00000' style='5' fill='0'/>
+			</TinyCAD>
+		</SYMBOLDEF>
+		<SYMBOLDEF id='2'>
+			<NAME type='0'>rp2040</NAME>
+			<REF type='0'>rp2040</REF>
+			<DESCRIPTION>Raspberry pi pico</DESCRIPTION>
+			<PPP>1</PPP>
+			<GUID></GUID>
+			<FIELD>
+				<NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>Package</NAME>
+				<DEFAULT>package name for PCB layout</DEFAULT>
+				<FT>000001</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<REF_POINT power='0' part='0' pos='136.00000,96.00000'/>
+			<TinyCAD>
+				<PIN pos='116.00000,58.00000' which='0' elec='0' direction='2' part='0' number='1' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,60.00000' which='0' elec='0' direction='2' part='0' number='2' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,62.00000' which='0' elec='0' direction='2' part='0' number='3' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,64.00000' which='0' elec='0' direction='2' part='0' number='4' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,66.00000' which='0' elec='0' direction='2' part='0' number='5' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,68.00000' which='0' elec='0' direction='2' part='0' number='6' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,70.00000' which='0' elec='0' direction='2' part='0' number='7' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,72.00000' which='0' elec='0' direction='2' part='0' number='8' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,74.00000' which='0' elec='0' direction='2' part='0' number='9' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,76.00000' which='0' elec='0' direction='2' part='0' number='10' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,78.00000' which='0' elec='0' direction='2' part='0' number='11' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,80.00000' which='0' elec='0' direction='2' part='0' number='12' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,82.00000' which='0' elec='0' direction='2' part='0' number='13' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,84.00000' which='0' elec='0' direction='2' part='0' number='14' show='1' length='10' number_pos='0' centre_name='0'>GP10</PIN>
+				<PIN pos='116.00000,86.00000' which='0' elec='0' direction='2' part='0' number='15' show='1' length='10' number_pos='0' centre_name='0'>GP11</PIN>
+				<PIN pos='116.00000,88.00000' which='0' elec='0' direction='2' part='0' number='16' show='1' length='10' number_pos='0' centre_name='0'>GP12</PIN>
+				<PIN pos='116.00000,90.00000' which='0' elec='0' direction='2' part='0' number='17' show='1' length='10' number_pos='0' centre_name='0'>GP13</PIN>
+				<PIN pos='116.00000,92.00000' which='0' elec='0' direction='2' part='0' number='18' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='116.00000,94.00000' which='0' elec='0' direction='2' part='0' number='19' show='1' length='10' number_pos='0' centre_name='0'>GP14</PIN>
+				<PIN pos='116.00000,96.00000' which='0' elec='0' direction='2' part='0' number='20' show='1' length='10' number_pos='0' centre_name='0'>GP15</PIN>
+				<PIN pos='132.00000,96.00000' which='0' elec='0' direction='3' part='0' number='21' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,94.00000' which='0' elec='0' direction='3' part='0' number='22' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,92.00000' which='0' elec='0' direction='3' part='0' number='23' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,90.00000' which='0' elec='0' direction='3' part='0' number='24' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,88.00000' which='0' elec='0' direction='3' part='0' number='25' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,86.00000' which='0' elec='0' direction='3' part='0' number='26' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,84.00000' which='0' elec='0' direction='3' part='0' number='27' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,82.00000' which='0' elec='0' direction='3' part='0' number='28' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,80.00000' which='0' elec='0' direction='3' part='0' number='29' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,78.00000' which='0' elec='0' direction='3' part='0' number='30' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,76.00000' which='0' elec='0' direction='3' part='0' number='31' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,74.00000' which='0' elec='0' direction='3' part='0' number='32' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,72.00000' which='0' elec='0' direction='3' part='0' number='33' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,70.00000' which='0' elec='0' direction='3' part='0' number='34' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,68.00000' which='0' elec='0' direction='3' part='0' number='35' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,66.00000' which='0' elec='0' direction='3' part='0' number='36' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,64.00000' which='0' elec='0' direction='3' part='0' number='37' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,62.00000' which='0' elec='0' direction='3' part='0' number='38' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,60.00000' which='0' elec='0' direction='3' part='0' number='39' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,58.00000' which='0' elec='0' direction='3' part='0' number='40' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<RECTANGLE a='116.00000,58.00000' b='132.00000,96.00000' style='6' fill='2'/>
+				<TEXT pos='118.00000,94.00000' direction='3' font='3' color='000000'>RP2040</TEXT>
+				<POLYGON pos='120.00000,58.00000' style='7' fill='3' polygon='1'>
+					<POINT pos='0.00000,0.00000' arc='0'/>
+					<POINT pos='0.00000,2.00000' arc='0'/>
+					<POINT pos='2.00000,4.00000' arc='0'/>
+					<POINT pos='6.00000,4.00000' arc='0'/>
+					<POINT pos='8.00000,2.00000' arc='0'/>
+					<POINT pos='8.00000,0.00000' arc='0'/>
+					<POINT pos='0.00000,0.00000' arc='0'/>
+				</POLYGON>
+				<RECTANGLE a='120.00000,70.00000' b='128.00000,78.00000' style='5' fill='4'/>
+			</TinyCAD>
+		</SYMBOLDEF>
+		<SYMBOLDEF id='3'>
+			<NAME type='0'>ESC 4 in 1 Dshot</NAME>
+			<REF type='0'>ESC 4 in 1 Dshot</REF>
+			<DESCRIPTION>esc Dshot</DESCRIPTION>
+			<PPP>1</PPP>
+			<GUID></GUID>
+			<FIELD>
+				<NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>Package</NAME>
+				<DEFAULT>package name for PCB layout</DEFAULT>
+				<FT>000001</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<REF_POINT power='0' part='0' pos='42.00000,62.00000'/>
+			<TinyCAD>
+				<RECTANGLE a='20.00000,36.00000' b='38.00000,54.00000' style='5' fill='6'/>
+				<PIN pos='20.00000,38.00000' which='0' elec='0' direction='2' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>mout1</PIN>
+				<PIN pos='20.00000,40.00000' which='0' elec='0' direction='2' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>mout1</PIN>
+				<PIN pos='20.00000,42.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>mout1</PIN>
+				<PIN pos='20.00000,48.00000' which='0' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>mout3</PIN>
+				<PIN pos='20.00000,50.00000' which='0' elec='0' direction='2' part='0' number='5' show='1' length='10' number_pos='0' centre_name='0'>mout3</PIN>
+				<PIN pos='20.00000,52.00000' which='0' elec='0' direction='2' part='0' number='6' show='1' length='10' number_pos='0' centre_name='0'>mout3</PIN>
+				<PIN pos='38.00000,38.00000' which='0' elec='0' direction='3' part='0' number='7' show='1' length='10' number_pos='0' centre_name='0'>mout2</PIN>
+				<PIN pos='38.00000,40.00000' which='0' elec='0' direction='3' part='0' number='8' show='1' length='10' number_pos='0' centre_name='0'>mout2</PIN>
+				<PIN pos='38.00000,42.00000' which='0' elec='0' direction='3' part='0' number='9' show='1' length='10' number_pos='0' centre_name='0'>mout2</PIN>
+				<PIN pos='38.00000,48.00000' which='0' elec='0' direction='3' part='0' number='10' show='1' length='10' number_pos='0' centre_name='0'>mout4</PIN>
+				<PIN pos='38.00000,50.00000' which='0' elec='0' direction='3' part='0' number='11' show='1' length='10' number_pos='0' centre_name='0'>mout4</PIN>
+				<PIN pos='38.00000,52.00000' which='0' elec='0' direction='3' part='0' number='12' show='1' length='10' number_pos='0' centre_name='0'>mout4</PIN>
+				<RECTANGLE a='22.00000,40.00000' b='24.00000,42.00000' style='5' fill='0'/>
+				<RECTANGLE a='26.00000,40.00000' b='28.00000,42.00000' style='5' fill='0'/>
+				<RECTANGLE a='34.00000,40.00000' b='36.00000,42.00000' style='5' fill='0'/>
+				<RECTANGLE a='30.00000,40.00000' b='32.00000,42.00000' style='5' fill='0'/>
+				<RECTANGLE a='34.00000,48.00000' b='36.00000,50.00000' style='5' fill='0'/>
+				<RECTANGLE a='30.00000,48.00000' b='32.00000,50.00000' style='5' fill='0'/>
+				<RECTANGLE a='22.00000,48.00000' b='24.00000,50.00000' style='5' fill='0'/>
+				<RECTANGLE a='26.00000,48.00000' b='28.00000,50.00000' style='5' fill='0'/>
+				<PIN pos='24.00000,54.00000' which='0' elec='0' direction='1' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>m1</PIN>
+				<PIN pos='26.00000,54.00000' which='0' elec='0' direction='1' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>m2</PIN>
+				<PIN pos='28.00000,54.00000' which='0' elec='0' direction='1' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>m3</PIN>
+				<PIN pos='30.00000,54.00000' which='0' elec='0' direction='1' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>m4</PIN>
+				<PIN pos='32.00000,54.00000' which='0' elec='0' direction='1' part='0' number='5' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='34.00000,54.00000' which='0' elec='0' direction='1' part='0' number='6' show='1' length='10' number_pos='0' centre_name='0'>VBAT</PIN>
+				<ELLIPSE a='36.00000,36.00000' b='38.00000,38.00000' style='5' fill='0'/>
+				<ELLIPSE a='20.00000,36.00000' b='22.00000,38.00000' style='5' fill='0'/>
+				<ELLIPSE a='20.00000,52.00000' b='22.00000,54.00000' style='5' fill='0'/>
+				<ELLIPSE a='36.00000,52.00000' b='38.00000,54.00000' style='5' fill='0'/>
+				<TEXT pos='24.00000,46.00000' direction='3' font='4' color='000000'>ESC 4 IN 1</TEXT>
+			</TinyCAD>
+		</SYMBOLDEF>
+		<SYMBOLDEF id='4'>
+			<NAME type='0'>ESP32DEVKITV1</NAME>
+			<REF type='0'>ESP32DEVKITV1</REF>
+			<DESCRIPTION>ESP32DEVKITV1</DESCRIPTION>
+			<PPP>1</PPP>
+			<GUID></GUID>
+			<FIELD>
+				<NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>Package</NAME>
+				<DEFAULT>package name for PCB layout</DEFAULT>
+				<FT>000001</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<REF_POINT power='0' part='0' pos='64.00000,58.00000'/>
+			<TinyCAD>
+				<PIN pos='44.00000,28.00000' which='1' elec='0' direction='2' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>EN</PIN>
+				<PIN pos='44.00000,30.00000' which='1' elec='0' direction='2' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>VP</PIN>
+				<PIN pos='44.00000,32.00000' which='1' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>VN</PIN>
+				<PIN pos='44.00000,34.00000' which='1' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>D34</PIN>
+				<PIN pos='44.00000,36.00000' which='1' elec='0' direction='2' part='0' number='5' show='1' length='10' number_pos='0' centre_name='0'>D35</PIN>
+				<PIN pos='44.00000,38.00000' which='1' elec='0' direction='2' part='0' number='6' show='1' length='10' number_pos='0' centre_name='0'>D32</PIN>
+				<PIN pos='44.00000,40.00000' which='1' elec='0' direction='2' part='0' number='7' show='1' length='10' number_pos='0' centre_name='0'>D33</PIN>
+				<PIN pos='44.00000,42.00000' which='1' elec='0' direction='2' part='0' number='8' show='1' length='10' number_pos='0' centre_name='0'>D25</PIN>
+				<PIN pos='44.00000,44.00000' which='1' elec='0' direction='2' part='0' number='9' show='1' length='10' number_pos='0' centre_name='0'>D26</PIN>
+				<PIN pos='44.00000,46.00000' which='1' elec='0' direction='2' part='0' number='10' show='1' length='10' number_pos='0' centre_name='0'>D27</PIN>
+				<PIN pos='44.00000,48.00000' which='1' elec='0' direction='2' part='0' number='11' show='1' length='10' number_pos='0' centre_name='0'>D14</PIN>
+				<PIN pos='44.00000,50.00000' which='1' elec='0' direction='2' part='0' number='12' show='1' length='10' number_pos='0' centre_name='0'>D12</PIN>
+				<PIN pos='44.00000,52.00000' which='1' elec='0' direction='2' part='0' number='13' show='1' length='10' number_pos='0' centre_name='0'>D13</PIN>
+				<PIN pos='44.00000,54.00000' which='1' elec='0' direction='2' part='0' number='14' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='44.00000,56.00000' which='1' elec='0' direction='2' part='0' number='15' show='1' length='10' number_pos='0' centre_name='0'>VIN</PIN>
+				<PIN pos='60.00000,28.00000' which='1' elec='0' direction='3' part='0' number='16' show='1' length='10' number_pos='0' centre_name='0'>D23</PIN>
+				<PIN pos='60.00000,30.00000' which='1' elec='0' direction='3' part='0' number='17' show='1' length='10' number_pos='0' centre_name='0'>D22</PIN>
+				<PIN pos='60.00000,32.00000' which='1' elec='0' direction='3' part='0' number='18' show='1' length='10' number_pos='0' centre_name='0'>TX0</PIN>
+				<PIN pos='60.00000,34.00000' which='1' elec='0' direction='3' part='0' number='19' show='1' length='10' number_pos='0' centre_name='0'>RX0</PIN>
+				<PIN pos='60.00000,36.00000' which='1' elec='0' direction='3' part='0' number='20' show='1' length='10' number_pos='0' centre_name='0'>D21</PIN>
+				<PIN pos='60.00000,38.00000' which='1' elec='0' direction='3' part='0' number='21' show='1' length='10' number_pos='0' centre_name='0'>D19</PIN>
+				<PIN pos='60.00000,40.00000' which='1' elec='0' direction='3' part='0' number='22' show='1' length='10' number_pos='0' centre_name='0'>D18</PIN>
+				<PIN pos='60.00000,42.00000' which='1' elec='0' direction='3' part='0' number='23' show='1' length='10' number_pos='0' centre_name='0'>D5</PIN>
+				<PIN pos='60.00000,44.00000' which='1' elec='0' direction='3' part='0' number='24' show='1' length='10' number_pos='0' centre_name='0'>TX2</PIN>
+				<PIN pos='60.00000,46.00000' which='1' elec='0' direction='3' part='0' number='25' show='1' length='10' number_pos='0' centre_name='0'>RX2</PIN>
+				<PIN pos='60.00000,48.00000' which='1' elec='0' direction='3' part='0' number='26' show='1' length='10' number_pos='0' centre_name='0'>D4</PIN>
+				<PIN pos='60.00000,50.00000' which='1' elec='0' direction='3' part='0' number='27' show='1' length='10' number_pos='0' centre_name='0'>D2</PIN>
+				<PIN pos='60.00000,52.00000' which='1' elec='0' direction='3' part='0' number='28' show='1' length='10' number_pos='0' centre_name='0'>D15</PIN>
+				<PIN pos='60.00000,54.00000' which='1' elec='0' direction='3' part='0' number='29' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='60.00000,56.00000' which='1' elec='0' direction='3' part='0' number='30' show='1' length='10' number_pos='0' centre_name='0'>3V3</PIN>
+				<RECTANGLE a='46.00000,24.00000' b='58.00000,38.00000' style='5' fill='0'/>
+				<RECTANGLE a='44.00000,24.00000' b='60.00000,58.00000' style='5' fill='8'/>
+				<ELLIPSE a='58.00000,24.00000' b='60.00000,26.00000' style='5' fill='0'/>
+				<ELLIPSE a='44.00000,24.00000' b='46.00000,26.00000' style='5' fill='0'/>
+				<POLYGON pos='48.00000,24.00000' style='5' fill='0' polygon='0'>
+					<POINT pos='0.00000,2.00000' arc='0'/>
+					<POINT pos='0.00000,0.00000' arc='0'/>
+					<POINT pos='2.00000,0.00000' arc='0'/>
+					<POINT pos='2.00000,2.00000' arc='0'/>
+					<POINT pos='4.00000,2.00000' arc='0'/>
+					<POINT pos='4.00000,0.00000' arc='0'/>
+					<POINT pos='6.00000,0.00000' arc='0'/>
+					<POINT pos='6.00000,2.00000' arc='0'/>
+					<POINT pos='8.00000,2.00000' arc='0'/>
+					<POINT pos='8.00000,0.00000' arc='0'/>
+					<POINT pos='10.00000,0.00000' arc='0'/>
+					<POINT pos='10.00000,2.00000' arc='0'/>
+					<POINT pos='10.00000,4.00000' arc='0'/>
+				</POLYGON>
+				<RECTANGLE a='46.00000,26.00000' b='58.00000,38.00000' style='5' fill='0'/>
+				<RECTANGLE a='54.00000,48.00000' b='58.00000,52.00000' style='5' fill='1'/>
+				<RECTANGLE a='48.00000,48.00000' b='50.00000,52.00000' style='5' fill='1'/>
+				<POLYGON pos='48.00000,54.00000' style='5' fill='7' polygon='1'>
+					<POINT pos='0.00000,4.00000' arc='0'/>
+					<POINT pos='0.00000,2.00000' arc='0'/>
+					<POINT pos='2.00000,0.00000' arc='0'/>
+					<POINT pos='6.00000,0.00000' arc='0'/>
+					<POINT pos='8.00000,2.00000' arc='0'/>
+					<POINT pos='8.00000,4.00000' arc='0'/>
+					<POINT pos='0.00000,4.00000' arc='0'/>
+				</POLYGON>
+				<TEXT pos='48.00000,32.00000' direction='3' font='3' color='000000'>ESP32</TEXT>
+				<ELLIPSE a='58.00000,56.00000' b='60.00000,58.00000' style='5' fill='0'/>
+				<ELLIPSE a='44.00000,56.00000' b='46.00000,58.00000' style='5' fill='0'/>
+			</TinyCAD>
+		</SYMBOLDEF>
+		<SYMBOLDEF id='5'>
+			<NAME type='0'>switch regulator MP1584</NAME>
+			<REF type='0'>switch regulator MP1584</REF>
+			<DESCRIPTION>5v switch regulator MP1584</DESCRIPTION>
+			<PPP>1</PPP>
+			<GUID></GUID>
+			<FIELD>
+				<NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>Package</NAME>
+				<DEFAULT>pcb</DEFAULT>
+				<FT>000001</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<REF_POINT power='0' part='0' pos='138.00000,56.00000'/>
+			<TinyCAD>
+				<PIN pos='134.00000,56.00000' which='0' elec='0' direction='3' part='0' number='' show='1' length='10' number_pos='0' centre_name='0'>5v</PIN>
+				<PIN pos='134.00000,48.00000' which='0' elec='0' direction='3' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='124.00000,56.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>VIN</PIN>
+				<PIN pos='124.00000,48.00000' which='0' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<RECTANGLE a='124.00000,48.00000' b='134.00000,56.00000' style='5' fill='2'/>
+				<RECTANGLE a='130.00000,48.00000' b='134.00000,52.00000' style='5' fill='9'/>
+				<RECTANGLE a='126.00000,52.00000' b='128.00000,54.00000' style='5' fill='4'/>
+				<ELLIPSE a='130.00000,54.00000' b='132.00000,56.00000' style='5' fill='10'/>
+				<TEXT pos='126.00000,50.00000' direction='3' font='5' color='000000'>MP1584</TEXT>
+			</TinyCAD>
+		</SYMBOLDEF>
+		<SYMBOLDEF id='6'>
+			<NAME type='0'>battery</NAME>
+			<REF type='0'>4s 14.8v</REF>
+			<DESCRIPTION>Battery</DESCRIPTION>
+			<PPP>1</PPP>
+			<GUID></GUID>
+			<FIELD>
+				<NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>Package</NAME>
+				<DEFAULT>4s lipo</DEFAULT>
+				<FT>000001</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<REF_POINT power='0' part='0' pos='142.00000,88.00000'/>
+			<TinyCAD>
+				<RECTANGLE a='116.00000,78.00000' b='142.00000,88.00000' style='5' fill='0'/>
+				<PIN pos='116.00000,80.00000' which='0' elec='0' direction='2' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>14.8v</PIN>
+				<PIN pos='116.00000,86.00000' which='0' elec='0' direction='2' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+			</TinyCAD>
+		</SYMBOLDEF>
+		<SYMBOLDEF id='7'>
+			<NAME type='0'>brushless motor</NAME>
+			<REF type='0'>BLM</REF>
+			<DESCRIPTION>brushless motor</DESCRIPTION>
+			<PPP>1</PPP>
+			<GUID></GUID>
+			<FIELD>
+				<NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>Package</NAME>
+				<DEFAULT>package name for PCB layout</DEFAULT>
+				<FT>000001</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<REF_POINT power='0' part='0' pos='62.00000,74.00000'/>
+			<TinyCAD>
+				<ELLIPSE a='42.00000,50.00000' b='62.00000,70.00000' style='5' fill='0'/>
+				<PIN pos='44.00000,70.00000' which='0' elec='0' direction='1' part='0' number='1' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='52.00000,70.00000' which='0' elec='0' direction='1' part='0' number='2' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='60.00000,70.00000' which='0' elec='0' direction='1' part='0' number='3' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<POLYGON pos='44.00000,66.00000' style='5' fill='0' polygon='0'>
+					<POINT pos='0.00000,4.00000' arc='0'/>
+					<POINT pos='0.00000,0.00000' arc='0'/>
+				</POLYGON>
+				<POLYGON pos='60.00000,66.00000' style='5' fill='0' polygon='0'>
+					<POINT pos='0.00000,4.00000' arc='0'/>
+					<POINT pos='0.00000,0.00000' arc='0'/>
+				</POLYGON>
+				<ELLIPSE a='50.00000,58.00000' b='54.00000,62.00000' style='5' fill='0'/>
+				<ELLIPSE a='48.00000,56.00000' b='56.00000,64.00000' style='5' fill='0'/>
+				<POLYGON pos='44.00000,52.00000' style='5' fill='0' polygon='0'>
+					<POINT pos='8.00000,2.00000' arc='0'/>
+					<POINT pos='6.00000,0.00000' arc='0'/>
+					<POINT pos='2.00000,2.00000' arc='0'/>
+					<POINT pos='0.00000,6.00000' arc='0'/>
+					<POINT pos='2.00000,8.00000' arc='0'/>
+				</POLYGON>
+				<POLYGON pos='44.00000,52.00000' style='5' fill='0' polygon='0'>
+					<POINT pos='8.00000,2.00000' arc='0'/>
+					<POINT pos='10.00000,0.00000' arc='0'/>
+					<POINT pos='14.00000,2.00000' arc='0'/>
+					<POINT pos='16.00000,6.00000' arc='0'/>
+					<POINT pos='14.00000,8.00000' arc='0'/>
+					<POINT pos='16.00000,10.00000' arc='0'/>
+					<POINT pos='14.00000,14.00000' arc='0'/>
+					<POINT pos='10.00000,16.00000' arc='0'/>
+					<POINT pos='8.00000,14.00000' arc='0'/>
+					<POINT pos='6.00000,16.00000' arc='0'/>
+					<POINT pos='2.00000,14.00000' arc='0'/>
+					<POINT pos='0.00000,10.00000' arc='0'/>
+					<POINT pos='2.00000,8.00000' arc='0'/>
+				</POLYGON>
+				<ELLIPSE a='46.00000,54.00000' b='58.00000,66.00000' style='5' fill='0'/>
+			</TinyCAD>
+		</SYMBOLDEF>
+		<SYMBOLDEF id='8'>
+			<NAME type='0'>voltaje divisor</NAME>
+			<REF type='0'>voltaje divisor</REF>
+			<DESCRIPTION>Voltaje Divisor</DESCRIPTION>
+			<PPP>1</PPP>
+			<GUID></GUID>
+			<FIELD>
+				<NAME>$$SPICE_PROLOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>$$SPICE_EPILOG_PRIORITY</NAME>
+				<DEFAULT>5</DEFAULT>
+				<FT>000002</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<FIELD>
+				<NAME>Package</NAME>
+				<DEFAULT>package name for PCB layout</DEFAULT>
+				<FT>000001</FT>
+				<VALUE></VALUE>
+				<POS>0.00000,0.00000</POS>
+			</FIELD>
+			<REF_POINT power='0' part='0' pos='90.00000,60.00000'/>
+			<TinyCAD>
+				<POLYGON pos='84.00000,28.00000' style='5' fill='0' polygon='0'>
+					<POINT pos='2.00000,0.00000' arc='0'/>
+					<POINT pos='2.00000,2.00000' arc='0'/>
+					<POINT pos='4.00000,4.00000' arc='0'/>
+					<POINT pos='2.00000,6.00000' arc='0'/>
+					<POINT pos='0.00000,8.00000' arc='0'/>
+					<POINT pos='2.00000,10.00000' arc='0'/>
+					<POINT pos='2.00000,12.00000' arc='0'/>
+				</POLYGON>
+				<PIN pos='86.00000,28.00000' which='0' elec='0' direction='0' part='0' number='1' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='86.00000,40.00000' which='0' elec='0' direction='3' part='0' number='3' show='3' length='10' number_pos='0' centre_name='0'>out</PIN>
+				<POLYGON pos='84.00000,40.00000' style='5' fill='0' polygon='0'>
+					<POINT pos='2.00000,0.00000' arc='0'/>
+					<POINT pos='2.00000,2.00000' arc='0'/>
+					<POINT pos='4.00000,4.00000' arc='0'/>
+					<POINT pos='2.00000,6.00000' arc='0'/>
+					<POINT pos='0.00000,8.00000' arc='0'/>
+					<POINT pos='2.00000,10.00000' arc='0'/>
+					<POINT pos='2.00000,12.00000' arc='0'/>
+				</POLYGON>
+				<PIN pos='86.00000,52.00000' which='0' elec='0' direction='1' part='0' number='2' show='3' length='10' number_pos='0' centre_name='0'>GND</PIN>
+			</TinyCAD>
+		</SYMBOLDEF>
+		<OPTIONS>
+			<GRID>1</GRID>
+			<UNITS>0</UNITS>
+			<COLOR_WIRE>FF0000</COLOR_WIRE>
+			<COLOR_BUS>0000FF</COLOR_BUS>
+			<COLOR_JUNCTION>000000</COLOR_JUNCTION>
+			<COLOR_NOCONNECT>000000</COLOR_NOCONNECT>
+			<COLOR_LABEL>208000</COLOR_LABEL>
+			<COLOR_POWER>000000</COLOR_POWER>
+			<COLOR_PIN>4040C0</COLOR_PIN>
+			<COLOR_HIDDEN_PIN>208020</COLOR_HIDDEN_PIN>
+			<COLOR_BACKGROUND>C0C0C0</COLOR_BACKGROUND>
+			<COLOR_NOTETEXT_FILL>AFFFFF</COLOR_NOTETEXT_FILL>
+			<COLOR_NOTETEXT_LINE>FF0000</COLOR_NOTETEXT_LINE>
+			<COLOR_NOTETEXT_TEXT>FF0000</COLOR_NOTETEXT_TEXT>
+		</OPTIONS>
+		<BUS a='132.00000,126.00000' b='120.00000,126.00000'/>
+		<BUS a='120.00000,126.00000' b='114.00000,134.00000'/>
+		<BUS a='114.00000,134.00000' b='90.00000,134.00000'/>
+		<BUS a='132.00000,128.00000' b='122.00000,128.00000'/>
+		<BUS a='122.00000,128.00000' b='116.00000,136.00000'/>
+		<BUS a='116.00000,136.00000' b='90.00000,136.00000'/>
+		<BUS a='132.00000,138.00000' b='90.00000,138.00000'/>
+		<BUS a='132.00000,142.00000' b='118.00000,142.00000'/>
+		<BUS a='118.00000,142.00000' b='116.00000,140.00000'/>
+		<BUS a='116.00000,140.00000' b='90.00000,140.00000'/>
+		<BUS style='3' a='132.00000,140.00000' b='122.00000,140.00000'/>
+		<BUS style='3' a='122.00000,140.00000' b='118.00000,144.00000'/>
+		<BUS style='3' a='118.00000,144.00000' b='90.00000,144.00000'/>
+		<SYMBOL id='1' pos='148.00000,144.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='MPU6500' show='1' pos='1.00000,-17.60000'/>
+			<FIELD type='0' description='Name' value='MPU6500' show='1' pos='1.00000,-20.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='mpu6500' show='0' pos='1.00000,-15.20000'/>
+			<HINT pin='1' net='41'/>
+			<HINT pin='10' net='50'/>
+			<HINT pin='2' net='42'/>
+			<HINT pin='3' net='43'/>
+			<HINT pin='4' net='44'/>
+			<HINT pin='5' net='45'/>
+			<HINT pin='6' net='46'/>
+			<HINT pin='7' net='47'/>
+			<HINT pin='8' net='48'/>
+			<HINT pin='9' net='49'/>
+		</SYMBOL>
+		<SYMBOL id='4' pos='98.00000,92.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='ESP32DEVKITV1' show='0' pos='1.00000,-29.60000'/>
+			<FIELD type='0' description='Name' value='ESP32DEVKITV1' show='1' pos='1.00000,-32.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-27.20000'/>
+			<HINT pin='1' net='51'/>
+			<HINT pin='10' net='60'/>
+			<HINT pin='11' net='61'/>
+			<HINT pin='12' net='62'/>
+			<HINT pin='13' net='63'/>
+			<HINT pin='14' net='64'/>
+			<HINT pin='15' net='65'/>
+			<HINT pin='16' net='66'/>
+			<HINT pin='17' net='67'/>
+			<HINT pin='18' net='68'/>
+			<HINT pin='19' net='69'/>
+			<HINT pin='2' net='52'/>
+			<HINT pin='20' net='70'/>
+			<HINT pin='21' net='71'/>
+			<HINT pin='22' net='72'/>
+			<HINT pin='23' net='73'/>
+			<HINT pin='24' net='74'/>
+			<HINT pin='25' net='75'/>
+			<HINT pin='26' net='76'/>
+			<HINT pin='27' net='77'/>
+			<HINT pin='28' net='78'/>
+			<HINT pin='29' net='79'/>
+			<HINT pin='3' net='53'/>
+			<HINT pin='30' net='80'/>
+			<HINT pin='4' net='54'/>
+			<HINT pin='5' net='55'/>
+			<HINT pin='6' net='56'/>
+			<HINT pin='7' net='57'/>
+			<HINT pin='8' net='58'/>
+			<HINT pin='9' net='59'/>
+		</SYMBOL>
+		<SYMBOL id='5' pos='118.00000,114.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='switch regulator MP1584' show='0' pos='1.00000,-3.60000'/>
+			<FIELD type='0' description='Name' value='switch regulator MP1584' show='1' pos='1.00000,-6.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='pcb' show='0' pos='1.00000,-1.20000'/>
+			<HINT pin='' net='81'/>
+			<HINT pin='2' net='82'/>
+			<HINT pin='3' net='83'/>
+			<HINT pin='4' net='84'/>
+		</SYMBOL>
+		<SYMBOL id='6' pos='52.00000,84.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='4s 14.8v' show='1' pos='1.00000,-5.60000'/>
+			<FIELD type='0' description='Name' value='battery' show='1' pos='1.00000,-8.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='4s lipo' show='0' pos='1.00000,-3.20000'/>
+			<HINT pin='1' net='85'/>
+			<HINT pin='2' net='86'/>
+		</SYMBOL>
+		<SYMBOL id='7' pos='42.00000,174.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='BLM' show='1' pos='1.00000,-19.60000'/>
+			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-17.20000'/>
+			<HINT pin='1' net='87'/>
+			<HINT pin='2' net='88'/>
+			<HINT pin='3' net='89'/>
+		</SYMBOL>
+		<SYMBOL id='8' pos='56.00000,134.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='voltaje divisor' show='1' pos='1.00000,-31.60000'/>
+			<FIELD type='0' description='Name' value='voltaje divisor' show='1' pos='1.00000,-34.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-29.20000'/>
+			<HINT pin='1' net='90'/>
+			<HINT pin='2' net='92'/>
+			<HINT pin='3' net='91'/>
+		</SYMBOL>
+		<BUS a='40.00000,170.00000' b='46.00000,176.00000'/>
+		<BUS a='46.00000,176.00000' b='56.00000,176.00000'/>
+		<BUS a='56.00000,176.00000' b='64.00000,168.00000'/>
+		<BUS a='64.00000,168.00000' b='72.00000,168.00000'/>
+		<BUS a='32.00000,170.00000' b='40.00000,178.00000'/>
+		<BUS a='40.00000,178.00000' b='50.00000,178.00000'/>
+		<BUS a='50.00000,178.00000' b='56.00000,178.00000'/>
+		<BUS a='56.00000,178.00000' b='64.00000,170.00000'/>
+		<BUS a='64.00000,170.00000' b='72.00000,170.00000'/>
+		<BUS a='24.00000,170.00000' b='34.00000,180.00000'/>
+		<BUS a='34.00000,180.00000' b='58.00000,180.00000'/>
+		<BUS a='58.00000,180.00000' b='64.00000,172.00000'/>
+		<BUS a='64.00000,172.00000' b='72.00000,172.00000'/>
+		<BUS a='38.00000,208.00000' b='68.00000,178.00000'/>
+		<BUS a='68.00000,178.00000' b='72.00000,178.00000'/>
+		<BUS a='30.00000,208.00000' b='30.00000,212.00000'/>
+		<BUS a='30.00000,212.00000' b='32.00000,214.00000'/>
+		<BUS a='32.00000,214.00000' b='34.00000,214.00000'/>
+		<BUS a='34.00000,214.00000' b='68.00000,180.00000'/>
+		<BUS a='68.00000,180.00000' b='72.00000,180.00000'/>
+		<BUS a='22.00000,208.00000' b='22.00000,218.00000'/>
+		<BUS a='22.00000,218.00000' b='24.00000,220.00000'/>
+		<BUS a='24.00000,220.00000' b='30.00000,220.00000'/>
+		<BUS a='30.00000,220.00000' b='68.00000,182.00000'/>
+		<BUS a='68.00000,182.00000' b='72.00000,182.00000'/>
+		<BUS a='136.00000,172.00000' b='136.00000,178.00000'/>
+		<BUS a='136.00000,178.00000' b='134.00000,180.00000'/>
+		<BUS a='134.00000,180.00000' b='130.00000,180.00000'/>
+		<BUS a='130.00000,180.00000' b='118.00000,168.00000'/>
+		<BUS a='118.00000,168.00000' b='90.00000,168.00000'/>
+		<BUS a='144.00000,172.00000' b='144.00000,178.00000'/>
+		<BUS a='144.00000,178.00000' b='140.00000,182.00000'/>
+		<BUS a='140.00000,182.00000' b='130.00000,182.00000'/>
+		<BUS a='130.00000,182.00000' b='118.00000,170.00000'/>
+		<BUS a='118.00000,170.00000' b='90.00000,170.00000'/>
+		<BUS a='90.00000,172.00000' b='118.00000,172.00000'/>
+		<BUS a='118.00000,172.00000' b='130.00000,184.00000'/>
+		<BUS a='130.00000,184.00000' b='146.00000,184.00000'/>
+		<BUS a='146.00000,184.00000' b='152.00000,178.00000'/>
+		<BUS a='152.00000,178.00000' b='152.00000,172.00000'/>
+		<BUS a='136.00000,206.00000' b='134.00000,208.00000'/>
+		<BUS a='134.00000,208.00000' b='130.00000,208.00000'/>
+		<BUS a='130.00000,208.00000' b='100.00000,178.00000'/>
+		<BUS a='100.00000,178.00000' b='90.00000,178.00000'/>
+		<BUS a='144.00000,206.00000' b='140.00000,210.00000'/>
+		<BUS a='140.00000,210.00000' b='130.00000,210.00000'/>
+		<BUS a='130.00000,210.00000' b='100.00000,180.00000'/>
+		<BUS a='100.00000,180.00000' b='90.00000,180.00000'/>
+		<BUS a='152.00000,206.00000' b='146.00000,212.00000'/>
+		<BUS a='146.00000,212.00000' b='130.00000,212.00000'/>
+		<BUS a='130.00000,212.00000' b='100.00000,182.00000'/>
+		<BUS a='100.00000,182.00000' b='90.00000,182.00000'/>
+		<SYMBOL id='7' pos='154.00000,176.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='BLM' show='1' pos='1.00000,-19.60000'/>
+			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-17.20000'/>
+			<HINT pin='1' net='111'/>
+			<HINT pin='2' net='112'/>
+			<HINT pin='3' net='113'/>
+		</SYMBOL>
+		<SYMBOL id='7' pos='154.00000,210.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='BLM' show='1' pos='1.00000,-19.60000'/>
+			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-17.20000'/>
+			<HINT pin='1' net='114'/>
+			<HINT pin='2' net='115'/>
+			<HINT pin='3' net='116'/>
+		</SYMBOL>
+		<SYMBOL id='7' pos='40.00000,212.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='BLM' show='1' pos='1.00000,-19.60000'/>
+			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-17.20000'/>
+			<HINT pin='1' net='117'/>
+			<HINT pin='2' net='118'/>
+			<HINT pin='3' net='119'/>
+		</SYMBOL>
+		<BUS a='76.00000,166.00000' b='76.00000,154.00000'/>
+		<BUS a='76.00000,154.00000' b='66.00000,144.00000'/>
+		<BUS a='66.00000,144.00000' b='66.00000,142.00000'/>
+		<BUS a='66.00000,142.00000' b='68.00000,140.00000'/>
+		<BUS a='68.00000,140.00000' b='74.00000,140.00000'/>
+		<BUS a='78.00000,166.00000' b='78.00000,158.00000'/>
+		<BUS a='78.00000,158.00000' b='64.00000,144.00000'/>
+		<BUS a='64.00000,144.00000' b='64.00000,142.00000'/>
+		<BUS a='64.00000,142.00000' b='68.00000,138.00000'/>
+		<BUS a='68.00000,138.00000' b='74.00000,138.00000'/>
+		<BUS a='80.00000,166.00000' b='80.00000,162.00000'/>
+		<BUS a='80.00000,162.00000' b='62.00000,144.00000'/>
+		<BUS a='62.00000,144.00000' b='62.00000,142.00000'/>
+		<BUS a='62.00000,142.00000' b='68.00000,136.00000'/>
+		<BUS a='68.00000,136.00000' b='74.00000,136.00000'/>
+		<BUS a='82.00000,166.00000' b='60.00000,144.00000'/>
+		<BUS a='60.00000,144.00000' b='60.00000,142.00000'/>
+		<BUS a='60.00000,142.00000' b='68.00000,134.00000'/>
+		<BUS a='68.00000,134.00000' b='74.00000,134.00000'/>
+		<BUS style='4' a='74.00000,142.00000' b='72.00000,142.00000'/>
+		<BUS style='4' a='72.00000,142.00000' b='70.00000,144.00000'/>
+		<BUS style='4' a='70.00000,144.00000' b='70.00000,146.00000'/>
+		<BUS style='4' a='70.00000,146.00000' b='84.00000,160.00000'/>
+		<BUS style='4' a='84.00000,160.00000' b='84.00000,166.00000'/>
+		<SYMBOL id='3' pos='94.00000,184.00000' part='0' rotate='1' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='ESC 4 in 1 Dshot' show='1' pos='1.00000,-21.60000'/>
+			<FIELD type='0' description='Name' value='ESC 4 in 1 Dshot' show='1' pos='1.00000,-24.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-19.20000'/>
+			<HINT pin='1' net='120'/>
+			<HINT pin='10' net='102'/>
+			<HINT pin='11' net='103'/>
+			<HINT pin='12' net='104'/>
+			<HINT pin='2' net='121'/>
+			<HINT pin='3' net='122'/>
+			<HINT pin='4' net='123'/>
+			<HINT pin='5' net='124'/>
+			<HINT pin='6' net='125'/>
+			<HINT pin='7' net='99'/>
+			<HINT pin='8' net='100'/>
+			<HINT pin='9' net='101'/>
+		</SYMBOL>
+		<SYMBOL id='2' pos='98.00000,146.00000' part='0' rotate='4' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+			<FIELD type='0' description='Ref' value='rp2040' show='1' pos='1.00000,-33.60000'/>
+			<FIELD type='0' description='Name' value='rp2040' show='1' pos='1.00000,-36.00000'/>
+			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
+			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-31.20000'/>
+			<HINT pin='1' net='1'/>
+			<HINT pin='10' net='10'/>
+			<HINT pin='11' net='11'/>
+			<HINT pin='12' net='12'/>
+			<HINT pin='13' net='13'/>
+			<HINT pin='14' net='14'/>
+			<HINT pin='15' net='15'/>
+			<HINT pin='16' net='16'/>
+			<HINT pin='17' net='17'/>
+			<HINT pin='18' net='18'/>
+			<HINT pin='19' net='19'/>
+			<HINT pin='2' net='2'/>
+			<HINT pin='20' net='20'/>
+			<HINT pin='21' net='21'/>
+			<HINT pin='22' net='22'/>
+			<HINT pin='23' net='23'/>
+			<HINT pin='24' net='24'/>
+			<HINT pin='25' net='25'/>
+			<HINT pin='26' net='26'/>
+			<HINT pin='27' net='27'/>
+			<HINT pin='28' net='28'/>
+			<HINT pin='29' net='29'/>
+			<HINT pin='3' net='3'/>
+			<HINT pin='30' net='30'/>
+			<HINT pin='31' net='31'/>
+			<HINT pin='32' net='32'/>
+			<HINT pin='33' net='33'/>
+			<HINT pin='34' net='34'/>
+			<HINT pin='35' net='35'/>
+			<HINT pin='36' net='36'/>
+			<HINT pin='37' net='37'/>
+			<HINT pin='38' net='38'/>
+			<HINT pin='39' net='39'/>
+			<HINT pin='4' net='4'/>
+			<HINT pin='40' net='40'/>
+			<HINT pin='5' net='5'/>
+			<HINT pin='6' net='6'/>
+			<HINT pin='7' net='7'/>
+			<HINT pin='8' net='8'/>
+			<HINT pin='9' net='9'/>
+		</SYMBOL>
+	</TinyCAD>
+</TinyCADSheets>
