@@ -59,6 +59,8 @@ typedef struct {
     uint32_t dshot_tx_put_us, dshot_tx_fifo_level, dshot_rx_words;
     uint32_t rpm_rx_drain_us, rpm_rx_levels_us, rpm_rx_decode_us;
     uint32_t rpm_rx_words, rpm_rx_frames;
+    uint32_t rpm_rx_motor0_us, rpm_rx_motor1_us;
+    uint32_t rpm_rx_motor2_us, rpm_rx_motor3_us;
 } imu_fifo_loop_sample_t;
 #endif
 
@@ -381,6 +383,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         uint32_t loop_diag_dshot_submit_us = 0u;
         uint32_t loop_diag_motor_output_other_us = 0u;
         dshot_rx_diag_timing_t loop_diag_rpm_rx_timing = {0};
+        uint32_t loop_diag_rpm_rx_motor_us[4] = {0u, 0u, 0u, 0u};
         loop_diag_dshot_timing = (dshot_diag_timing_t){0};
 #endif
         bool control_due = false;
@@ -676,6 +679,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     loop_diag_rpm_rx_timing.decode_us += rx_timing.decode_us;
                     loop_diag_rpm_rx_timing.words += rx_timing.words;
                     loop_diag_rpm_rx_timing.frames += rx_timing.frames;
+                    loop_diag_rpm_rx_motor_us[m] =
+                        rx_timing.drain_us + rx_timing.decode_us;
 #endif
                     if (ok) {
                         msp_motor_rpm[m] = rpm;
@@ -796,7 +801,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #if IMU_FIFO_DIAGNOSTIC
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            uint32_t fifo_diag_values[357] = {
+            uint32_t fifo_diag_values[389] = {
                 fifo_diag_now_us - fifo_diag_window_us,
                 fifo_diag_service_count,
                 fifo_diag_max_backlog_samples,
@@ -844,7 +849,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_total_esc_management_us
             };
             for (uint32_t sample = 0u; sample < IMU_FIFO_LOOP_SAMPLE_COUNT; ++sample) {
-                const uint32_t base = 45u + sample * 39u;
+                const uint32_t base = 45u + sample * 43u;
                 const imu_fifo_loop_sample_t *entry = &fifo_diag_loop_samples[sample];
                 fifo_diag_values[base] = entry->total_us;
                 fifo_diag_values[base + 1u] = entry->gap_us;
@@ -885,6 +890,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_values[base + 36u] = entry->rpm_rx_decode_us;
                 fifo_diag_values[base + 37u] = entry->rpm_rx_words;
                 fifo_diag_values[base + 38u] = entry->rpm_rx_frames;
+                fifo_diag_values[base + 39u] = entry->rpm_rx_motor0_us;
+                fifo_diag_values[base + 40u] = entry->rpm_rx_motor1_us;
+                fifo_diag_values[base + 41u] = entry->rpm_rx_motor2_us;
+                fifo_diag_values[base + 42u] = entry->rpm_rx_motor3_us;
             }
             (void)msp_usb_diag_publish_imu_fifo(fifo_diag_values);
             fifo_diag_window_us = fifo_diag_now_us;
@@ -1685,7 +1694,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 loop_diag_rpm_rx_timing.levels_us,
                 loop_diag_rpm_rx_timing.decode_us,
                 loop_diag_rpm_rx_timing.words,
-                loop_diag_rpm_rx_timing.frames
+                loop_diag_rpm_rx_timing.frames,
+                loop_diag_rpm_rx_motor_us[0],
+                loop_diag_rpm_rx_motor_us[1],
+                loop_diag_rpm_rx_motor_us[2],
+                loop_diag_rpm_rx_motor_us[3]
             };
             uint32_t insert = fifo_diag_loop_sample_count;
             if (insert < IMU_FIFO_LOOP_SAMPLE_COUNT) ++fifo_diag_loop_sample_count;
