@@ -117,7 +117,7 @@ static bool usb_cli_last_was_cr;
 static volatile uint32_t passthrough_state;
 static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 
-#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE || ARMING_RUNTIME_DIAGNOSTIC || IMU_DIAG_LOOP_ENABLED || IMU_DIAG_AGE_ENABLED
+#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE || ARMING_RUNTIME_DIAGNOSTIC || IMU_DIAG_LOOP_ENABLED || IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOAD_ENABLED
 #define DIAG_USB_QUEUE_SIZE 8192u
 static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
 static volatile uint32_t diag_usb_write_index;
@@ -1894,7 +1894,7 @@ void msp_usb_core1(void)
         __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
         const bool connected = tud_cdc_n_connected(0);
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
-#if ARMING_RUNTIME_DIAGNOSTIC || IMU_DIAG_LOOP_ENABLED || IMU_DIAG_AGE_ENABLED
+#if ARMING_RUNTIME_DIAGNOSTIC || IMU_DIAG_LOOP_ENABLED || IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOAD_ENABLED
         consume_imu_fifo_diag_report();
         consume_diag_usb_text();
 #endif
