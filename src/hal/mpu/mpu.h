@@ -175,7 +175,8 @@ void mpu_enable_fifo(void);
 uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
                                     bool *more_samples,
                                     bool *overflowed,
-                                    uint8_t *available_samples);
+                                    uint8_t *available_samples,
+                                    uint32_t *first_sample_sequence);
 
 void mpu_accumulate_gyro(void);
 void mpu_accumulate_imu(void);
