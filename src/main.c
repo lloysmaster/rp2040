@@ -1597,12 +1597,12 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 loop_diag_attitude_timing.rpm_apply_us,
                 loop_diag_attitude_timing.sdft_push_us,
                 loop_diag_attitude_timing.sdft_scan_us,
-                loop_diag_attitude_timing.gyro_filter_us,
-                loop_diag_attitude_timing.pid_us,
-                loop_diag_attitude_timing.rates_us,
                 loop_diag_attitude_timing.sdft_bins_us,
                 loop_diag_attitude_timing.sdft_interp_us,
                 loop_diag_attitude_timing.sdft_track_us,
+                loop_diag_attitude_timing.gyro_filter_us,
+                loop_diag_attitude_timing.pid_us,
+                loop_diag_attitude_timing.rates_us,
                 loop_diag_flags
             };
             uint32_t insert = fifo_diag_loop_sample_count;
