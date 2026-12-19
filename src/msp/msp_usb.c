@@ -168,7 +168,7 @@ static void consume_imu_fifo_diag_report(void)
 
     char report[1024];
     const int length = snprintf(report, sizeof(report),
-        "[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu max_rpm_us=%lu max_estimator_us=%lu max_attitude_us=%lu max_mixer_us=%lu max_cal_us=%lu max_control_residual_us=%lu max_imu_safety_us=%lu max_prearm_us=%lu max_esc_mgmt_us=%lu max_motor_output_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\\r\\n",
+        "[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu max_rpm_us=%lu max_estimator_us=%lu max_attitude_us=%lu max_mixer_us=%lu max_cal_us=%lu max_control_residual_us=%lu max_imu_safety_us=%lu max_prearm_us=%lu max_esc_mgmt_us=%lu max_motor_output_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
         (unsigned long)values[0], (unsigned long)values[1],
         (unsigned long)values[2], (unsigned long)values[3],
         (unsigned long)values[4], (unsigned long)values[5],
