@@ -50,7 +50,7 @@ typedef struct {
     uint32_t control_us, safety_us, housekeeping_us;
     uint32_t imu_safety_us, prearm_us, esc_management_us, motor_output_us;
     uint32_t rpm_update_us, rpm_apply_us, sdft_push_us, sdft_scan_us;
-    uint32_t sdft_bins_us, sdft_interp_us, sdft_track_us;
+    uint32_t sdft_bins_us, sdft_interp_us, sdft_other_us;
     uint32_t gyro_filter_us, pid_us, rates_us, flags;
 } imu_fifo_loop_sample_t;
 #endif
@@ -823,7 +823,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_values[base + 17u] = entry->rates_us;
                 fifo_diag_values[base + 18u] = entry->sdft_bins_us;
                 fifo_diag_values[base + 19u] = entry->sdft_interp_us;
-                fifo_diag_values[base + 20u] = entry->sdft_track_us;
+                fifo_diag_values[base + 20u] = entry->sdft_other_us;
                 fifo_diag_values[base + 21u] = entry->flags;
             }
             (void)msp_usb_diag_publish_imu_fifo(fifo_diag_values);
@@ -1599,7 +1599,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 loop_diag_attitude_timing.sdft_scan_us,
                 loop_diag_attitude_timing.sdft_bins_us,
                 loop_diag_attitude_timing.sdft_interp_us,
-                loop_diag_attitude_timing.sdft_track_us,
+                loop_diag_attitude_timing.sdft_other_us,
                 loop_diag_attitude_timing.gyro_filter_us,
                 loop_diag_attitude_timing.pid_us,
                 loop_diag_attitude_timing.rates_us,
