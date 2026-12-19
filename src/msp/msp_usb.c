@@ -203,7 +203,7 @@ static void consume_imu_fifo_diag_report(void)
         if (total_us == 0u) continue;
         char sample_line[192];
         const int sample_length = snprintf(sample_line, sizeof(sample_line),
-            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu flags=0x%02lx\\r\\n",
+            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu flags=0x%02lx\r\n",
             (unsigned long)(sample + 1u), (unsigned long)total_us,
             (unsigned long)values[base + 1u], (unsigned long)values[base + 2u],
             (unsigned long)values[base + 3u], (unsigned long)values[base + 4u],
