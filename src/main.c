@@ -529,17 +529,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                  * midpoint from FIFO_COUNT's bracketed read time and nominal
                  * sample cadence. Residual uncertainty remains about one
                  * MPU sample period (125 us at 8 kHz), plus sensor clock error. */
-#if IMU_DIAG_AGE_ENABLED
-                const uint32_t age_group_midpoint_offset_us =
-                    (group_last_sample_est_us - group_first_sample_est_us) / 2u;
-                const uint32_t age_group_midpoint_est_us =
-                    group_first_sample_est_us + age_group_midpoint_offset_us;
-                const uint32_t control_data_age_est_us =
-                    sample_us - age_group_midpoint_est_us;
-                if (control_data_age_est_us > fifo_age_max_us)
-                    fifo_age_max_us = control_data_age_est_us;
-                ++fifo_age_group_count;
-#endif
 #if IMU_DIAG_LOOP_ENABLED
                 const uint32_t group_midpoint_offset_us =
                     (group_last_sample_est_us - group_first_sample_est_us) / 2u;
@@ -760,6 +749,16 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 }
                 fifo_diag_stage_start_us = time_us_32();
 #endif
+#if IMU_DIAG_AGE_ENABLED
+                /* Measure the oldest sample contributing to this averaged
+                 * control group at the point the attitude/PID path consumes it. */
+                const uint32_t attitude_consume_us = time_us_32();
+                const uint32_t oldest_sample_age_est_us =
+                    attitude_consume_us - group_first_sample_est_us;
+                if (oldest_sample_age_est_us > fifo_age_max_us)
+                    fifo_age_max_us = oldest_sample_age_est_us;
+                ++fifo_age_group_count;
+#endif
                 attitude_update(rc_data, gyro_data, &last_attitude_cmd, dt_s);
 #if IMU_DIAG_ATTITUDE_ENABLED
                 attitude_get_loop_timing(&loop_diag_attitude_timing);
@@ -979,7 +978,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 char age_report[128];
                 const int age_report_len = snprintf(
                     age_report, sizeof(age_report),
-                    "[IMU AGE] window_us=%lu groups=%lu max_est_us=%lu uncertainty_us=%lu\r\n",
+                    "[IMU AGE] window_us=%lu groups=%lu max_oldest_age_est_us=%lu uncertainty_us=%lu\r\n",
                     (unsigned long)age_window_us,
                     (unsigned long)fifo_age_group_count,
                     (unsigned long)fifo_age_max_us,
