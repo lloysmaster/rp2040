@@ -40,7 +40,7 @@ static bool s_program_loaded;
 static bool s_initialized;
 static bool s_armed;
 
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_LOOP_ENABLED || IMU_DIAG_DSHOT_ENABLED
 static dshot_diag_timing_t s_diag_last_timing;
 static dshot_rx_diag_timing_t s_diag_last_rx_timing;
 void dshot_diag_get_last_timing(dshot_diag_timing_t *timing)
@@ -217,7 +217,7 @@ static uint8_t dshot_drain_rx(uint8_t motor)
 #endif
         }
 
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
         const uint32_t levels_start_us = time_us_32();
 #endif
         uint32_t raw = 0u;
@@ -227,7 +227,7 @@ static uint8_t dshot_drain_rx(uint8_t motor)
 #endif
             raw = 0u;               /* se contara como invalida al decodificar */
         }
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
         s_diag_last_rx_timing.levels_us += time_us_32() - levels_start_us;
         ++s_diag_last_rx_timing.frames;
 #endif
@@ -261,14 +261,14 @@ static bool dshot_send_frame_to_sm(uint8_t motor, uint16_t frame)
     }
 
     const uint sm = (uint)s_sm[motor];
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     uint32_t stage_start_us = time_us_32();
 #endif
 
 #if DSHOT_BIDIRECTIONAL
     /* No perder una respuesta que haya terminado desde el ultimo ciclo. */
     const uint8_t drained_words = dshot_drain_rx(motor);
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     s_diag_last_timing.rx_drain_us += time_us_32() - stage_start_us;
     s_diag_last_timing.rx_words += drained_words;
     stage_start_us = time_us_32();
@@ -292,7 +292,7 @@ static bool dshot_send_frame_to_sm(uint8_t motor, uint16_t frame)
 
     pio_sm_set_enabled(s_pio, sm, true);
 #endif
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
 #if DSHOT_BIDIRECTIONAL
     s_diag_last_timing.sm_setup_us += time_us_32() - stage_start_us;
 #endif
@@ -302,7 +302,7 @@ static bool dshot_send_frame_to_sm(uint8_t motor, uint16_t frame)
     stage_start_us = time_us_32();
 #endif
     pio_sm_put_blocking(s_pio, sm, (uint32_t)frame << 16);
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     s_diag_last_timing.tx_put_us += time_us_32() - stage_start_us;
 #endif
     return true;
@@ -492,11 +492,11 @@ bool dshot_send_raw_packet(uint8_t motor, uint16_t packet_value, bool telemetry)
         return false;
     }
 
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     const uint32_t build_start_us = time_us_32();
 #endif
     const uint16_t frame = dshot_build_frame(packet_value, telemetry);
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     s_diag_last_timing.build_us += time_us_32() - build_start_us;
 #endif
     return dshot_send_frame_to_sm(motor, frame);
@@ -507,7 +507,7 @@ bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT) {
         return false;
     }
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     s_diag_last_timing = (dshot_diag_timing_t){0};
     const uint32_t total_start_us = time_us_32();
 #endif
@@ -535,7 +535,7 @@ bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
         }
         sent = dshot_send_raw_packet(motor, throttle, request_telemetry);
     }
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     s_diag_last_timing.total_us = time_us_32() - total_start_us;
 #endif
     return sent;
@@ -813,12 +813,12 @@ bool dshot_get_erpm(uint8_t motor, uint32_t *erpm)
         return false;
     }
 
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     s_diag_last_rx_timing = (dshot_rx_diag_timing_t){0};
     const uint32_t drain_start_us = time_us_32();
 #endif
     const uint8_t drained_words = dshot_drain_rx(motor);
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     s_diag_last_rx_timing.drain_us = time_us_32() - drain_start_us;
     s_diag_last_rx_timing.words = drained_words;
 #endif
@@ -830,11 +830,11 @@ bool dshot_get_erpm(uint8_t motor, uint32_t *erpm)
     const uint32_t raw = s_rx_raw[motor];
     s_rx_valid[motor] = false;
 
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     const uint32_t decode_start_us = time_us_32();
 #endif
     const bool decoded = dshot_decode_erpm_word(motor, raw, erpm);
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_DSHOT_ENABLED
     s_diag_last_rx_timing.decode_us = time_us_32() - decode_start_us;
 #endif
     if (!decoded) {
