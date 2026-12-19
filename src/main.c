@@ -744,8 +744,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         }
 
 #if IMU_FIFO_DIAGNOSTIC
-        fifo_diag_safety_output_start_us = time_us_32();
-        fifo_diag_stage_start_us = time_us_32();
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
             uint32_t fifo_diag_values[141] = {
@@ -856,10 +854,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             for (uint32_t sample = 0u; sample < IMU_FIFO_LOOP_SAMPLE_COUNT; ++sample)
                 fifo_diag_loop_samples[sample] = (imu_fifo_loop_sample_t){0};
         }
-        /* Start the IMU-safety phase timer. Do not fold this loop/report
-         * bookkeeping into max_control_residual_us: that metric is reserved
-         * for the per-invocation control total minus its measured subphases. */
+        /* Start safety timing only after publishing the diagnostic mailbox.
+         * The report copy/publication is diagnostic overhead, not safety work. */
         fifo_diag_stage_start_us = time_us_32();
+        fifo_diag_safety_output_start_us = fifo_diag_stage_start_us;
 #endif
         const uint32_t imu_age_us = time_us_32() - last_sample_us;
         const bool imu_stale = imu_age_us > IMU_TIMEOUT_US;
