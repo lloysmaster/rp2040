@@ -258,6 +258,17 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t fifo_diag_max_control_age_us = 0u;
     uint32_t fifo_diag_last_control_first_sequence = 0u;
     uint32_t fifo_diag_last_control_sequence = 0u;
+    /* Previous-group state persists across one-second reporting windows. */
+    uint32_t fifo_diag_prev_group_midpoint_us = 0u;
+    uint32_t fifo_diag_prev_group_process_us = 0u;
+    uint32_t fifo_diag_prev_group_last_sequence = 0u;
+    uint32_t fifo_diag_last_group_interval_us = 0u;
+    uint32_t fifo_diag_max_group_interval_us = 0u;
+    uint32_t fifo_diag_last_process_interval_us = 0u;
+    uint32_t fifo_diag_max_process_interval_us = 0u;
+    uint32_t fifo_diag_last_sequence_gap = 0u;
+    uint32_t fifo_diag_max_sequence_gap = 0u;
+    bool fifo_diag_have_prev_group = false;
     uint32_t fifo_diag_overflows = 0u;
     uint32_t fifo_diag_service_count = 0u;
     uint32_t fifo_diag_prev_loop_us = time_us_32();
@@ -400,12 +411,38 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #if IMU_FIFO_DIAGNOSTIC
                 const uint32_t group_midpoint_offset_us =
                     (group_last_sample_est_us - group_first_sample_est_us) / 2u;
-                const uint32_t control_data_age_est_us = sample_us -
-                    (group_first_sample_est_us + group_midpoint_offset_us);
+                const uint32_t group_midpoint_est_us =
+                    group_first_sample_est_us + group_midpoint_offset_us;
+                const uint32_t control_data_age_est_us =
+                    sample_us - group_midpoint_est_us;
                 if (control_data_age_est_us > fifo_diag_max_control_age_us)
                     fifo_diag_max_control_age_us = control_data_age_est_us;
                 fifo_diag_last_control_first_sequence = group_first_sequence;
                 fifo_diag_last_control_sequence = group_last_sequence;
+
+                if (fifo_diag_have_prev_group) {
+                    fifo_diag_last_group_interval_us =
+                        group_midpoint_est_us - fifo_diag_prev_group_midpoint_us;
+                    if (fifo_diag_last_group_interval_us > fifo_diag_max_group_interval_us)
+                        fifo_diag_max_group_interval_us = fifo_diag_last_group_interval_us;
+                    fifo_diag_last_process_interval_us =
+                        sample_us - fifo_diag_prev_group_process_us;
+                    if (fifo_diag_last_process_interval_us > fifo_diag_max_process_interval_us)
+                        fifo_diag_max_process_interval_us = fifo_diag_last_process_interval_us;
+                    /* Zero means contiguous groups; nonzero counts missing FIFO packets. */
+                    fifo_diag_last_sequence_gap =
+                        group_first_sequence - (fifo_diag_prev_group_last_sequence + 1u);
+                    if (fifo_diag_last_sequence_gap > fifo_diag_max_sequence_gap)
+                        fifo_diag_max_sequence_gap = fifo_diag_last_sequence_gap;
+                } else {
+                    fifo_diag_last_group_interval_us = 0u;
+                    fifo_diag_last_process_interval_us = 0u;
+                    fifo_diag_last_sequence_gap = 0u;
+                    fifo_diag_have_prev_group = true;
+                }
+                fifo_diag_prev_group_midpoint_us = group_midpoint_est_us;
+                fifo_diag_prev_group_process_us = sample_us;
+                fifo_diag_prev_group_last_sequence = group_last_sequence;
 #endif
                 /* The sequence range identifies the exact consumed FIFO
                  * packets; it is not a hardware timestamp or a loss counter. */
@@ -565,12 +602,18 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #if IMU_FIFO_DIAGNOSTIC
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
+            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
                 (unsigned long)(fifo_diag_now_us - fifo_diag_window_us),
                 (unsigned long)fifo_diag_service_count,
                 (unsigned long)fifo_diag_max_backlog_samples,
                 (unsigned long)fifo_diag_max_read_samples,
                 (unsigned long)fifo_diag_max_control_age_us,
+                (unsigned long)fifo_diag_last_group_interval_us,
+                (unsigned long)fifo_diag_max_group_interval_us,
+                (unsigned long)fifo_diag_last_process_interval_us,
+                (unsigned long)fifo_diag_max_process_interval_us,
+                (unsigned long)fifo_diag_last_sequence_gap,
+                (unsigned long)fifo_diag_max_sequence_gap,
                 (unsigned long)fifo_diag_last_control_first_sequence,
                 (unsigned long)fifo_diag_last_control_sequence,
                 (unsigned long)fifo_diag_max_service_us,
@@ -584,6 +627,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             fifo_diag_max_backlog_samples = 0u;
             fifo_diag_max_read_samples = 0u;
             fifo_diag_max_control_age_us = 0u;
+            fifo_diag_max_group_interval_us = 0u;
+            fifo_diag_max_process_interval_us = 0u;
+            fifo_diag_max_sequence_gap = 0u;
             fifo_diag_overflows = 0u;
             fifo_diag_service_count = 0u;
         }
