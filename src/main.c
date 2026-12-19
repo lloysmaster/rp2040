@@ -1396,7 +1396,6 @@ set_status(status_text);
                     }
 
         
-
         // Publicar MSP fuera de una iteracion que haya ejecutado el control.
         // Si coincide con control, queda pendiente hasta el siguiente hueco.
         if (msp_snapshot_pending && !control_ran) {
@@ -1552,6 +1551,7 @@ set_status(status_text);
             }
             telemetry_set_status(status_text);
         }
+
 #if IMU_FIFO_DIAGNOSTIC
         {
             const uint32_t elapsed = time_us_32() - fifo_diag_loop_start_us;
