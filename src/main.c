@@ -677,7 +677,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     control_subphase_total_us += elapsed;
                 }
 #endif
-            }
 #if IMU_FIFO_DIAGNOSTIC
             {
                 const uint32_t elapsed = time_us_32() - fifo_diag_control_start_us;
@@ -690,6 +689,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     fifo_diag_max_control_residual_us = residual_us;
             }
 #endif
+        }
 
 #if IMU_FIFO_DIAGNOSTIC
         fifo_diag_safety_output_start_us = time_us_32();
