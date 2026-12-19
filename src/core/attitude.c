@@ -614,6 +614,7 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
      * del cuerpo y en rad/s.
      */
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    attitude_estimator_timing = (attitude_estimator_timing_t){0};
     uint32_t estimate_stage_start_us = time_us_32();
 #endif
     const float ax = q16_to_float(accel[0]);
@@ -688,6 +689,9 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
         attitude_q[3] = 0.0f;
         angle_roll = 0.0f;
         angle_pitch = 0.0f;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+        attitude_estimator_timing.quaternion_us = time_us_32() - estimate_stage_start_us;
+#endif
         return;
     }
     const float inv_q_norm = 1.0f / q_norm;
