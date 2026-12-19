@@ -40,6 +40,14 @@ static bool s_program_loaded;
 static bool s_initialized;
 static bool s_armed;
 
+#if IMU_FIFO_DIAGNOSTIC
+static dshot_diag_timing_t s_diag_last_timing;
+void dshot_diag_get_last_timing(dshot_diag_timing_t *timing)
+{
+    if (timing != NULL) *timing = s_diag_last_timing;
+}
+#endif
+
 typedef enum {
     DSHOT_SEQUENCE_IDLE = 0,
     DSHOT_SEQUENCE_STARTUP,
@@ -161,11 +169,13 @@ static bool dshot_samples_to_levels(const uint32_t w[DSHOT_RX_WORDS],
  * queda con la ultima. Una respuesta incompleta queda en el FIFO y se descarta
  * al reiniciar la SM.
  */
-static void dshot_drain_rx(uint8_t motor)
+static uint8_t dshot_drain_rx(uint8_t motor)
 {
     const uint sm = (uint)s_sm[motor];
+    uint8_t drained_words = 0u;
 
     while (pio_sm_get_rx_fifo_level(s_pio, sm) >= DSHOT_RX_WORDS) {
+        drained_words = (uint8_t)(drained_words + DSHOT_RX_WORDS);
         uint32_t w[DSHOT_RX_WORDS];
         for (unsigned i = 0; i < DSHOT_RX_WORDS; ++i) {
             w[i] = pio_sm_get(s_pio, sm);
@@ -192,6 +202,7 @@ static void dshot_drain_rx(uint8_t motor)
             (uint8_t)((index + 1u) % DSHOT_RX_CAPTURE_COUNT);
 #endif
     }
+    return drained_words;
 }
 
 #endif /* DSHOT_BIDIRECTIONAL */
@@ -210,10 +221,18 @@ static bool dshot_send_frame_to_sm(uint8_t motor, uint16_t frame)
     }
 
     const uint sm = (uint)s_sm[motor];
+#if IMU_FIFO_DIAGNOSTIC
+    uint32_t stage_start_us = time_us_32();
+#endif
 
 #if DSHOT_BIDIRECTIONAL
     /* No perder una respuesta que haya terminado desde el ultimo ciclo. */
-    dshot_drain_rx(motor);
+    const uint8_t drained_words = dshot_drain_rx(motor);
+#if IMU_FIFO_DIAGNOSTIC
+    s_diag_last_timing.rx_drain_us += time_us_32() - stage_start_us;
+    s_diag_last_timing.rx_words += drained_words;
+    stage_start_us = time_us_32();
+#endif
 #ifdef DSHOT_DEBUG
     if (pio_sm_get_rx_fifo_level(s_pio, sm) != 0u) {
         ++s_short_count[motor];     /* quedaron palabras sueltas: respuesta cortada */
@@ -233,7 +252,19 @@ static bool dshot_send_frame_to_sm(uint8_t motor, uint16_t frame)
 
     pio_sm_set_enabled(s_pio, sm, true);
 #endif
+#if IMU_FIFO_DIAGNOSTIC
+#if DSHOT_BIDIRECTIONAL
+    s_diag_last_timing.sm_setup_us += time_us_32() - stage_start_us;
+#endif
+    const uint32_t tx_level = pio_sm_get_tx_fifo_level(s_pio, sm);
+    if (tx_level > s_diag_last_timing.tx_fifo_level)
+        s_diag_last_timing.tx_fifo_level = tx_level;
+    stage_start_us = time_us_32();
+#endif
     pio_sm_put_blocking(s_pio, sm, (uint32_t)frame << 16);
+#if IMU_FIFO_DIAGNOSTIC
+    s_diag_last_timing.tx_put_us += time_us_32() - stage_start_us;
+#endif
     return true;
 }
 
@@ -421,8 +452,14 @@ bool dshot_send_raw_packet(uint8_t motor, uint16_t packet_value, bool telemetry)
         return false;
     }
 
-    return dshot_send_frame_to_sm(
-        motor, dshot_build_frame(packet_value, telemetry));
+#if IMU_FIFO_DIAGNOSTIC
+    const uint32_t build_start_us = time_us_32();
+#endif
+    const uint16_t frame = dshot_build_frame(packet_value, telemetry);
+#if IMU_FIFO_DIAGNOSTIC
+    s_diag_last_timing.build_us += time_us_32() - build_start_us;
+#endif
+    return dshot_send_frame_to_sm(motor, frame);
 }
 
 bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
@@ -430,6 +467,10 @@ bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT) {
         return false;
     }
+#if IMU_FIFO_DIAGNOSTIC
+    s_diag_last_timing = (dshot_diag_timing_t){0};
+    const uint32_t total_start_us = time_us_32();
+#endif
 
     /*
      * En bidireccional, cada trama normal debe solicitar telemetria:
@@ -442,18 +483,22 @@ bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
     const bool request_telemetry = false;
 #endif
 
+    bool sent;
     if (throttle == 0u) {
-        return dshot_send_raw_packet(
+        sent = dshot_send_raw_packet(
             motor, DSHOT_CMD_MOTOR_STOP, request_telemetry);
+    } else {
+        if (throttle < DSHOT_MIN_THROTTLE) {
+            throttle = DSHOT_MIN_THROTTLE;
+        } else if (throttle > DSHOT_MAX_THROTTLE) {
+            throttle = DSHOT_MAX_THROTTLE;
+        }
+        sent = dshot_send_raw_packet(motor, throttle, request_telemetry);
     }
-
-    if (throttle < DSHOT_MIN_THROTTLE) {
-        throttle = DSHOT_MIN_THROTTLE;
-    } else if (throttle > DSHOT_MAX_THROTTLE) {
-        throttle = DSHOT_MAX_THROTTLE;
-    }
-
-    return dshot_send_raw_packet(motor, throttle, request_telemetry);
+#if IMU_FIFO_DIAGNOSTIC
+    s_diag_last_timing.total_us = time_us_32() - total_start_us;
+#endif
+    return sent;
 }
 
 bool dshot_arm(void)
