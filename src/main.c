@@ -55,6 +55,8 @@ typedef struct {
     uint32_t estimate_input_us, estimate_correction_us;
     uint32_t estimate_quaternion_us, estimate_euler_us;
     uint32_t dshot_submit_us, motor_output_other_us, flags;
+    uint32_t dshot_build_us, dshot_rx_drain_us, dshot_sm_setup_us;
+    uint32_t dshot_tx_put_us, dshot_tx_fifo_level, dshot_rx_words;
 } imu_fifo_loop_sample_t;
 #endif
 
@@ -77,6 +79,7 @@ void __not_in_flash_func(gpio_callback)(uint gpio, uint32_t events) {
 
 #if IMU_FIFO_DIAGNOSTIC
 static uint32_t fifo_diag_dshot_submit_us;
+static dshot_diag_timing_t loop_diag_dshot_timing;
 #endif
 static uint16_t msp_motor_output[4];
 static uint32_t msp_motor_rpm[4];
@@ -91,6 +94,15 @@ static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
     msp_motor_output[motor] = dshot_set_throttle(motor, throttle) ? throttle : 0u;
 #if IMU_FIFO_DIAGNOSTIC
     fifo_diag_dshot_submit_us += time_us_32() - dshot_start_us;
+    dshot_diag_timing_t timing;
+    dshot_diag_get_last_timing(&timing);
+    loop_diag_dshot_timing.build_us += timing.build_us;
+    loop_diag_dshot_timing.rx_drain_us += timing.rx_drain_us;
+    loop_diag_dshot_timing.sm_setup_us += timing.sm_setup_us;
+    loop_diag_dshot_timing.tx_put_us += timing.tx_put_us;
+    if (timing.tx_fifo_level > loop_diag_dshot_timing.tx_fifo_level)
+        loop_diag_dshot_timing.tx_fifo_level = timing.tx_fifo_level;
+    loop_diag_dshot_timing.rx_words += timing.rx_words;
 #endif
 }
 
@@ -366,6 +378,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         attitude_estimator_timing_t loop_diag_estimator_timing = {0};
         uint32_t loop_diag_dshot_submit_us = 0u;
         uint32_t loop_diag_motor_output_other_us = 0u;
+        loop_diag_dshot_timing = (dshot_diag_timing_t){0};
 #endif
         bool control_due = false;
         bool imu_control_pending = false;
@@ -771,7 +784,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #if IMU_FIFO_DIAGNOSTIC
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            uint32_t fifo_diag_values[269] = {
+            uint32_t fifo_diag_values[317] = {
                 fifo_diag_now_us - fifo_diag_window_us,
                 fifo_diag_service_count,
                 fifo_diag_max_backlog_samples,
@@ -819,7 +832,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_total_esc_management_us
             };
             for (uint32_t sample = 0u; sample < IMU_FIFO_LOOP_SAMPLE_COUNT; ++sample) {
-                const uint32_t base = 45u + sample * 28u;
+                const uint32_t base = 45u + sample * 34u;
                 const imu_fifo_loop_sample_t *entry = &fifo_diag_loop_samples[sample];
                 fifo_diag_values[base] = entry->total_us;
                 fifo_diag_values[base + 1u] = entry->gap_us;
@@ -849,6 +862,12 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_values[base + 25u] = entry->dshot_submit_us;
                 fifo_diag_values[base + 26u] = entry->motor_output_other_us;
                 fifo_diag_values[base + 27u] = entry->flags;
+                fifo_diag_values[base + 28u] = entry->dshot_build_us;
+                fifo_diag_values[base + 29u] = entry->dshot_rx_drain_us;
+                fifo_diag_values[base + 30u] = entry->dshot_sm_setup_us;
+                fifo_diag_values[base + 31u] = entry->dshot_tx_put_us;
+                fifo_diag_values[base + 32u] = entry->dshot_tx_fifo_level;
+                fifo_diag_values[base + 33u] = entry->dshot_rx_words;
             }
             (void)msp_usb_diag_publish_imu_fifo(fifo_diag_values);
             fifo_diag_window_us = fifo_diag_now_us;
@@ -1638,7 +1657,13 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 loop_diag_estimator_timing.euler_us,
                 loop_diag_dshot_submit_us,
                 loop_diag_motor_output_other_us,
-                loop_diag_flags
+                loop_diag_flags,
+                loop_diag_dshot_timing.build_us,
+                loop_diag_dshot_timing.rx_drain_us,
+                loop_diag_dshot_timing.sm_setup_us,
+                loop_diag_dshot_timing.tx_put_us,
+                loop_diag_dshot_timing.tx_fifo_level,
+                loop_diag_dshot_timing.rx_words
             };
             uint32_t insert = fifo_diag_loop_sample_count;
             if (insert < IMU_FIFO_LOOP_SAMPLE_COUNT) ++fifo_diag_loop_sample_count;
