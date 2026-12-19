@@ -42,6 +42,7 @@ bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
 typedef struct {
     uint32_t rpm_update_us, rpm_apply_us;
     uint32_t sdft_push_us, sdft_scan_us;
+    uint32_t sdft_bins_us, sdft_interp_us, sdft_track_us;
     uint32_t gyro_filter_us, pid_us, rates_us;
 } attitude_loop_timing_t;
 
