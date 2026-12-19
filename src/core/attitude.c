@@ -402,10 +402,10 @@ static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_1
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
         attitude_loop_timing.sdft_scan_us = time_us_32() - stage_start_us;
         const uint32_t measured_parts = attitude_loop_timing.sdft_bins_us +
-            attitude_loop_timing.sdft_interp_us;
-            attitude_loop_timing.sdft_track_us =
-                attitude_loop_timing.sdft_scan_us > measured_parts
-                    ? attitude_loop_timing.sdft_scan_us - measured_parts : 0u;
+                                        attitude_loop_timing.sdft_interp_us;
+        attitude_loop_timing.sdft_track_us =
+            attitude_loop_timing.sdft_scan_us > measured_parts
+                ? attitude_loop_timing.sdft_scan_us - measured_parts : 0u;
 #endif
     }
 #else
@@ -416,10 +416,10 @@ static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_1
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     attitude_loop_timing.sdft_scan_us = time_us_32() - stage_start_us;
     const uint32_t measured_parts = attitude_loop_timing.sdft_bins_us +
-        attitude_loop_timing.sdft_interp_us;
-        attitude_loop_timing.sdft_track_us =
-            attitude_loop_timing.sdft_scan_us > measured_parts
-                ? attitude_loop_timing.sdft_scan_us - measured_parts : 0u;
+                                    attitude_loop_timing.sdft_interp_us;
+    attitude_loop_timing.sdft_track_us =
+        attitude_loop_timing.sdft_scan_us > measured_parts
+            ? attitude_loop_timing.sdft_scan_us - measured_parts : 0u;
 #endif
 #endif
 #endif
