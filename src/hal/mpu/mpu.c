@@ -600,6 +600,19 @@ uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
     ++g_acquisition_diag.fifo_status_calls;
 #endif
     if ((int_status & 0x10u) != 0u) {
+        /* Capture the saturated FIFO depth before resetting it. This is only
+         * an extra SPI read on the exceptional overflow path. */
+        uint8_t overflow_count_raw[2] = {0u, 0u};
+        mpu_read(MPU_REG_FIFO_COUNT_H, overflow_count_raw, 2u);
+        const uint16_t overflow_bytes =
+            (uint16_t)(((uint16_t)overflow_count_raw[0] << 8) |
+                       overflow_count_raw[1]);
+        if (available_samples != NULL) {
+            const uint16_t overflow_samples =
+                overflow_bytes / MPU_FIFO_PACKET_SIZE;
+            *available_samples = (uint8_t)(
+                overflow_samples > 255u ? 255u : overflow_samples);
+        }
         mpu_write(MPU_REG_USER_CTRL, 0x44u);
         mpu_write(MPU_REG_USER_CTRL, 0x40u);
         g_gyro_sum[0] = g_gyro_sum[1] = g_gyro_sum[2] = 0;
