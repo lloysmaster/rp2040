@@ -1400,155 +1400,155 @@ set_status(status_text);
         // Si coincide con control, queda pendiente hasta el siguiente hueco.
         if (msp_snapshot_pending && !control_ran) {
             msp_snapshot_pending = false;
-            // Publicar una copia coherente y acotada para Core 1. El productor
-            // nunca espera al USB y no expone punteros a estado interno.
-            msp_snapshot_t msp_snapshot = {0};
-            const battery_data_t *battery = battery_get_data();
-            for (uint8_t ch = 0; ch < MSP_SNAPSHOT_CHANNELS; ++ch) {
-                msp_snapshot.rc_channels[ch] = rc_data->channels[ch];
-            }
-            for (uint8_t motor = 0; motor < 4u; ++motor) {
-                msp_snapshot.motor_output[motor] = msp_motor_output[motor];
-                msp_snapshot.motor_rpm[motor] = msp_motor_rpm[motor];
-            }
-            if (battery != NULL) {
-                msp_snapshot.voltage_dv = battery->voltage_dv;
-                msp_snapshot.current_da = battery->current_da;
-                msp_snapshot.capacity_mah = battery->capacity_mah;
-                msp_snapshot.remaining_pct = battery->remaining_pct;
-            }
-            msp_snapshot.armed = esc_armed;
-            msp_snapshot.imu_detected = imu_detected;
-            msp_snapshot.imu_who_am_i = mpu_get_who_am_i();
-            msp_snapshot.imu_healthy = imu_detected && !imu_fault;
-            msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
-            msp_snapshot.rc_connected = rc_data->is_connected;
-            msp_snapshot.rc_link_stats_valid = rc_data->link_stats_valid;
-            msp_snapshot.rc_link_quality = rc_data->link_quality;
-            msp_snapshot.dshot_ok = dshot_ok;
-            // Motivos que impiden armar ahora (los mismos que usa el armado real).
-            // Armado no hay nada que inhibir. Es solo lectura para MSP.
-            uint32_t arming_block = esc_armed ? 0u : prearm_flags(&pin);
-    #if DSHOT_BIDIRECTIONAL
-            if (!esc_armed && esc_silent != 0) arming_block |= PREARM_FLAG_ESC_SILENT;
-    #endif
-            msp_snapshot.arming_block_flags = arming_block;
-            float roll_rad = 0.0f, pitch_rad = 0.0f, yaw_rad = 0.0f;
-            attitude_get_angles(&roll_rad, &pitch_rad, &yaw_rad);
-            msp_snapshot.attitude_roll_decideg = (int16_t)(roll_rad * 572.95779513f);
-            msp_snapshot.attitude_pitch_decideg = (int16_t)(pitch_rad * 572.95779513f);
-            int16_t yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
-            if (yaw_deg < 0) yaw_deg = (int16_t)(yaw_deg + 360);
-            msp_snapshot.attitude_yaw_deg = yaw_deg;
-            for (uint8_t i = 0; i < 9u; ++i) msp_snapshot.raw_imu[i] = msp_raw_imu[i];
-            for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                bool active = false;
-                (void)attitude_get_dynamic_notch_state(axis,
-                    &msp_snapshot.dynamic_notch_candidate_dhz[axis],
-                    &msp_snapshot.dynamic_notch_center_dhz[axis], &active);
-                if (active) msp_snapshot.dynamic_notch_active_mask |= (uint8_t)(1u << axis);
-            }
-            rates_config_t active_rates;
-            attitude_get_rate_config(&active_rates);
-            msp_snapshot.rc_base_rate_dps =
-                (uint16_t)(active_rates.base_rate_dps + 0.5f);
-            msp_snapshot.rc_rate_percent =
-                (uint8_t)(active_rates.rc_rate * 100.0f + 0.5f);
-            msp_snapshot.rc_expo_percent =
-                (uint8_t)(active_rates.expo * 100.0f + 0.5f);
-            for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                msp_snapshot.rc_super_rate_percent[axis] =
-                    (uint8_t)(active_rates.super_rate[axis] * 100.0f + 0.5f);
-            }
-            msp_snapshot.anti_gravity_enabled = ANTI_GRAVITY_ENABLED != 0;
-            msp_snapshot.anti_gravity_config_boost_milli =
-                (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
-            msp_snapshot.anti_gravity_decay_ms = (uint16_t)(ANTI_GRAVITY_DECAY_S * 1000.0f + 0.5f);
-            for (uint8_t axis = 0; axis < 3u; ++axis) {
-                bool relax_enabled = false;
-                (void)attitude_get_pid_msp_state(axis,
-                    &msp_snapshot.pid_ff_gain_milli[axis],
-                    &msp_snapshot.pid_ff_limit[axis], &relax_enabled,
-                    &msp_snapshot.pid_iterm_relax_rate_dhz[axis],
-                    &msp_snapshot.pid_i_gain_boost_milli[axis]);
-                if (relax_enabled) msp_snapshot.pid_iterm_relax_mask |= (uint8_t)(1u << axis);
-            }
-            for (uint8_t axis = 0; axis < 3u; ++axis) {
-                float kp = 0.0f, ki = 0.0f, kd = 0.0f;
-                (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
-                const float p_scaled = (kp / PID_KP_MAX) * 255.0f;
-                const float i_scaled = (ki / PID_KI_MAX) * 255.0f;
-                const float d_scaled = (kd / 1.0f) * 255.0f;
-                msp_snapshot.pid_legacy[axis * 3u] =
-                    (uint8_t)(p_scaled < 0.0f ? 0.0f : (p_scaled > 255.0f ? 255.0f : p_scaled + 0.5f));
-                msp_snapshot.pid_legacy[axis * 3u + 1u] =
-                    (uint8_t)(i_scaled < 0.0f ? 0.0f : (i_scaled > 255.0f ? 255.0f : i_scaled + 0.5f));
-                msp_snapshot.pid_legacy[axis * 3u + 2u] =
-                    (uint8_t)(d_scaled < 0.0f ? 0.0f : (d_scaled > 255.0f ? 255.0f : d_scaled + 0.5f));
-            }
-            msp_usb_publish_snapshot(&msp_snapshot);
+        // Publicar una copia coherente y acotada para Core 1. El productor
+        // nunca espera al USB y no expone punteros a estado interno.
+        msp_snapshot_t msp_snapshot = {0};
+        const battery_data_t *battery = battery_get_data();
+        for (uint8_t ch = 0; ch < MSP_SNAPSHOT_CHANNELS; ++ch) {
+            msp_snapshot.rc_channels[ch] = rc_data->channels[ch];
+        }
+        for (uint8_t motor = 0; motor < 4u; ++motor) {
+            msp_snapshot.motor_output[motor] = msp_motor_output[motor];
+            msp_snapshot.motor_rpm[motor] = msp_motor_rpm[motor];
+        }
+        if (battery != NULL) {
+            msp_snapshot.voltage_dv = battery->voltage_dv;
+            msp_snapshot.current_da = battery->current_da;
+            msp_snapshot.capacity_mah = battery->capacity_mah;
+            msp_snapshot.remaining_pct = battery->remaining_pct;
+        }
+        msp_snapshot.armed = esc_armed;
+        msp_snapshot.imu_detected = imu_detected;
+        msp_snapshot.imu_who_am_i = mpu_get_who_am_i();
+        msp_snapshot.imu_healthy = imu_detected && !imu_fault;
+        msp_snapshot.calibration_valid = mpu_get_calibration()->valid;
+        msp_snapshot.rc_connected = rc_data->is_connected;
+        msp_snapshot.rc_link_stats_valid = rc_data->link_stats_valid;
+        msp_snapshot.rc_link_quality = rc_data->link_quality;
+        msp_snapshot.dshot_ok = dshot_ok;
+        // Motivos que impiden armar ahora (los mismos que usa el armado real).
+        // Armado no hay nada que inhibir. Es solo lectura para MSP.
+        uint32_t arming_block = esc_armed ? 0u : prearm_flags(&pin);
+#if DSHOT_BIDIRECTIONAL
+        if (!esc_armed && esc_silent != 0) arming_block |= PREARM_FLAG_ESC_SILENT;
+#endif
+        msp_snapshot.arming_block_flags = arming_block;
+        float roll_rad = 0.0f, pitch_rad = 0.0f, yaw_rad = 0.0f;
+        attitude_get_angles(&roll_rad, &pitch_rad, &yaw_rad);
+        msp_snapshot.attitude_roll_decideg = (int16_t)(roll_rad * 572.95779513f);
+        msp_snapshot.attitude_pitch_decideg = (int16_t)(pitch_rad * 572.95779513f);
+        int16_t yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
+        if (yaw_deg < 0) yaw_deg = (int16_t)(yaw_deg + 360);
+        msp_snapshot.attitude_yaw_deg = yaw_deg;
+        for (uint8_t i = 0; i < 9u; ++i) msp_snapshot.raw_imu[i] = msp_raw_imu[i];
+        for (uint8_t axis = 0u; axis < 3u; ++axis) {
+            bool active = false;
+            (void)attitude_get_dynamic_notch_state(axis,
+                &msp_snapshot.dynamic_notch_candidate_dhz[axis],
+                &msp_snapshot.dynamic_notch_center_dhz[axis], &active);
+            if (active) msp_snapshot.dynamic_notch_active_mask |= (uint8_t)(1u << axis);
+        }
+        rates_config_t active_rates;
+        attitude_get_rate_config(&active_rates);
+        msp_snapshot.rc_base_rate_dps =
+            (uint16_t)(active_rates.base_rate_dps + 0.5f);
+        msp_snapshot.rc_rate_percent =
+            (uint8_t)(active_rates.rc_rate * 100.0f + 0.5f);
+        msp_snapshot.rc_expo_percent =
+            (uint8_t)(active_rates.expo * 100.0f + 0.5f);
+        for (uint8_t axis = 0u; axis < 3u; ++axis) {
+            msp_snapshot.rc_super_rate_percent[axis] =
+                (uint8_t)(active_rates.super_rate[axis] * 100.0f + 0.5f);
+        }
+        msp_snapshot.anti_gravity_enabled = ANTI_GRAVITY_ENABLED != 0;
+        msp_snapshot.anti_gravity_config_boost_milli =
+            (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
+        msp_snapshot.anti_gravity_decay_ms = (uint16_t)(ANTI_GRAVITY_DECAY_S * 1000.0f + 0.5f);
+        for (uint8_t axis = 0; axis < 3u; ++axis) {
+            bool relax_enabled = false;
+            (void)attitude_get_pid_msp_state(axis,
+                &msp_snapshot.pid_ff_gain_milli[axis],
+                &msp_snapshot.pid_ff_limit[axis], &relax_enabled,
+                &msp_snapshot.pid_iterm_relax_rate_dhz[axis],
+                &msp_snapshot.pid_i_gain_boost_milli[axis]);
+            if (relax_enabled) msp_snapshot.pid_iterm_relax_mask |= (uint8_t)(1u << axis);
+        }
+        for (uint8_t axis = 0; axis < 3u; ++axis) {
+            float kp = 0.0f, ki = 0.0f, kd = 0.0f;
+            (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
+            const float p_scaled = (kp / PID_KP_MAX) * 255.0f;
+            const float i_scaled = (ki / PID_KI_MAX) * 255.0f;
+            const float d_scaled = (kd / 1.0f) * 255.0f;
+            msp_snapshot.pid_legacy[axis * 3u] =
+                (uint8_t)(p_scaled < 0.0f ? 0.0f : (p_scaled > 255.0f ? 255.0f : p_scaled + 0.5f));
+            msp_snapshot.pid_legacy[axis * 3u + 1u] =
+                (uint8_t)(i_scaled < 0.0f ? 0.0f : (i_scaled > 255.0f ? 255.0f : i_scaled + 0.5f));
+            msp_snapshot.pid_legacy[axis * 3u + 2u] =
+                (uint8_t)(d_scaled < 0.0f ? 0.0f : (d_scaled > 255.0f ? 255.0f : d_scaled + 0.5f));
+        }
+        msp_usb_publish_snapshot(&msp_snapshot);
 
-            if (!esc_armed) {
-                const uint32_t status_now = time_us_32();
-                if ((uint32_t)(status_now - status_diag_t0) >= 2000000u) {
-                    status_diag_t0 = status_now;
-                    status_diag_slot = (uint8_t)((status_diag_slot + 1u) % 6u);
-                }
-                switch (status_diag_slot) {
-                    case 0u:
-                        snprintf(status_text, sizeof(status_text), "%s", prearm_text(prearm, false));
-                        break;
-                    case 1u:
-                        if (rc_data->is_connected) {
-                            snprintf(status_text, sizeof(status_text), "CH5=%u",
-                                     (unsigned)rc_data->channels[RC_CHANNEL_ARM]);
-                        } else {
-                            snprintf(status_text, sizeof(status_text), "CH5=NO RC");
-                        }
-                        break;
-                    case 2u:
-                        snprintf(status_text, sizeof(status_text), "ARM=%s LOW=%u",
-                                 pin.arm_switch ? "HI" : "LO",
-                                 switch_seen_low ? 1u : 0u);
-                        break;
-                    case 3u:
-                        snprintf(status_text, sizeof(status_text), "R%u I%u C%u D%u",
-                                 pin.rc_connected ? 1u : 0u,
-                                 pin.imu_ok ? 1u : 0u,
-                                 pin.cal_ok ? 1u : 0u,
-                                 pin.dshot_ok ? 1u : 0u);
-                        break;
-                    case 4u:
-                        snprintf(status_text, sizeof(status_text), "THR=%u",
-                                 (unsigned)rc_data->channels[RC_CHANNEL_THROTTLE]);
-                        break;
-                    default: {
-                        const char *cal_text = "WAIT";
-                        switch (cal_last_status) {
-                            case MPU_CAL_OK:           cal_text = "OK"; break;
-                            case MPU_CAL_FAIL_MOTION:  cal_text = "MOTION"; break;
-                            case MPU_CAL_FAIL_ROTATION:cal_text = "ROTATE"; break;
-                            case MPU_CAL_FAIL_ACCEL:   cal_text = "ACCEL"; break;
-                            case MPU_CAL_RUNNING:      cal_text = pin.cal_ok ? "OK" : "WAIT"; break;
-                            default:                   cal_text = "?"; break;
-                        }
-                        snprintf(status_text, sizeof(status_text), "CAL:%s", cal_text);
-                        break;
+        if (!esc_armed) {
+            const uint32_t status_now = time_us_32();
+            if ((uint32_t)(status_now - status_diag_t0) >= 2000000u) {
+                status_diag_t0 = status_now;
+                status_diag_slot = (uint8_t)((status_diag_slot + 1u) % 6u);
+            }
+            switch (status_diag_slot) {
+                case 0u:
+                    snprintf(status_text, sizeof(status_text), "%s", prearm_text(prearm, false));
+                    break;
+                case 1u:
+                    if (rc_data->is_connected) {
+                        snprintf(status_text, sizeof(status_text), "CH5=%u",
+                                 (unsigned)rc_data->channels[RC_CHANNEL_ARM]);
+                    } else {
+                        snprintf(status_text, sizeof(status_text), "CH5=NO RC");
                     }
-                }
-    #if DSHOT_BIDIRECTIONAL
-                if (motor_failed != 0) {
-                    snprintf(status_text, sizeof(status_text), "M%d NO GIRO", motor_failed);
-                } else if (esc_silent != 0 && prearm == PREARM_NONE) {
-                    snprintf(status_text, sizeof(status_text), "ESC M%d MUDO", esc_silent);
-                }
-    #endif
-                if (imu_fault_reason == 1u) {
-                    snprintf(status_text, sizeof(status_text), "IMUF:FIFO");
-                } else if (imu_fault_reason == 2u) {
-                    snprintf(status_text, sizeof(status_text), "IMUF:STALE");
+                    break;
+                case 2u:
+                    snprintf(status_text, sizeof(status_text), "ARM=%s LOW=%u",
+                             pin.arm_switch ? "HI" : "LO",
+                             switch_seen_low ? 1u : 0u);
+                    break;
+                case 3u:
+                    snprintf(status_text, sizeof(status_text), "R%u I%u C%u D%u",
+                             pin.rc_connected ? 1u : 0u,
+                             pin.imu_ok ? 1u : 0u,
+                             pin.cal_ok ? 1u : 0u,
+                             pin.dshot_ok ? 1u : 0u);
+                    break;
+                case 4u:
+                    snprintf(status_text, sizeof(status_text), "THR=%u",
+                             (unsigned)rc_data->channels[RC_CHANNEL_THROTTLE]);
+                    break;
+                default: {
+                    const char *cal_text = "WAIT";
+                    switch (cal_last_status) {
+                        case MPU_CAL_OK:           cal_text = "OK"; break;
+                        case MPU_CAL_FAIL_MOTION:  cal_text = "MOTION"; break;
+                        case MPU_CAL_FAIL_ROTATION:cal_text = "ROTATE"; break;
+                        case MPU_CAL_FAIL_ACCEL:   cal_text = "ACCEL"; break;
+                        case MPU_CAL_RUNNING:      cal_text = pin.cal_ok ? "OK" : "WAIT"; break;
+                        default:                   cal_text = "?"; break;
+                    }
+                    snprintf(status_text, sizeof(status_text), "CAL:%s", cal_text);
+                    break;
                 }
             }
+#if DSHOT_BIDIRECTIONAL
+            if (motor_failed != 0) {
+                snprintf(status_text, sizeof(status_text), "M%d NO GIRO", motor_failed);
+            } else if (esc_silent != 0 && prearm == PREARM_NONE) {
+                snprintf(status_text, sizeof(status_text), "ESC M%d MUDO", esc_silent);
+            }
+#endif
+            if (imu_fault_reason == 1u) {
+                snprintf(status_text, sizeof(status_text), "IMUF:FIFO");
+            } else if (imu_fault_reason == 2u) {
+                snprintf(status_text, sizeof(status_text), "IMUF:STALE");
+            }
+        }
             telemetry_set_status(status_text);
         }
 
