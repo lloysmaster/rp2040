@@ -278,7 +278,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t fifo_diag_max_attitude_us = 0u;
     uint32_t fifo_diag_max_mixer_us = 0u;
     uint32_t fifo_diag_max_calibration_us = 0u;
-    uint32_t fifo_diag_max_diag_report_us = 0u;
+    uint32_t fifo_diag_max_control_residual_us = 0u;
     uint32_t fifo_diag_max_imu_safety_us = 0u;
     uint32_t fifo_diag_max_prearm_us = 0u;
     uint32_t fifo_diag_max_esc_management_us = 0u;
@@ -325,6 +325,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         q16_16 gyro_data[3] = {0};
         uint32_t sample_us = 0u;
         float dt_s = NOMINAL_LOOP_DT_S;
+#if IMU_FIFO_DIAGNOSTIC
+        uint32_t control_subphase_total_us = 0u;
+#endif
 
         // 2. Procesar datos del MPU (Acelerómetro y Giroscopio)
         const uint32_t pending = drdy_count - drdy_seen;
@@ -595,6 +598,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 {
                     const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
                     if (elapsed > fifo_diag_max_rpm_us) fifo_diag_max_rpm_us = elapsed;
+                    control_subphase_total_us += elapsed;
                 }
                 fifo_diag_stage_start_us = time_us_32();
 #endif
@@ -624,6 +628,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 {
                     const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
                     if (elapsed > fifo_diag_max_estimator_us) fifo_diag_max_estimator_us = elapsed;
+                    control_subphase_total_us += elapsed;
                 }
                 fifo_diag_stage_start_us = time_us_32();
 #endif
@@ -632,6 +637,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 {
                     const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
                     if (elapsed > fifo_diag_max_attitude_us) fifo_diag_max_attitude_us = elapsed;
+                    control_subphase_total_us += elapsed;
                 }
                 fifo_diag_stage_start_us = time_us_32();
 #endif
@@ -640,6 +646,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 {
                     const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
                     if (elapsed > fifo_diag_max_mixer_us) fifo_diag_max_mixer_us = elapsed;
+                    control_subphase_total_us += elapsed;
                 }
                 fifo_diag_stage_start_us = time_us_32();
 #endif
@@ -667,6 +674,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 {
                     const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
                     if (elapsed > fifo_diag_max_calibration_us) fifo_diag_max_calibration_us = elapsed;
+                    control_subphase_total_us += elapsed;
                 }
 #endif
             }
@@ -675,6 +683,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 const uint32_t elapsed = time_us_32() - fifo_diag_control_start_us;
                 if (elapsed > fifo_diag_max_control_us)
                     fifo_diag_max_control_us = elapsed;
+                const uint32_t residual_us =
+                    elapsed > control_subphase_total_us
+                        ? elapsed - control_subphase_total_us : 0u;
+                if (residual_us > fifo_diag_max_control_residual_us)
+                    fifo_diag_max_control_residual_us = residual_us;
             }
 #endif
 
@@ -683,39 +696,41 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         fifo_diag_stage_start_us = time_us_32();
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu max_rpm_us=%lu max_estimator_us=%lu max_attitude_us=%lu max_mixer_us=%lu max_cal_us=%lu max_diag_report_us=%lu max_imu_safety_us=%lu max_prearm_us=%lu max_esc_mgmt_us=%lu max_motor_output_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
-                (unsigned long)(fifo_diag_now_us - fifo_diag_window_us),
-                (unsigned long)fifo_diag_service_count,
-                (unsigned long)fifo_diag_max_backlog_samples,
-                (unsigned long)fifo_diag_max_read_samples,
-                (unsigned long)fifo_diag_max_control_age_us,
-                (unsigned long)fifo_diag_last_group_interval_us,
-                (unsigned long)fifo_diag_max_group_interval_us,
-                (unsigned long)fifo_diag_last_process_interval_us,
-                (unsigned long)fifo_diag_max_process_interval_us,
-                (unsigned long)fifo_diag_last_sequence_gap,
-                (unsigned long)fifo_diag_max_sequence_gap,
-                (unsigned long)fifo_diag_max_protocol_us,
-                (unsigned long)fifo_diag_max_control_us,
-                (unsigned long)fifo_diag_max_safety_output_us,
-                (unsigned long)fifo_diag_max_housekeeping_us,
-                (unsigned long)fifo_diag_max_loop_work_us,
-                (unsigned long)fifo_diag_max_rpm_us,
-                (unsigned long)fifo_diag_max_estimator_us,
-                (unsigned long)fifo_diag_max_attitude_us,
-                (unsigned long)fifo_diag_max_mixer_us,
-                (unsigned long)fifo_diag_max_calibration_us,
-                (unsigned long)fifo_diag_max_diag_report_us,
-                (unsigned long)fifo_diag_max_imu_safety_us,
-                (unsigned long)fifo_diag_max_prearm_us,
-                (unsigned long)fifo_diag_max_esc_management_us,
-                (unsigned long)fifo_diag_max_motor_output_us,
-                (unsigned long)fifo_diag_last_control_first_sequence,
-                (unsigned long)fifo_diag_last_control_sequence,
-                (unsigned long)fifo_diag_max_service_us,
-                (unsigned long)fifo_diag_max_service_gap_us,
-                (unsigned long)fifo_diag_max_loop_gap_us,
-                (unsigned long)fifo_diag_overflows);
+            const uint32_t fifo_diag_values[32] = {
+                fifo_diag_now_us - fifo_diag_window_us,
+                fifo_diag_service_count,
+                fifo_diag_max_backlog_samples,
+                fifo_diag_max_read_samples,
+                fifo_diag_max_control_age_us,
+                fifo_diag_last_group_interval_us,
+                fifo_diag_max_group_interval_us,
+                fifo_diag_last_process_interval_us,
+                fifo_diag_max_process_interval_us,
+                fifo_diag_last_sequence_gap,
+                fifo_diag_max_sequence_gap,
+                fifo_diag_max_protocol_us,
+                fifo_diag_max_control_us,
+                fifo_diag_max_safety_output_us,
+                fifo_diag_max_housekeeping_us,
+                fifo_diag_max_loop_work_us,
+                fifo_diag_max_rpm_us,
+                fifo_diag_max_estimator_us,
+                fifo_diag_max_attitude_us,
+                fifo_diag_max_mixer_us,
+                fifo_diag_max_calibration_us,
+                fifo_diag_max_control_residual_us,
+                fifo_diag_max_imu_safety_us,
+                fifo_diag_max_prearm_us,
+                fifo_diag_max_esc_management_us,
+                fifo_diag_max_motor_output_us,
+                fifo_diag_last_control_first_sequence,
+                fifo_diag_last_control_sequence,
+                fifo_diag_max_service_us,
+                fifo_diag_max_service_gap_us,
+                fifo_diag_max_loop_gap_us,
+                fifo_diag_overflows
+            };
+            (void)msp_usb_diag_publish_imu_fifo(fifo_diag_values);
             fifo_diag_window_us = fifo_diag_now_us;
             fifo_diag_max_service_gap_us = 0u;
             fifo_diag_max_service_us = 0u;
@@ -736,7 +751,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             fifo_diag_max_attitude_us = 0u;
             fifo_diag_max_mixer_us = 0u;
             fifo_diag_max_calibration_us = 0u;
-            fifo_diag_max_diag_report_us = 0u;
+            fifo_diag_max_control_residual_us = 0u;
             fifo_diag_max_imu_safety_us = 0u;
             fifo_diag_max_prearm_us = 0u;
             fifo_diag_max_esc_management_us = 0u;
@@ -746,7 +761,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         }
         {
             const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
-            if (elapsed > fifo_diag_max_diag_report_us) fifo_diag_max_diag_report_us = elapsed;
+            if (elapsed > fifo_diag_max_control_residual_us) fifo_diag_max_control_residual_us = elapsed;
         }
         fifo_diag_stage_start_us = time_us_32();
 #endif
