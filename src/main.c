@@ -1376,11 +1376,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 
             //gps_update();
             // La bateria mantiene su periodo interno de 50 Hz; el planificador
-            // de telemetria se atiende a 1 kHz para no retrasar el             if (++msp_snapshot_divider >= 10u) {
+            // de telemetria se atiende a 1 kHz para no retrasar el TX CRSF.
+            battery_update();
+            if (++msp_snapshot_divider >= 10u) {
                 msp_snapshot_divider = 0u;
                 msp_snapshot_pending = true;
-            }
-set_status(status_text);
             }
             telemetry_set_armed(esc_armed);
             telemetry_update();
