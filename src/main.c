@@ -377,6 +377,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 
 
             }
+
         }
 
         /* Avanza los bursts STOP de arranque/armado/desarmado sin bloquear
@@ -514,7 +515,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     }
                 }
             }
-        }
 
 #if IMU_FIFO_DIAGNOSTIC
         const uint32_t fifo_diag_now_us = time_us_32();
