@@ -229,10 +229,12 @@ int main() {
     uint8_t group = 0;
     bool fifo_more_samples = false;
     uint32_t housekeeping_count = 0;
+#if ATTITUDE_ESTIMATION_ENABLED
     uint8_t attitude_sample_count = 0u;
     int64_t attitude_estimate_accel_sum[3] = {0};
     int64_t attitude_estimate_gyro_sum[3] = {0};
     float attitude_estimate_dt_sum = 0.0f;
+#endif
     int16_t msp_raw_imu[9] = {0};
 
     // Se pone en true cuando una operación bloqueante de motores pudo frenar el bucle. Al final de la seccion de
@@ -397,6 +399,7 @@ int main() {
                     motor_check_reply(&mcheck, m, ok, ok ? rpm : 0, sample_us);
                 }
                 #endif
+#if ATTITUDE_ESTIMATION_ENABLED
                 // Estimador complementario a 500 Hz. Se promedian cuatro
                 // ciclos de control para conservar una entrada representativa.
                 for (uint8_t axis = 0; axis < 3u; ++axis) {
@@ -417,6 +420,7 @@ int main() {
                     attitude_estimate_dt_sum = 0.0f;
                     attitude_sample_count = 0u;
                 }
+#endif
                 attitude_update(rc_data, gyro_data, &last_attitude_cmd, dt_s);
                 mixer_mix(&last_attitude_cmd, &last_motor_cmd);
                 control_ran = true;
