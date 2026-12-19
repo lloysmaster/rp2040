@@ -24,13 +24,15 @@ static pid_t pitch_pid;
 static pid_t yaw_pid;
 static bool attitude_ready = false;
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
-static attitude_loop_timing_t attitude_loop_timing;
 static bool diagnostic_dynamic_notch_enabled = true;
+#endif
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+static attitude_loop_timing_t attitude_loop_timing;
 #endif
 
 void attitude_get_loop_timing(attitude_loop_timing_t *timing) {
     if (timing == NULL) return;
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     *timing = attitude_loop_timing;
 #else
     *timing = (attitude_loop_timing_t){0};
@@ -329,16 +331,16 @@ bool attitude_get_dynamic_notch_state(uint8_t axis, uint16_t *candidate_dhz,
 }
 
 static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_16 filtered_q[3]) {
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     attitude_loop_timing = (attitude_loop_timing_t){0};
     uint32_t stage_start_us;
 #endif
 #if DSHOT_BIDIRECTIONAL
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     stage_start_us = time_us_32();
 #endif
     rpm_filter_update(&rpm_filter);
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     attitude_loop_timing.rpm_update_us = time_us_32() - stage_start_us;
 #endif
 #endif
@@ -348,11 +350,11 @@ static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_1
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         q16_16 v = gyro[axis];
 #if DSHOT_BIDIRECTIONAL
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
         stage_start_us = time_us_32();
 #endif
         v = rpm_filter_apply(&rpm_filter, axis, v);
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
         attitude_loop_timing.rpm_apply_us += time_us_32() - stage_start_us;
 #endif
 #endif
@@ -360,12 +362,22 @@ static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_1
 #if DYNAMIC_NOTCH_ENABLED
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
         if (diagnostic_dynamic_notch_enabled) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
             stage_start_us = time_us_32();
+#endif
             dyn_sdft_push(&dynamic_sdft[axis], v);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
             attitude_loop_timing.sdft_push_us += time_us_32() - stage_start_us;
+#endif
         }
 #else
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+        stage_start_us = time_us_32();
+#endif
         dyn_sdft_push(&dynamic_sdft[axis], v);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+        attitude_loop_timing.sdft_push_us += time_us_32() - stage_start_us;
+#endif
 #endif
 #endif
     }
@@ -373,16 +385,26 @@ static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_1
 #if DYNAMIC_NOTCH_ENABLED
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     if (diagnostic_dynamic_notch_enabled) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
         stage_start_us = time_us_32();
+#endif
         dynamic_notch_update();
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
         attitude_loop_timing.sdft_scan_us = time_us_32() - stage_start_us;
+#endif
     }
 #else
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    stage_start_us = time_us_32();
+#endif
     dynamic_notch_update();
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
+    attitude_loop_timing.sdft_scan_us = time_us_32() - stage_start_us;
+#endif
 #endif
 #endif
 
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     stage_start_us = time_us_32();
 #endif
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
@@ -411,7 +433,7 @@ static void __not_in_flash_func(apply_sensor_filter)(const q16_16 gyro[3], q16_1
             &gyro_lpf2[axis], pt1_apply(&gyro_pt1[axis], v));
         filtered_q[axis] = (current_mode == FLIGHT_MODE_KALMAN) ? gyro[axis] : lp;
     }
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     attitude_loop_timing.gyro_filter_us = time_us_32() - stage_start_us;
 #endif
 }
@@ -692,13 +714,13 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
     const float pitch_rate = q16_to_float(filtered_q[1]);
     const float yaw_rate = q16_to_float(filtered_q[2]);
 
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     const uint32_t rates_start_us = time_us_32();
 #endif
     const float desired_roll  = RC_SIGN_ROLL  * rates_get_axis(0u, rc_data->channels[RC_CHANNEL_ROLL]);
     const float desired_pitch = RC_SIGN_PITCH * rates_get_axis(1u, rc_data->channels[RC_CHANNEL_PITCH]);
     const float desired_yaw   = RC_SIGN_YAW   * rates_get_axis(2u, rc_data->channels[RC_CHANNEL_YAW]);
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     attitude_loop_timing.rates_us = time_us_32() - rates_start_us;
 #endif
 
@@ -749,7 +771,7 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
 
     /* One reciprocal per control sample, shared by all three D terms. */
     const float d_scale_hz = 1.0f / dt_s;
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     const uint32_t pid_start_us = time_us_32();
 #endif
     output->roll_output = (int32_t)pid_update_fixed(
@@ -758,7 +780,7 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
         &pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s, d_scale_hz);
     output->yaw_output = (int32_t)pid_update_fixed(
         &yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s, d_scale_hz);
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_FIFO_DIAGNOSTIC
     attitude_loop_timing.pid_us = time_us_32() - pid_start_us;
 #endif
 
