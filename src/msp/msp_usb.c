@@ -122,10 +122,10 @@ static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
 static volatile uint32_t diag_usb_write_index;
 static volatile uint32_t diag_usb_read_index;
-static uint32_t imu_fifo_diag_mailbox[35];
+static uint32_t imu_fifo_diag_mailbox[45];
 static volatile uint32_t imu_fifo_diag_mailbox_state;
 
-bool msp_usb_diag_publish_imu_fifo(const uint32_t values[35])
+bool msp_usb_diag_publish_imu_fifo(const uint32_t values[45])
 {
     if (values == NULL) return false;
     uint32_t expected = 0u;
@@ -162,13 +162,13 @@ static void consume_imu_fifo_diag_report(void)
         return;
     }
 
-    uint32_t values[35];
+    uint32_t values[45];
     memcpy(values, imu_fifo_diag_mailbox, sizeof(values));
     __atomic_store_n(&imu_fifo_diag_mailbox_state, 0u, __ATOMIC_RELEASE);
 
     char report[1024];
     const int length = snprintf(report, sizeof(report),
-        "[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu max_rpm_us=%lu max_estimator_us=%lu max_attitude_us=%lu max_mixer_us=%lu max_cal_us=%lu max_control_residual_us=%lu max_imu_safety_us=%lu max_prearm_us=%lu max_esc_mgmt_us=%lu max_motor_output_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu max_control_dispatch_us=%lu max_fifo_poll_lateness_us=%lu control_count=%lu\r\n",
+        "[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu max_rpm_us=%lu max_estimator_us=%lu max_attitude_us=%lu max_mixer_us=%lu max_cal_us=%lu max_control_residual_us=%lu max_imu_safety_us=%lu max_prearm_us=%lu max_esc_mgmt_us=%lu max_motor_output_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu max_control_dispatch_us=%lu max_fifo_poll_lateness_us=%lu control_count=%lu loop_count=%lu over_500_count=%lu total_service_us=%lu total_protocol_us=%lu total_control_us=%lu total_safety_output_us=%lu total_housekeeping_us=%lu total_loop_work_us=%lu total_motor_output_us=%lu total_esc_management_us=%lu\r\n",
         (unsigned long)values[0], (unsigned long)values[1],
         (unsigned long)values[2], (unsigned long)values[3],
         (unsigned long)values[4], (unsigned long)values[5],
@@ -186,7 +186,12 @@ static void consume_imu_fifo_diag_report(void)
         (unsigned long)values[28], (unsigned long)values[29],
         (unsigned long)values[30], (unsigned long)values[31],
         (unsigned long)values[32], (unsigned long)values[33],
-        (unsigned long)values[34]);
+        (unsigned long)values[34], (unsigned long)values[35],
+        (unsigned long)values[36], (unsigned long)values[37],
+        (unsigned long)values[38], (unsigned long)values[39],
+        (unsigned long)values[40], (unsigned long)values[41],
+        (unsigned long)values[42], (unsigned long)values[43],
+        (unsigned long)values[44]);
     if (length > 0 && (size_t)length < sizeof(report)) {
         (void)msp_usb_diag_write(report);
     }
