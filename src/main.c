@@ -31,7 +31,7 @@
 
 #if IMU_FIFO_DIAGNOSTIC
 #define IMU_FIFO_DIAG_LOG(...) do { \
-    char imu_fifo_diag_buffer[320]; \
+    char imu_fifo_diag_buffer[768]; \
     int imu_fifo_diag_len = snprintf(imu_fifo_diag_buffer, sizeof(imu_fifo_diag_buffer), __VA_ARGS__); \
     if (imu_fifo_diag_len > 0) (void)msp_usb_diag_write(imu_fifo_diag_buffer); \
 } while (0)
