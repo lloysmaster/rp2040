@@ -122,10 +122,10 @@ static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
 static volatile uint32_t diag_usb_write_index;
 static volatile uint32_t diag_usb_read_index;
-static uint32_t imu_fifo_diag_mailbox[317];
+static uint32_t imu_fifo_diag_mailbox[357];
 static volatile uint32_t imu_fifo_diag_mailbox_state;
 
-bool msp_usb_diag_publish_imu_fifo(const uint32_t values[317])
+bool msp_usb_diag_publish_imu_fifo(const uint32_t values[357])
 {
     if (values == NULL) return false;
     uint32_t expected = 0u;
@@ -162,7 +162,7 @@ static void consume_imu_fifo_diag_report(void)
         return;
     }
 
-    uint32_t values[317];
+    uint32_t values[357];
     memcpy(values, imu_fifo_diag_mailbox, sizeof(values));
     __atomic_store_n(&imu_fifo_diag_mailbox_state, 0u, __ATOMIC_RELEASE);
 
