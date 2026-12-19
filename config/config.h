@@ -508,13 +508,59 @@ _Static_assert(
 #define ARMING_RUNTIME_DIAGNOSTIC 0 // 1 = registra el armado REAL por USB CDC, sin alterar la logica de vuelo
 #endif
 
-// Diagnostico aislado de servicio FIFO IMU por USB CDC (sin activar DShot debug).
+// Instrumentacion IMU/control.
+// La logica operativa de seguridad (overflow, timeout, continuidad y failsafe)
+// permanece siempre activa; no necesita cronometraje adicional.
+// LOOP mide FIFO, latencias del bucle, control de alto nivel y salidas.
+// ATTITUDE mide subfases internas del estimador/filtros/PID.
+// DSHOT mide las subfases internas de TX/RX del driver.
+// ATTITUDE y DSHOT se publican mediante el informe LOOP, por lo que requieren
+// IMU_DIAG_LOOP_DETAIL=1.
+// IMU_FIFO_DIAGNOSTIC se conserva por compatibilidad: 1 activa los tres.
+#ifndef IMU_DIAGNOSTICS_ENABLED
+#define IMU_DIAGNOSTICS_ENABLED 1
+#endif
 #ifndef IMU_FIFO_DIAGNOSTIC
 #define IMU_FIFO_DIAGNOSTIC 1
+#endif
+#if (IMU_DIAGNOSTICS_ENABLED != 0) && (IMU_DIAGNOSTICS_ENABLED != 1)
+#error "IMU_DIAGNOSTICS_ENABLED debe ser 0 o 1"
 #endif
 #if (IMU_FIFO_DIAGNOSTIC != 0) && (IMU_FIFO_DIAGNOSTIC != 1)
 #error "IMU_FIFO_DIAGNOSTIC debe ser 0 o 1"
 #endif
+
+#ifndef IMU_DIAG_LOOP_DETAIL
+#define IMU_DIAG_LOOP_DETAIL IMU_FIFO_DIAGNOSTIC
+#endif
+#ifndef IMU_DIAG_ATTITUDE_DETAIL
+#define IMU_DIAG_ATTITUDE_DETAIL IMU_FIFO_DIAGNOSTIC
+#endif
+#ifndef IMU_DIAG_DSHOT_DETAIL
+#define IMU_DIAG_DSHOT_DETAIL IMU_FIFO_DIAGNOSTIC
+#endif
+
+#if (IMU_DIAG_LOOP_DETAIL != 0) && (IMU_DIAG_LOOP_DETAIL != 1)
+#error "IMU_DIAG_LOOP_DETAIL debe ser 0 o 1"
+#endif
+#if (IMU_DIAG_ATTITUDE_DETAIL != 0) && (IMU_DIAG_ATTITUDE_DETAIL != 1)
+#error "IMU_DIAG_ATTITUDE_DETAIL debe ser 0 o 1"
+#endif
+#if (IMU_DIAG_DSHOT_DETAIL != 0) && (IMU_DIAG_DSHOT_DETAIL != 1)
+#error "IMU_DIAG_DSHOT_DETAIL debe ser 0 o 1"
+#endif
+#if IMU_DIAGNOSTICS_ENABLED && \
+    (IMU_DIAG_ATTITUDE_DETAIL || IMU_DIAG_DSHOT_DETAIL) && \
+    !IMU_DIAG_LOOP_DETAIL
+#error "ATTITUDE_DETAIL y DSHOT_DETAIL requieren LOOP_DETAIL para publicar el informe"
+#endif
+
+#define IMU_DIAG_LOOP_ENABLED \
+    (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_LOOP_DETAIL)
+#define IMU_DIAG_ATTITUDE_ENABLED \
+    (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_ATTITUDE_DETAIL)
+#define IMU_DIAG_DSHOT_ENABLED \
+    (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_DSHOT_DETAIL)
 #if ARMING_RUNTIME_DIAGNOSTIC && DSHOT_BIDIRECTIONAL
 #ifndef DSHOT_DEBUG
 #define DSHOT_DEBUG

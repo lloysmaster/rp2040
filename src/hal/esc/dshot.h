@@ -52,7 +52,7 @@ bool dshot_is_armed(void);
 bool dshot_get_erpm(uint8_t motor, uint32_t *erpm);
 bool dshot_get_rpm(uint8_t motor, uint32_t *rpm);
 
-#if IMU_FIFO_DIAGNOSTIC
+#if IMU_DIAG_LOOP_ENABLED || IMU_DIAG_DSHOT_ENABLED
 typedef struct {
     uint32_t build_us;
     uint32_t rx_drain_us;

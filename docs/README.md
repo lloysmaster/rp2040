@@ -5,6 +5,7 @@ Esta carpeta contiene la documentación técnica y de funcionamiento del firmwar
 ## Guías
 
 - [Arquitectura y funcionamiento del firmware](FLIGHT_FIRMWARE.md) — hardware, adquisición del MPU6500, cadencia del control, filtros, PID, mixer, receptor, DShot, seguridad, compilación y puesta en marcha.
+- [Diagnostico de IMU y control](IMU_DIAGNOSTICS.md) — seleccion de instrumentacion esencial y sectores detallados para FIFO/loop, attitude y DShot.
 - [MSP / USB y Betaflight Configurator](BETAFLIGHT_MSP_CORE1.md) — arquitectura dual-core, comandos MSP implementados, campos expuestos, limitaciones, pruebas y pendientes de compatibilidad.
 
 ## Alcance
