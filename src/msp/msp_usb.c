@@ -203,7 +203,7 @@ static void consume_imu_fifo_diag_report(void)
         if (total_us == 0u) continue;
         char sample_line[512];
         const int sample_length = snprintf(sample_line, sizeof(sample_line),
-            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu imu_safety_us=%lu prearm_us=%lu esc_mgmt_us=%lu motor_output_us=%lu rpm_update_us=%lu rpm_apply_us=%lu sdft_push_us=%lu sdft_scan_us=%lu gyro_filter_us=%lu pid_us=%lu rates_us=%lu sdft_bins_us=%lu sdft_interp_us=%lu sdft_track_us=%lu flags=0x%02lx\r\n",
+            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu imu_safety_us=%lu prearm_us=%lu esc_mgmt_us=%lu motor_output_us=%lu rpm_update_us=%lu rpm_apply_us=%lu sdft_push_us=%lu sdft_scan_us=%lu gyro_filter_us=%lu pid_us=%lu rates_us=%lu sdft_bins_us=%lu sdft_interp_us=%lu sdft_other_us=%lu flags=0x%02lx\r\n",
             (unsigned long)(sample + 1u), (unsigned long)total_us,
             (unsigned long)values[base + 1u], (unsigned long)values[base + 2u],
             (unsigned long)values[base + 3u], (unsigned long)values[base + 4u],
