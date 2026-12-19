@@ -45,6 +45,7 @@ typedef struct {
 
 void dyn_sdft_init(dyn_sdft_axis_t *sdft, uint32_t sample_rate_hz);
 void dyn_sdft_push(dyn_sdft_axis_t *sdft, q16_16 sample);
-bool dyn_sdft_get_peak(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak);
+bool dyn_sdft_get_peak(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak,
+                       uint32_t *bin_scan_us, uint32_t *interpolation_us);
 
 #endif
