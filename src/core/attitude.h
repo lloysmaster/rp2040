@@ -46,7 +46,7 @@ typedef struct {
     uint32_t gyro_filter_us, pid_us, rates_us;
 } attitude_loop_timing_t;
 
-/* Populated in isolated CONTROL_LOOP_DIAGNOSTIC_MODE builds. */
+/* Populated only when CONTROL_LOOP_DIAGNOSTIC_MODE or IMU_FIFO_DIAGNOSTIC is enabled. */
 void attitude_get_loop_timing(attitude_loop_timing_t *timing);
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
 /* Diagnostic-only A/B switch; never present in flight builds. */
