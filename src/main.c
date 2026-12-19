@@ -805,7 +805,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_values[base + 4u] = entry->control_us;
                 fifo_diag_values[base + 5u] = entry->safety_us;
                 fifo_diag_values[base + 6u] = entry->housekeeping_us;
-                fifo_diag_values[base + 7u] = entry->flags;
+                fifo_diag_values[base + 7u] = entry->imu_safety_us;
+                fifo_diag_values[base + 8u] = entry->prearm_us;
+                fifo_diag_values[base + 9u] = entry->esc_management_us;
+                fifo_diag_values[base + 10u] = entry->motor_output_us;
+                fifo_diag_values[base + 11u] = entry->flags;
             }
             (void)msp_usb_diag_publish_imu_fifo(fifo_diag_values);
             fifo_diag_window_us = fifo_diag_now_us;
