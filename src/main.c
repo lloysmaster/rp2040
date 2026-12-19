@@ -240,6 +240,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t next_fifo_poll_us = time_us_32() + TARGET_LOOP_US;
     uint8_t group = 0;
     bool fifo_more_samples = false;
+    /* FIFO-consumption sequence, not a hardware timestamp. */
+    uint32_t group_first_sequence = 0u;
+    uint32_t group_last_sequence = 0u;
+    uint32_t group_last_read_us = 0u;
+    uint8_t group_backlog_after_read = 0u;
     uint32_t housekeeping_count = 0;
 #if IMU_FIFO_DIAGNOSTIC
     /* FIFO service diagnostics: maxima are reported once per second. */
@@ -250,6 +255,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t fifo_diag_max_loop_gap_us = 0u;
     uint32_t fifo_diag_max_backlog_samples = 0u;
     uint32_t fifo_diag_max_read_samples = 0u;
+    uint32_t fifo_diag_max_control_age_us = 0u;
+    uint32_t fifo_diag_last_control_sequence = 0u;
     uint32_t fifo_diag_overflows = 0u;
     uint32_t fifo_diag_service_count = 0u;
     uint32_t fifo_diag_prev_loop_us = time_us_32();
@@ -312,9 +319,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             }
             fifo_diag_last_service_us = fifo_service_start_us;
 #endif
+            uint32_t fifo_first_sequence = 0u;
             const uint8_t samples_read = mpu_fifo_accumulate_samples(
                 needed, &fifo_more_samples, &fifo_overflow,
-                &fifo_available_samples);
+                &fifo_available_samples, &fifo_first_sequence);
 #if IMU_FIFO_DIAGNOSTIC
             const uint32_t fifo_service_us = time_us_32() - fifo_service_start_us;
             if (fifo_service_us > fifo_diag_max_service_us)
@@ -331,6 +339,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 
             if (fifo_overflow) {
                 group = 0u;
+                group_first_sequence = 0u;
+                group_last_sequence = 0u;
+                group_last_read_us = 0u;
+                group_backlog_after_read = 0u;
 #if ATTITUDE_ESTIMATION_ENABLED
                 attitude_sample_count = 0u;
                 attitude_estimate_dt_sum = 0.0f;
@@ -348,6 +360,14 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 imu_fault_reason = 1u; /* FIFO_OVERFLOW */
                 imu_fault = true; /* pérdida de muestras: fail-safe */
             } else {
+                if (samples_read != 0u) {
+                    if (group == 0u)
+                        group_first_sequence = fifo_first_sequence;
+                    group_last_sequence = fifo_first_sequence + samples_read - 1u;
+                    group_last_read_us = time_us_32();
+                    group_backlog_after_read = fifo_available_samples > samples_read
+                        ? (uint8_t)(fifo_available_samples - samples_read) : 0u;
+                }
                 group = (uint8_t)(group + samples_read);
                 /* If no full packet was visible yet, retain the partial
                  * control group and retry at the next timed FIFO poll. */
@@ -367,6 +387,20 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 // nominal falsea la deriva, los angulos integrados y las ganancias I.
                 sample_us = time_us_32();
                 last_sample_us = sample_us;
+                /* FIFO has no per-packet timestamp. Estimate age from the
+                 * remaining depth; uncertainty is about one MPU sample period. */
+                const uint32_t control_data_age_est_us =
+                    (sample_us - group_last_read_us) +
+                    ((uint32_t)group_backlog_after_read *
+                     (1000000u / MPU_SAMPLE_HZ));
+#if IMU_FIFO_DIAGNOSTIC
+                if (control_data_age_est_us > fifo_diag_max_control_age_us)
+                    fifo_diag_max_control_age_us = control_data_age_est_us;
+                fifo_diag_last_control_sequence = group_last_sequence;
+#endif
+                /* The consumed sequence range is retained for diagnostics.
+                 * It must span exactly LOOP_DECIMATION consecutive packets. */
+                (void)group_first_sequence;
                 /* Cada grupo FIFO representa exactamente LOOP_DECIMATION
                  * muestras del MPU: el dt del control es el periodo del
                  * sensor, no el tiempo de servicio (que puede ser menor al
@@ -519,11 +553,13 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #if IMU_FIFO_DIAGNOSTIC
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
+            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
                 (unsigned long)(fifo_diag_now_us - fifo_diag_window_us),
                 (unsigned long)fifo_diag_service_count,
                 (unsigned long)fifo_diag_max_backlog_samples,
                 (unsigned long)fifo_diag_max_read_samples,
+                (unsigned long)fifo_diag_max_control_age_us,
+                (unsigned long)fifo_diag_last_control_sequence,
                 (unsigned long)fifo_diag_max_service_us,
                 (unsigned long)fifo_diag_max_service_gap_us,
                 (unsigned long)fifo_diag_max_loop_gap_us,
@@ -534,6 +570,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             fifo_diag_max_loop_gap_us = 0u;
             fifo_diag_max_backlog_samples = 0u;
             fifo_diag_max_read_samples = 0u;
+            fifo_diag_max_control_age_us = 0u;
             fifo_diag_overflows = 0u;
             fifo_diag_service_count = 0u;
         }
