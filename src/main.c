@@ -371,7 +371,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t loop_load_periods = 0u;
     uint32_t loop_load_total_busy_us = 0u;
     uint32_t loop_load_max_busy_us = 0u;
-    uint32_t loop_load_min_spare_us = 0xFFFFFFFFu;
+    int32_t loop_load_min_spare_us = (int32_t)TARGET_LOOP_US;
     uint32_t loop_load_max_period_elapsed_us = 0u;
     uint32_t loop_load_over_budget = 0u;
 #endif
@@ -452,8 +452,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             loop_load_total_busy_us += load_busy_us;
             if (load_busy_us > loop_load_max_busy_us)
                 loop_load_max_busy_us = load_busy_us;
-            if (load_spare_us < (int32_t)loop_load_min_spare_us)
-                loop_load_min_spare_us = (uint32_t)load_spare_us;
+            if (load_spare_us < loop_load_min_spare_us)
+                loop_load_min_spare_us = load_spare_us;
             if (load_busy_us > TARGET_LOOP_US)
                 ++loop_load_over_budget;
             if (load_period_elapsed_us > loop_load_max_period_elapsed_us)
@@ -1755,10 +1755,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     loop_load_total_busy_us / loop_load_periods;
                 const int32_t spare_avg_us =
                     (int32_t)TARGET_LOOP_US - (int32_t)busy_avg_us;
-                const int32_t spare_min_us =
-                    loop_load_min_spare_us == 0xFFFFFFFFu
-                        ? (int32_t)TARGET_LOOP_US
-                        : (int32_t)loop_load_min_spare_us;
+                const int32_t spare_min_us = loop_load_min_spare_us;
                 const uint32_t load_avg_pct_x10 =
                     (uint32_t)(((uint64_t)loop_load_total_busy_us * 1000u) /
                                ((uint64_t)loop_load_periods * TARGET_LOOP_US));
@@ -1768,7 +1765,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 char load_report[256];
                 const int load_report_len = snprintf(
                     load_report, sizeof(load_report),
-                    "[LOOP LOAD] window_us=%lu periods=%lu busy_avg_us=%lu busy_max_us=%lu spare_avg_us=%ld spare_min_us=%ld load_avg_pct=%lu.%lu load_max_pct=%lu.%lu over_budget=%lu max_period_us=%lu\\r\\n",
+                    "[LOOP LOAD] window_us=%lu periods=%lu busy_avg_us=%lu busy_max_us=%lu spare_avg_us=%ld spare_min_us=%ld load_avg_pct=%lu.%lu load_max_pct=%lu.%lu over_budget=%lu max_period_us=%lu\r\n",
                     (unsigned long)load_window_us,
                     (unsigned long)loop_load_periods,
                     (unsigned long)busy_avg_us,
@@ -1789,7 +1786,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 loop_load_periods = 0u;
                 loop_load_total_busy_us = 0u;
                 loop_load_max_busy_us = 0u;
-                loop_load_min_spare_us = 0xFFFFFFFFu;
+                loop_load_min_spare_us = (int32_t)TARGET_LOOP_US;
                 loop_load_max_period_elapsed_us = 0u;
                 loop_load_over_budget = 0u;
             }
