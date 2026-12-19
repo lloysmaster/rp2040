@@ -254,6 +254,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t group_first_sample_est_us = 0u;
     uint32_t group_last_sample_est_us = 0u;
     uint32_t housekeeping_count = 0;
+    uint8_t msp_snapshot_divider = 0u; /* Publish MSP state at 100 Hz, not every housekeeping tick. */
 #if IMU_FIFO_DIAGNOSTIC
     /* FIFO service diagnostics: maxima are reported once per second. */
     uint32_t fifo_diag_window_us = time_us_32();
@@ -1373,8 +1374,13 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #endif
 
             //gps_update();
+            // La bateria mantiene su periodo interno de 50 Hz; el planificador
+            // de telemetria se atiende a 1 kHz para no retrasar el TX CRSF.
             battery_update();
-
+            if (++msp_snapshot_divider >= 10u) {
+                msp_snapshot_divider = 0u;
+                // El snapshot completo solo alimenta MSP/Configurator: 100 Hz
+                // conserva una respuesta fluida sin reconstruirlo cada 1 ms.
             // Publicar una copia coherente y acotada para Core 1. El productor
             // nunca espera al USB y no expone punteros a estado interno.
             msp_snapshot_t msp_snapshot = {0};
@@ -1463,7 +1469,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             }
             msp_usb_publish_snapshot(&msp_snapshot);
 
-            telemetry_set_armed(esc_armed);
             if (!esc_armed) {
                 const uint32_t status_now = time_us_32();
                 if ((uint32_t)(status_now - status_diag_t0) >= 2000000u) {
@@ -1525,7 +1530,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     snprintf(status_text, sizeof(status_text), "IMUF:STALE");
                 }
             }
-            telemetry_set_status(status_text);
+                telemetry_set_status(status_text);
+            }
+            telemetry_set_armed(esc_armed);
             telemetry_update();
 #if IMU_FIFO_DIAGNOSTIC
             {
