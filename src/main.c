@@ -273,6 +273,17 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t fifo_diag_max_safety_output_us = 0u;
     uint32_t fifo_diag_max_housekeeping_us = 0u;
     uint32_t fifo_diag_max_loop_work_us = 0u;
+    uint32_t fifo_diag_max_rpm_us = 0u;
+    uint32_t fifo_diag_max_estimator_us = 0u;
+    uint32_t fifo_diag_max_attitude_us = 0u;
+    uint32_t fifo_diag_max_mixer_us = 0u;
+    uint32_t fifo_diag_max_calibration_us = 0u;
+    uint32_t fifo_diag_max_diag_report_us = 0u;
+    uint32_t fifo_diag_max_imu_safety_us = 0u;
+    uint32_t fifo_diag_max_prearm_us = 0u;
+    uint32_t fifo_diag_max_esc_management_us = 0u;
+    uint32_t fifo_diag_max_motor_output_us = 0u;
+    uint32_t fifo_diag_stage_start_us = 0u;
     uint32_t fifo_diag_protocol_start_us = 0u;
     uint32_t fifo_diag_control_start_us = 0u;
     uint32_t fifo_diag_safety_output_start_us = 0u;
@@ -561,7 +572,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
              * non-blocking DShot service has advanced. */
                 // Telemetria de RPM de los ESC para el filtro RPM: solo existe
                 // con DShot bidireccional.
-                #if DSHOT_BIDIRECTIONAL
+                #if IMU_FIFO_DIAGNOSTIC
+                fifo_diag_stage_start_us = time_us_32();
+#endif
+#if DSHOT_BIDIRECTIONAL
                 for (int m = 0; m < 4; ++m) {
                     uint32_t rpm;
                     const bool ok = dshot_get_rpm((uint8_t)m, &rpm);
@@ -577,6 +591,13 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     motor_check_reply(&mcheck, m, ok, ok ? rpm : 0, sample_us);
                 }
                 #endif
+#if IMU_FIFO_DIAGNOSTIC
+                {
+                    const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+                    if (elapsed > fifo_diag_max_rpm_us) fifo_diag_max_rpm_us = elapsed;
+                }
+                fifo_diag_stage_start_us = time_us_32();
+#endif
 #if ATTITUDE_ESTIMATION_ENABLED
                 // Estimador complementario a 500 Hz. Se promedian cuatro
                 // ciclos de control para conservar una entrada representativa.
@@ -599,8 +620,29 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     attitude_sample_count = 0u;
                 }
 #endif
+#if IMU_FIFO_DIAGNOSTIC
+                {
+                    const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+                    if (elapsed > fifo_diag_max_estimator_us) fifo_diag_max_estimator_us = elapsed;
+                }
+                fifo_diag_stage_start_us = time_us_32();
+#endif
                 attitude_update(rc_data, gyro_data, &last_attitude_cmd, dt_s);
+#if IMU_FIFO_DIAGNOSTIC
+                {
+                    const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+                    if (elapsed > fifo_diag_max_attitude_us) fifo_diag_max_attitude_us = elapsed;
+                }
+                fifo_diag_stage_start_us = time_us_32();
+#endif
                 mixer_mix(&last_attitude_cmd, &last_motor_cmd);
+#if IMU_FIFO_DIAGNOSTIC
+                {
+                    const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+                    if (elapsed > fifo_diag_max_mixer_us) fifo_diag_max_mixer_us = elapsed;
+                }
+                fifo_diag_stage_start_us = time_us_32();
+#endif
                 control_ran = true;
 
                 // Calibración del giro: solo desarmado y mientras no haya una válida
@@ -621,6 +663,12 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                         }
                     }
                 }
+#if IMU_FIFO_DIAGNOSTIC
+                {
+                    const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+                    if (elapsed > fifo_diag_max_calibration_us) fifo_diag_max_calibration_us = elapsed;
+                }
+#endif
             }
 #if IMU_FIFO_DIAGNOSTIC
             {
@@ -632,9 +680,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 
 #if IMU_FIFO_DIAGNOSTIC
         fifo_diag_safety_output_start_us = time_us_32();
+        fifo_diag_stage_start_us = time_us_32();
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
+            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu max_rpm_us=%lu max_estimator_us=%lu max_attitude_us=%lu max_mixer_us=%lu max_cal_us=%lu max_diag_report_us=%lu max_imu_safety_us=%lu max_prearm_us=%lu max_esc_mgmt_us=%lu max_motor_output_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
                 (unsigned long)(fifo_diag_now_us - fifo_diag_window_us),
                 (unsigned long)fifo_diag_service_count,
                 (unsigned long)fifo_diag_max_backlog_samples,
@@ -651,6 +700,16 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 (unsigned long)fifo_diag_max_safety_output_us,
                 (unsigned long)fifo_diag_max_housekeeping_us,
                 (unsigned long)fifo_diag_max_loop_work_us,
+                (unsigned long)fifo_diag_max_rpm_us,
+                (unsigned long)fifo_diag_max_estimator_us,
+                (unsigned long)fifo_diag_max_attitude_us,
+                (unsigned long)fifo_diag_max_mixer_us,
+                (unsigned long)fifo_diag_max_calibration_us,
+                (unsigned long)fifo_diag_max_diag_report_us,
+                (unsigned long)fifo_diag_max_imu_safety_us,
+                (unsigned long)fifo_diag_max_prearm_us,
+                (unsigned long)fifo_diag_max_esc_management_us,
+                (unsigned long)fifo_diag_max_motor_output_us,
                 (unsigned long)fifo_diag_last_control_first_sequence,
                 (unsigned long)fifo_diag_last_control_sequence,
                 (unsigned long)fifo_diag_max_service_us,
@@ -672,9 +731,24 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             fifo_diag_max_safety_output_us = 0u;
             fifo_diag_max_housekeeping_us = 0u;
             fifo_diag_max_loop_work_us = 0u;
+            fifo_diag_max_rpm_us = 0u;
+            fifo_diag_max_estimator_us = 0u;
+            fifo_diag_max_attitude_us = 0u;
+            fifo_diag_max_mixer_us = 0u;
+            fifo_diag_max_calibration_us = 0u;
+            fifo_diag_max_diag_report_us = 0u;
+            fifo_diag_max_imu_safety_us = 0u;
+            fifo_diag_max_prearm_us = 0u;
+            fifo_diag_max_esc_management_us = 0u;
+            fifo_diag_max_motor_output_us = 0u;
             fifo_diag_overflows = 0u;
             fifo_diag_service_count = 0u;
         }
+        {
+            const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+            if (elapsed > fifo_diag_max_diag_report_us) fifo_diag_max_diag_report_us = elapsed;
+        }
+        fifo_diag_stage_start_us = time_us_32();
 #endif
         const uint32_t imu_age_us = time_us_32() - last_sample_us;
         const bool imu_stale = imu_age_us > IMU_TIMEOUT_US;
@@ -706,6 +780,13 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 (unsigned long)imu_age_us);
             imu_fault_diag_prev = imu_fault;
         }
+#endif
+#if IMU_FIFO_DIAGNOSTIC
+        {
+            const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+            if (elapsed > fifo_diag_max_imu_safety_us) fifo_diag_max_imu_safety_us = elapsed;
+        }
+        fifo_diag_stage_start_us = time_us_32();
 #endif
 
         // Condiciones de armado (las mismas que usan los diagnósticos). Tras
@@ -770,6 +851,13 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             arm_diag_prev_prearm = (int)prearm;
             arm_diag_prev_esc_silent = arm_diag_esc_silent;
         }
+#endif
+#if IMU_FIFO_DIAGNOSTIC
+        {
+            const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+            if (elapsed > fifo_diag_max_prearm_us) fifo_diag_max_prearm_us = elapsed;
+        }
+        fifo_diag_stage_start_us = time_us_32();
 #endif
 
         // MSP motor test is only a disarmed output override. Core 1 never
@@ -916,6 +1004,14 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
              (pin.rc_connected && (pin.arm_switch || !pin.throttle_low)))) {
             msp_motor_test_active = false;
         }
+
+#if IMU_FIFO_DIAGNOSTIC
+        {
+            const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+            if (elapsed > fifo_diag_max_esc_management_us) fifo_diag_max_esc_management_us = elapsed;
+        }
+        fifo_diag_stage_start_us = time_us_32();
+#endif
 
         // 3. Salida a los motores. DShot se envia UNA vez por ciclo de control:
         // el bucle despierta a 8 kHz y reenviar en cada despertar cortaria la
@@ -1094,8 +1190,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 imu_fault = false;
             }
         }
-
 #if IMU_FIFO_DIAGNOSTIC
+        {
+            const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
+            if (elapsed > fifo_diag_max_motor_output_us) fifo_diag_max_motor_output_us = elapsed;
+        }
         {
             const uint32_t elapsed = time_us_32() - fifo_diag_safety_output_start_us;
             if (elapsed > fifo_diag_max_safety_output_us)
