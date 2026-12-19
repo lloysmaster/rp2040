@@ -162,7 +162,7 @@ static void consume_imu_fifo_diag_report(void)
         return;
     }
 
-    uint32_t values[109];
+    uint32_t values[141];
     memcpy(values, imu_fifo_diag_mailbox, sizeof(values));
     __atomic_store_n(&imu_fifo_diag_mailbox_state, 0u, __ATOMIC_RELEASE);
 
