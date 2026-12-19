@@ -2,7 +2,7 @@
 
 #include <math.h>
 #include <stddef.h>
-#include "pico/platform.h"
+#include "pico.h"
 #include "config/config.h"
 
 /*

@@ -252,7 +252,7 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
 #define DYNAMIC_NOTCH_ENABLED 1
 #else
-#define DYNAMIC_NOTCH_ENABLED 1
+#define DYNAMIC_NOTCH_ENABLED 0
 #endif
 #endif
 
@@ -471,7 +471,7 @@ _Static_assert(
 // 11. DEPURACION Y DIAGNOSTICO
 // ===========================================================================
 // Estadisticas del bucle por USB (solo se imprimen desarmado)
-#define LOOP_STATS_ENABLED   1
+#define LOOP_STATS_ENABLED   0
 #define LOOP_STATS_PERIOD_US 2000000u
 
 // Menu del giroscopio: cuesta ~16 % del bucle y sus printf pueden bloquear el USB
@@ -495,7 +495,7 @@ _Static_assert(
 #define ARM_DSHOT_DIAGNOSTIC_MODE 0 // 1 = RC sintetico + salidas simuladas + telemetria ESC individual
 #endif
 #ifndef ARMING_RUNTIME_DIAGNOSTIC
-#define ARMING_RUNTIME_DIAGNOSTIC 1 // 1 = registra el armado REAL por USB CDC, sin alterar la logica de vuelo
+#define ARMING_RUNTIME_DIAGNOSTIC 0 // 1 = registra el armado REAL por USB CDC, sin alterar la logica de vuelo
 #endif
 #if ARMING_RUNTIME_DIAGNOSTIC && DSHOT_BIDIRECTIONAL
 #ifndef DSHOT_DEBUG
