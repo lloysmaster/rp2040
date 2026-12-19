@@ -438,9 +438,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             fifo_diag_last_service_us = fifo_service_start_us;
 #endif
             uint32_t fifo_first_sequence = 0u;
+            uint32_t fifo_count_midpoint_us = 0u;
             const uint8_t samples_read = mpu_fifo_accumulate_samples(
                 needed, &fifo_more_samples, &fifo_overflow,
-                &fifo_available_samples, &fifo_first_sequence);
+                &fifo_available_samples, &fifo_first_sequence,
+                &fifo_count_midpoint_us);
 #if IMU_DIAG_LOOP_ENABLED
             const uint32_t fifo_service_us = time_us_32() - fifo_service_start_us;
             loop_diag_fifo_us = fifo_service_us;
@@ -482,9 +484,13 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 imu_fault = true; /* pérdida de muestras: fail-safe */
             } else {
                 if (samples_read != 0u) {
-                    const uint32_t batch_read_us = time_us_32();
                     const uint32_t sample_period_us = 1000000u / MPU_SAMPLE_HZ;
-                    const uint32_t batch_first_sample_est_us = batch_read_us -
+                    /* Anchor the FIFO sample-age estimate to the midpoint of
+                     * the FIFO_COUNT SPI transaction, not to the later end of
+                     * the FIFO data burst. The count read is bracketed in the
+                     * MPU driver to minimize timestamp uncertainty. */
+                    const uint32_t batch_first_sample_est_us =
+                        fifo_count_midpoint_us -
                         ((uint32_t)(fifo_available_samples - 1u) * sample_period_us);
                     const uint32_t batch_last_sample_est_us = batch_first_sample_est_us +
                         ((uint32_t)(samples_read - 1u) * sample_period_us);
@@ -514,9 +520,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 // nominal falsea la deriva, los angulos integrados y las ganancias I.
                 sample_us = time_us_32();
                 last_sample_us = sample_us;
-                /* FIFO has no per-packet timestamp. Estimate the timestamp
-                 * of the group's midpoint from FIFO depth and sample cadence.
-                 * Uncertainty is approximately one MPU sample period. */
+                /* FIFO has no per-packet timestamp. Estimate the group's
+                 * midpoint from FIFO_COUNT's bracketed read time and nominal
+                 * sample cadence. Residual uncertainty remains about one
+                 * MPU sample period (125 us at 8 kHz), plus sensor clock error. */
 #if IMU_DIAG_LOOP_ENABLED
                 const uint32_t group_midpoint_offset_us =
                     (group_last_sample_est_us - group_first_sample_est_us) / 2u;

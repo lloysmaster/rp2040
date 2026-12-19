@@ -582,11 +582,13 @@ uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
                                     bool *more_samples,
                                     bool *overflowed,
                                     uint8_t *available_samples,
-                                    uint32_t *first_sample_sequence)
+                                    uint32_t *first_sample_sequence,
+                                    uint32_t *fifo_count_midpoint_us)
 {
     if (more_samples != NULL) *more_samples = false;
     if (overflowed != NULL) *overflowed = false;
     if (available_samples != NULL) *available_samples = 0u;
+    if (fifo_count_midpoint_us != NULL) *fifo_count_midpoint_us = 0u;
     if (max_samples == 0u) return 0u;
 
     /* INT_STATUS se limpia al leerlo. Ante overflow, descartar el FIFO
@@ -631,7 +633,13 @@ uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
     stage_us = time_us_32();
 #endif
     uint8_t count_raw[2] = {0u, 0u};
+    const uint32_t fifo_count_read_start_us = time_us_32();
     mpu_read(MPU_REG_FIFO_COUNT_H, count_raw, 2u);
+    const uint32_t fifo_count_read_end_us = time_us_32();
+    if (fifo_count_midpoint_us != NULL) {
+        *fifo_count_midpoint_us = fifo_count_read_start_us +
+            ((fifo_count_read_end_us - fifo_count_read_start_us) / 2u);
+    }
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     g_acquisition_diag.fifo_count_total_us += time_us_32() - stage_us;
     ++g_acquisition_diag.fifo_count_calls;
