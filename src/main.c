@@ -29,6 +29,16 @@
 #define ARM_DIAG_LOG(...) ((void)0)
 #endif
 
+#if IMU_FIFO_DIAGNOSTIC
+#define IMU_FIFO_DIAG_LOG(...) do { \
+    char imu_fifo_diag_buffer[320]; \
+    int imu_fifo_diag_len = snprintf(imu_fifo_diag_buffer, sizeof(imu_fifo_diag_buffer), __VA_ARGS__); \
+    if (imu_fifo_diag_len > 0) (void)msp_usb_diag_write(imu_fifo_diag_buffer); \
+} while (0)
+#else
+#define IMU_FIFO_DIAG_LOG(...) ((void)0)
+#endif
+
 #if ARM_DSHOT_DIAGNOSTIC_MODE
 void arm_dshot_diagnostic_run(void);
 #endif
@@ -231,7 +241,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint8_t group = 0;
     bool fifo_more_samples = false;
     uint32_t housekeeping_count = 0;
-#if ARMING_RUNTIME_DIAGNOSTIC
+#if IMU_FIFO_DIAGNOSTIC
     /* FIFO service diagnostics: maxima are reported once per second. */
     uint32_t fifo_diag_window_us = time_us_32();
     uint32_t fifo_diag_last_service_us = 0u;
@@ -260,7 +270,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 
 
     while (true) {
-#if ARMING_RUNTIME_DIAGNOSTIC
+#if IMU_FIFO_DIAGNOSTIC
         const uint32_t loop_diag_now_us = time_us_32();
         const uint32_t loop_gap_us = loop_diag_now_us - fifo_diag_prev_loop_us;
         fifo_diag_prev_loop_us = loop_diag_now_us;
@@ -354,7 +364,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             bool fifo_overflow = false;
             uint8_t fifo_available_samples = 0u;
             const uint32_t pending_at_read = pending;
-#if ARMING_RUNTIME_DIAGNOSTIC
+#if IMU_FIFO_DIAGNOSTIC
             const uint32_t fifo_service_start_us = time_us_32();
             if (fifo_diag_last_service_us != 0u) {
                 const uint32_t service_gap_us =
@@ -367,7 +377,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             const uint8_t samples_read = mpu_fifo_accumulate_samples(
                 needed, &fifo_more_samples, &fifo_overflow,
                 &fifo_available_samples);
-#if ARMING_RUNTIME_DIAGNOSTIC
+#if IMU_FIFO_DIAGNOSTIC
             const uint32_t fifo_service_us = time_us_32() - fifo_service_start_us;
             if (fifo_service_us > fifo_diag_max_service_us)
                 fifo_diag_max_service_us = fifo_service_us;
@@ -494,10 +504,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             }
         }
 
-#if ARMING_RUNTIME_DIAGNOSTIC
+#if IMU_FIFO_DIAGNOSTIC
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            ARM_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
+            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
                 (unsigned long)(fifo_diag_now_us - fifo_diag_window_us),
                 (unsigned long)fifo_diag_service_count,
                 (unsigned long)fifo_diag_max_backlog_samples,
