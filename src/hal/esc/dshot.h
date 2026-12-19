@@ -52,6 +52,20 @@ bool dshot_is_armed(void);
 bool dshot_get_erpm(uint8_t motor, uint32_t *erpm);
 bool dshot_get_rpm(uint8_t motor, uint32_t *rpm);
 
+#if IMU_FIFO_DIAGNOSTIC
+typedef struct {
+    uint32_t build_us;
+    uint32_t rx_drain_us;
+    uint32_t sm_setup_us;
+    uint32_t tx_put_us;
+    uint32_t total_us;
+    uint32_t rx_words;
+    uint32_t tx_fifo_level;
+} dshot_diag_timing_t;
+/* Timing for the most recent dshot_set_throttle() call; diagnostic builds only. */
+void dshot_diag_get_last_timing(dshot_diag_timing_t *timing);
+#endif
+
 #ifdef DSHOT_DEBUG
 uint32_t dshot_get_valid_telemetry_count(uint8_t motor);
 uint32_t dshot_get_invalid_telemetry_count(uint8_t motor);
