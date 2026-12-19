@@ -409,6 +409,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #endif
                 /* The sequence range identifies the exact consumed FIFO
                  * packets; it is not a hardware timestamp or a loss counter. */
+                (void)group_first_sequence;
+                (void)group_last_sequence;
+                (void)group_first_sample_est_us;
+                (void)group_last_sample_est_us;
                 /* Cada grupo FIFO representa exactamente LOOP_DECIMATION
                  * muestras del MPU: el dt del control es el periodo del
                  * sensor, no el tiempo de servicio (que puede ser menor al
