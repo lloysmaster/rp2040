@@ -268,6 +268,16 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t fifo_diag_max_process_interval_us = 0u;
     uint32_t fifo_diag_last_sequence_gap = 0u;
     uint32_t fifo_diag_max_sequence_gap = 0u;
+    uint32_t fifo_diag_max_protocol_us = 0u;
+    uint32_t fifo_diag_max_control_us = 0u;
+    uint32_t fifo_diag_max_safety_output_us = 0u;
+    uint32_t fifo_diag_max_housekeeping_us = 0u;
+    uint32_t fifo_diag_max_loop_work_us = 0u;
+    uint32_t fifo_diag_protocol_start_us = 0u;
+    uint32_t fifo_diag_control_start_us = 0u;
+    uint32_t fifo_diag_safety_output_start_us = 0u;
+    uint32_t fifo_diag_housekeeping_start_us = 0u;
+    uint32_t fifo_diag_loop_start_us = 0u;
     bool fifo_diag_have_prev_group = false;
     uint32_t fifo_diag_overflows = 0u;
     uint32_t fifo_diag_service_count = 0u;
@@ -290,7 +300,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 
     while (true) {
 #if IMU_FIFO_DIAGNOSTIC
-        const uint32_t loop_diag_now_us = time_us_32();
+        fifo_diag_loop_start_us = time_us_32();
+        const uint32_t loop_diag_now_us = fifo_diag_loop_start_us;
         const uint32_t loop_gap_us = loop_diag_now_us - fifo_diag_prev_loop_us;
         fifo_diag_prev_loop_us = loop_diag_now_us;
         if (loop_gap_us > fifo_diag_max_loop_gap_us)
@@ -465,6 +476,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 
         /* Avanza los bursts STOP de arranque/armado/desarmado sin bloquear
          * el drenaje del FIFO del MPU ni el bucle de control. */
+#if IMU_FIFO_DIAGNOSTIC
+        fifo_diag_protocol_start_us = time_us_32();
+#endif
         dshot_service();
 
         // 0. Cambios PID recibidos por MSP: solo Core 0 toca los controladores.
@@ -531,8 +545,18 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                                    pid_cmd.kd, pid_cmd.kff);
             crsf_send_pid_ack(pid_cmd.seq, pid_cmd.axis, status);
         }
+#if IMU_FIFO_DIAGNOSTIC
+        {
+            const uint32_t elapsed = time_us_32() - fifo_diag_protocol_start_us;
+            if (elapsed > fifo_diag_max_protocol_us)
+                fifo_diag_max_protocol_us = elapsed;
+        }
+#endif
 
         if (imu_control_pending) {
+#if IMU_FIFO_DIAGNOSTIC
+            fifo_diag_control_start_us = time_us_32();
+#endif
             /* Control runs only after the FIFO has been serviced and the
              * non-blocking DShot service has advanced. */
                 // Telemetria de RPM de los ESC para el filtro RPM: solo existe
@@ -598,11 +622,19 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     }
                 }
             }
+#if IMU_FIFO_DIAGNOSTIC
+            {
+                const uint32_t elapsed = time_us_32() - fifo_diag_control_start_us;
+                if (elapsed > fifo_diag_max_control_us)
+                    fifo_diag_max_control_us = elapsed;
+            }
+#endif
 
 #if IMU_FIFO_DIAGNOSTIC
+        fifo_diag_safety_output_start_us = time_us_32();
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
+            IMU_FIFO_DIAG_LOG("[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu\r\n",
                 (unsigned long)(fifo_diag_now_us - fifo_diag_window_us),
                 (unsigned long)fifo_diag_service_count,
                 (unsigned long)fifo_diag_max_backlog_samples,
@@ -614,6 +646,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 (unsigned long)fifo_diag_max_process_interval_us,
                 (unsigned long)fifo_diag_last_sequence_gap,
                 (unsigned long)fifo_diag_max_sequence_gap,
+                (unsigned long)fifo_diag_max_protocol_us,
+                (unsigned long)fifo_diag_max_control_us,
+                (unsigned long)fifo_diag_max_safety_output_us,
+                (unsigned long)fifo_diag_max_housekeeping_us,
+                (unsigned long)fifo_diag_max_loop_work_us,
                 (unsigned long)fifo_diag_last_control_first_sequence,
                 (unsigned long)fifo_diag_last_control_sequence,
                 (unsigned long)fifo_diag_max_service_us,
@@ -630,6 +667,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             fifo_diag_max_group_interval_us = 0u;
             fifo_diag_max_process_interval_us = 0u;
             fifo_diag_max_sequence_gap = 0u;
+            fifo_diag_max_protocol_us = 0u;
+            fifo_diag_max_control_us = 0u;
+            fifo_diag_max_safety_output_us = 0u;
+            fifo_diag_max_housekeeping_us = 0u;
+            fifo_diag_max_loop_work_us = 0u;
             fifo_diag_overflows = 0u;
             fifo_diag_service_count = 0u;
         }
@@ -1053,9 +1095,20 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             }
         }
 
+#if IMU_FIFO_DIAGNOSTIC
+        {
+            const uint32_t elapsed = time_us_32() - fifo_diag_safety_output_start_us;
+            if (elapsed > fifo_diag_max_safety_output_us)
+                fifo_diag_max_safety_output_us = elapsed;
+        }
+#endif
+
         // 4. Tareas lentas (debug, bateria, telemetria): siguen a 1 kHz
         if (control_ran && ++housekeeping_count >= HOUSEKEEPING_DIV) {
             housekeeping_count = 0;
+#if IMU_FIFO_DIAGNOSTIC
+            fifo_diag_housekeeping_start_us = time_us_32();
+#endif
 
 #if ARMING_RUNTIME_DIAGNOSTIC && DSHOT_BIDIRECTIONAL
             /*
@@ -1268,10 +1321,24 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             }
             telemetry_set_status(status_text);
             telemetry_update();
-
+#if IMU_FIFO_DIAGNOSTIC
+            {
+                const uint32_t elapsed = time_us_32() - fifo_diag_housekeeping_start_us;
+                if (elapsed > fifo_diag_max_housekeeping_us)
+                    fifo_diag_max_housekeeping_us = elapsed;
+            }
+#endif
                     }
 
         
+#if IMU_FIFO_DIAGNOSTIC
+        {
+            const uint32_t elapsed = time_us_32() - fifo_diag_loop_start_us;
+            if (elapsed > fifo_diag_max_loop_work_us)
+                fifo_diag_max_loop_work_us = elapsed;
+        }
+#endif
+
         /* Sleep until the next scheduled FIFO service. DRDY may wake us
          * earlier, but it never advances or blocks the acquisition schedule. */
         if (!fifo_more_samples) {
