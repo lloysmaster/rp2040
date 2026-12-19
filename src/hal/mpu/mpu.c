@@ -311,6 +311,8 @@ static uint8_t g_accel_count;
 static int16_t g_accel_last[3];
 static float g_avg_gyro[3];   // último promedio, en ejes del sensor y sin sesgo restado
 static uint8_t g_sum_count;
+/* Monotonic index of FIFO packets consumed since FIFO initialization. */
+static uint32_t g_fifo_sample_sequence;
 
 void __not_in_flash_func(mpu_accumulate_gyro)(void) {
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
@@ -573,12 +575,14 @@ void mpu_enable_fifo(void)
     g_accel_sum[0] = g_accel_sum[1] = g_accel_sum[2] = 0;
     g_sum_count = 0u;
     g_accel_count = 0u;
+    g_fifo_sample_sequence = 0u;
 }
 
 uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
                                     bool *more_samples,
                                     bool *overflowed,
-                                    uint8_t *available_samples)
+                                    uint8_t *available_samples,
+                                    uint32_t *first_sample_sequence)
 {
     if (more_samples != NULL) *more_samples = false;
     if (overflowed != NULL) *overflowed = false;
@@ -652,6 +656,8 @@ uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
     if (available > 18u) available = 18u;
 
     if (available != 0u) {
+        if (first_sample_sequence != NULL)
+            *first_sample_sequence = g_fifo_sample_sequence;
         uint8_t raw[18u * MPU_FIFO_PACKET_SIZE];
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
         stage_us = time_us_32();
@@ -673,6 +679,7 @@ uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
             }
             ++g_accel_count;
             ++g_sum_count;
+            ++g_fifo_sample_sequence;
         }
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
         g_acquisition_diag.fifo_decode_total_us += time_us_32() - stage_us;
