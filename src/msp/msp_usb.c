@@ -122,10 +122,10 @@ static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
 static volatile uint32_t diag_usb_write_index;
 static volatile uint32_t diag_usb_read_index;
-static uint32_t imu_fifo_diag_mailbox[45];
+static uint32_t imu_fifo_diag_mailbox[109];
 static volatile uint32_t imu_fifo_diag_mailbox_state;
 
-bool msp_usb_diag_publish_imu_fifo(const uint32_t values[45])
+bool msp_usb_diag_publish_imu_fifo(const uint32_t values[109])
 {
     if (values == NULL) return false;
     uint32_t expected = 0u;
@@ -162,7 +162,7 @@ static void consume_imu_fifo_diag_report(void)
         return;
     }
 
-    uint32_t values[45];
+    uint32_t values[109];
     memcpy(values, imu_fifo_diag_mailbox, sizeof(values));
     __atomic_store_n(&imu_fifo_diag_mailbox_state, 0u, __ATOMIC_RELEASE);
 
@@ -194,6 +194,23 @@ static void consume_imu_fifo_diag_report(void)
         (unsigned long)values[44]);
     if (length > 0 && (size_t)length < sizeof(report)) {
         (void)msp_usb_diag_write(report);
+    }
+
+    /* Format the eight slowest iterations on Core 1, not the control core. */
+    for (uint32_t sample = 0u; sample < 8u; ++sample) {
+        const uint32_t base = 45u + sample * 8u;
+        const uint32_t total_us = values[base];
+        if (total_us == 0u) continue;
+        char sample_line[192];
+        const int sample_length = snprintf(sample_line, sizeof(sample_line),
+            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu flags=0x%02lx\\r\\n",
+            (unsigned long)(sample + 1u), (unsigned long)total_us,
+            (unsigned long)values[base + 1u], (unsigned long)values[base + 2u],
+            (unsigned long)values[base + 3u], (unsigned long)values[base + 4u],
+            (unsigned long)values[base + 5u], (unsigned long)values[base + 6u],
+            (unsigned long)values[base + 7u]);
+        if (sample_length > 0 && (size_t)sample_length < sizeof(sample_line))
+            (void)msp_usb_diag_write(sample_line);
     }
 }
 
