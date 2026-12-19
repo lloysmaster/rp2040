@@ -801,7 +801,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #if IMU_FIFO_DIAGNOSTIC
         const uint32_t fifo_diag_now_us = time_us_32();
         if ((uint32_t)(fifo_diag_now_us - fifo_diag_window_us) >= 1000000u) {
-            uint32_t fifo_diag_values[389] = {
+            static uint32_t fifo_diag_values[389];
+            const uint32_t fifo_diag_values_init[389] = {
                 fifo_diag_now_us - fifo_diag_window_us,
                 fifo_diag_service_count,
                 fifo_diag_max_backlog_samples,
@@ -848,6 +849,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                 fifo_diag_total_motor_output_us,
                 fifo_diag_total_esc_management_us
             };
+            memcpy(fifo_diag_values, fifo_diag_values_init, sizeof(fifo_diag_values));
             for (uint32_t sample = 0u; sample < IMU_FIFO_LOOP_SAMPLE_COUNT; ++sample) {
                 const uint32_t base = 45u + sample * 43u;
                 const imu_fifo_loop_sample_t *entry = &fifo_diag_loop_samples[sample];
