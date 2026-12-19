@@ -42,9 +42,14 @@ static bool s_armed;
 
 #if IMU_FIFO_DIAGNOSTIC
 static dshot_diag_timing_t s_diag_last_timing;
+static dshot_rx_diag_timing_t s_diag_last_rx_timing;
 void dshot_diag_get_last_timing(dshot_diag_timing_t *timing)
 {
     if (timing != NULL) *timing = s_diag_last_timing;
+}
+void dshot_diag_get_last_rx_timing(dshot_rx_diag_timing_t *timing)
+{
+    if (timing != NULL) *timing = s_diag_last_rx_timing;
 }
 #endif
 
@@ -184,6 +189,9 @@ static uint8_t dshot_drain_rx(uint8_t motor)
 #endif
         }
 
+#if IMU_FIFO_DIAGNOSTIC
+        const uint32_t levels_start_us = time_us_32();
+#endif
         uint32_t raw = 0u;
         if (!dshot_samples_to_levels(w, &raw)) {
 #ifdef DSHOT_DEBUG
@@ -191,6 +199,10 @@ static uint8_t dshot_drain_rx(uint8_t motor)
 #endif
             raw = 0u;               /* se contara como invalida al decodificar */
         }
+#if IMU_FIFO_DIAGNOSTIC
+        s_diag_last_rx_timing.levels_us += time_us_32() - levels_start_us;
+        ++s_diag_last_rx_timing.frames;
+#endif
 
         s_rx_raw[motor] = raw;
         s_rx_valid[motor] = true;
@@ -773,7 +785,15 @@ bool dshot_get_erpm(uint8_t motor, uint32_t *erpm)
         return false;
     }
 
-    dshot_drain_rx(motor);
+#if IMU_FIFO_DIAGNOSTIC
+    s_diag_last_rx_timing = (dshot_rx_diag_timing_t){0};
+    const uint32_t drain_start_us = time_us_32();
+#endif
+    const uint8_t drained_words = dshot_drain_rx(motor);
+#if IMU_FIFO_DIAGNOSTIC
+    s_diag_last_rx_timing.drain_us = time_us_32() - drain_start_us;
+    s_diag_last_rx_timing.words = drained_words;
+#endif
 
     if (!s_rx_valid[motor]) {
         return false;
@@ -782,7 +802,14 @@ bool dshot_get_erpm(uint8_t motor, uint32_t *erpm)
     const uint32_t raw = s_rx_raw[motor];
     s_rx_valid[motor] = false;
 
-    if (!dshot_decode_erpm_word(motor, raw, erpm)) {
+#if IMU_FIFO_DIAGNOSTIC
+    const uint32_t decode_start_us = time_us_32();
+#endif
+    const bool decoded = dshot_decode_erpm_word(motor, raw, erpm);
+#if IMU_FIFO_DIAGNOSTIC
+    s_diag_last_rx_timing.decode_us = time_us_32() - decode_start_us;
+#endif
+    if (!decoded) {
 #ifdef DSHOT_DEBUG
         ++s_invalid_count[motor];
 #endif
