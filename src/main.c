@@ -273,23 +273,12 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #endif
     char status_text[16] = "NO CALIB";
 
-    /* Activar y vaciar FIFO después de la inicialización de periféricos,
-     * justo antes del bucle: no acumular muestras sin atender durante el boot. */
-    mpu_enable_fifo();
-    /* DRDY is diagnostic only. FIFO_COUNT is the acquisition source of truth.
-     * Poll at the control cadence; never gate sensor reads on IRQ edge counts. */
+    /* Direct DRDY acquisition: FIFO remains disabled. */
     uint32_t drdy_seen = drdy_count;
     uint32_t next_fifo_poll_us = time_us_32() + TARGET_LOOP_US;
+    uint32_t last_control_sample_us = time_us_32();
     uint8_t group = 0;
     bool fifo_more_samples = false;
-    /* FIFO-consumption sequence, not a hardware timestamp. */
-    uint32_t group_first_sequence = 0u;
-    uint32_t group_last_sequence = 0u;
-    uint32_t group_first_sample_est_us = 0u;
-    uint32_t group_last_sample_est_us = 0u;
-    uint32_t housekeeping_count = 0;
-    uint8_t msp_snapshot_divider = 0u; /* Publish MSP state at 100 Hz, not every housekeeping tick. */
-    bool msp_snapshot_pending = false;
 #if IMU_DIAG_LOOP_ENABLED
     /* FIFO service diagnostics: maxima are reported once per second. */
     uint32_t fifo_diag_window_us = time_us_32();
@@ -419,182 +408,64 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         uint32_t loop_diag_esc_management_us = 0u, loop_diag_motor_output_us = 0u;
 #endif
 
-        // 2. Procesar datos del MPU (Acelerómetro y Giroscopio)
+        // 2. Adquisición directa por DRDY: sin FIFO, sin polling de FIFO_COUNT.
+        // DRDY puede ocurrir a 8 kHz; el flag coalesce y el control lee la
+        // muestra más reciente a su cadencia de 2 kHz, como la versión estable.
         const uint32_t pending = drdy_count - drdy_seen;
-        const uint8_t needed = (uint8_t)(LOOP_DECIMATION - group);
-        const uint32_t poll_now_us = time_us_32();
-        const bool fifo_poll_due = (int32_t)(poll_now_us - next_fifo_poll_us) >= 0;
-
-        /*
-         * El FIFO se consulta por tiempo, no por cantidad de IRQ DRDY.
-         * Una interrupcion perdida/coalescida no debe impedir leer muestras
-         * que ya estan disponibles en FIFO_COUNT. Si hay backlog, se drena
-         * inmediatamente en iteraciones sucesivas.
-         */
-        if (fifo_poll_due || fifo_more_samples) {
-            if (fifo_poll_due) {
-
-#if IMU_DIAG_LOOP_ENABLED
-            const uint32_t poll_lateness_us = poll_now_us - next_fifo_poll_us;
-            if (poll_lateness_us > fifo_diag_max_fifo_poll_lateness_us)
-                fifo_diag_max_fifo_poll_lateness_us = poll_lateness_us;
-#endif
-            next_fifo_poll_us += TARGET_LOOP_US;
-        }
-            bool fifo_overflow = false;
-            uint8_t fifo_available_samples = 0u;
-            const uint32_t pending_at_read = pending;
-#if IMU_DIAG_LOOP_ENABLED
-            const uint32_t fifo_service_start_us = time_us_32();
-            if (fifo_diag_last_service_us != 0u) {
-                const uint32_t service_gap_us =
-                    fifo_service_start_us - fifo_diag_last_service_us;
-                if (service_gap_us > fifo_diag_max_service_gap_us)
-                    fifo_diag_max_service_gap_us = service_gap_us;
-            }
-            fifo_diag_last_service_us = fifo_service_start_us;
-#endif
-            uint32_t fifo_first_sequence = 0u;
-            uint32_t fifo_count_midpoint_us = 0u;
-            const uint8_t samples_read = mpu_fifo_accumulate_samples(
-                needed, &fifo_more_samples, &fifo_overflow,
-                &fifo_available_samples, &fifo_first_sequence,
-                &fifo_count_midpoint_us);
-#if IMU_DIAG_LOOP_ENABLED
-            const uint32_t fifo_service_us = time_us_32() - fifo_service_start_us;
-            loop_diag_fifo_us = fifo_service_us;
-            loop_diag_flags |= 1u;
-            if (fifo_service_us > fifo_diag_max_service_us)
-                fifo_diag_max_service_us = fifo_service_us;
-            fifo_diag_total_service_us += fifo_service_us;
-            if (fifo_available_samples > fifo_diag_max_backlog_samples)
-                fifo_diag_max_backlog_samples = fifo_available_samples;
-            if (samples_read > fifo_diag_max_read_samples)
-                fifo_diag_max_read_samples = samples_read;
-            ++fifo_diag_service_count;
-            if (fifo_overflow) ++fifo_diag_overflows;
-#endif
-            /* Solo para diagnostico: DRDY ya no gobierna la adquisicion. */
+        if (data_ready) {
+            data_ready = false;
+            const uint32_t acquisition_start_us = time_us_32();
+            mpu_read_imu_fixed(accel_data, gyro_data);
+            sample_us = time_us_32();
+            const uint32_t acquisition_us = sample_us - acquisition_start_us;
+            last_sample_us = sample_us;
             drdy_seen = drdy_count;
+            msp_convert_raw_imu(accel_data, gyro_data, msp_raw_imu);
 
-            if (fifo_overflow) {
-                group = 0u;
-                group_first_sequence = 0u;
-                group_last_sequence = 0u;
-                group_first_sample_est_us = 0u;
-                group_last_sample_est_us = 0u;
-#if ATTITUDE_ESTIMATION_ENABLED
-                attitude_sample_count = 0u;
-                attitude_estimate_dt_sum = 0.0f;
-                for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                    attitude_estimate_accel_sum[axis] = 0;
-                    attitude_estimate_gyro_sum[axis] = 0;
-                }
-#endif
-#if ARMING_RUNTIME_DIAGNOSTIC
-                ARM_DIAG_LOG("[IMU FAULT EVENT] reason=FIFO_OVERFLOW pending=%lu samples_read=%u group=%u drdy=%lu seen=%lu\r\n",
-                    (unsigned long)pending_at_read, (unsigned)samples_read,
-                    (unsigned)group, (unsigned long)drdy_count,
-                    (unsigned long)drdy_seen);
-#endif
-                imu_fault_reason = 1u; /* FIFO_OVERFLOW */
-                imu_fault = true; /* pérdida de muestras: fail-safe */
-            } else {
-                if (samples_read != 0u) {
-                    const uint32_t sample_period_us = 1000000u / MPU_SAMPLE_HZ;
-                    /* Anchor the FIFO sample-age estimate to the midpoint of
-                     * the FIFO_COUNT SPI transaction, not to the later end of
-                     * the FIFO data burst. The count read is bracketed in the
-                     * MPU driver to minimize timestamp uncertainty. */
-                    const uint32_t batch_first_sample_est_us =
-                        fifo_count_midpoint_us -
-                        ((uint32_t)(fifo_available_samples - 1u) * sample_period_us);
-                    const uint32_t batch_last_sample_est_us = batch_first_sample_est_us +
-                        ((uint32_t)(samples_read - 1u) * sample_period_us);
-                    if (group == 0u) {
-                        group_first_sequence = fifo_first_sequence;
-                        group_first_sample_est_us = batch_first_sample_est_us;
-                    }
-                    group_last_sequence = fifo_first_sequence + samples_read - 1u;
-                    group_last_sample_est_us = batch_last_sample_est_us;
-                }
-                group = (uint8_t)(group + samples_read);
-                /* If no full packet was visible yet, retain the partial
-                 * control group and retry at the next timed FIFO poll. */
-                if (samples_read == 0u) {
-                    fifo_more_samples = false;
-                }
-            }
-
-            control_due = !fifo_overflow &&
-                          group >= LOOP_DECIMATION;
-            if (control_due) {
-                group = (uint8_t)(group - LOOP_DECIMATION);
-                mpu_take_averaged_imu_fixed(accel_data, gyro_data);
-                msp_convert_raw_imu(accel_data, gyro_data, msp_raw_imu);
-
-                // Paso de integracion real entre ciclos de control: dar por hecho el
-                // nominal falsea la deriva, los angulos integrados y las ganancias I.
-                sample_us = time_us_32();
-                last_sample_us = sample_us;
-                /* FIFO has no per-packet timestamp. Estimate the group's
-                 * midpoint from FIFO_COUNT's bracketed read time and nominal
-                 * sample cadence. Residual uncertainty remains about one
-                 * MPU sample period (125 us at 8 kHz), plus sensor clock error. */
-#if IMU_DIAG_LOOP_ENABLED
-                const uint32_t group_midpoint_offset_us =
-                    (group_last_sample_est_us - group_first_sample_est_us) / 2u;
-                const uint32_t group_midpoint_est_us =
-                    group_first_sample_est_us + group_midpoint_offset_us;
-                const uint32_t control_data_age_est_us =
-                    sample_us - group_midpoint_est_us;
-                if (control_data_age_est_us > fifo_diag_max_control_age_us)
-                    fifo_diag_max_control_age_us = control_data_age_est_us;
-                fifo_diag_last_control_first_sequence = group_first_sequence;
-                fifo_diag_last_control_sequence = group_last_sequence;
-
-                if (fifo_diag_have_prev_group) {
-                    fifo_diag_last_group_interval_us =
-                        group_midpoint_est_us - fifo_diag_prev_group_midpoint_us;
-                    if (fifo_diag_last_group_interval_us > fifo_diag_max_group_interval_us)
-                        fifo_diag_max_group_interval_us = fifo_diag_last_group_interval_us;
-                    fifo_diag_last_process_interval_us =
-                        sample_us - fifo_diag_prev_group_process_us;
-                    if (fifo_diag_last_process_interval_us > fifo_diag_max_process_interval_us)
-                        fifo_diag_max_process_interval_us = fifo_diag_last_process_interval_us;
-                    /* Zero means contiguous groups; nonzero counts missing FIFO packets. */
-                    fifo_diag_last_sequence_gap =
-                        group_first_sequence - (fifo_diag_prev_group_last_sequence + 1u);
-                    if (fifo_diag_last_sequence_gap > fifo_diag_max_sequence_gap)
-                        fifo_diag_max_sequence_gap = fifo_diag_last_sequence_gap;
-                } else {
-                    fifo_diag_last_group_interval_us = 0u;
-                    fifo_diag_last_process_interval_us = 0u;
-                    fifo_diag_last_sequence_gap = 0u;
-                    fifo_diag_have_prev_group = true;
-                }
-                fifo_diag_prev_group_midpoint_us = group_midpoint_est_us;
-                fifo_diag_prev_group_process_us = sample_us;
-                fifo_diag_prev_group_last_sequence = group_last_sequence;
-#endif
-                /* The sequence range identifies the exact consumed FIFO
-                 * packets; it is not a hardware timestamp or a loss counter. */
-                (void)group_first_sequence;
-                (void)group_last_sequence;
-                (void)group_first_sample_est_us;
-                (void)group_last_sample_est_us;
-                /* Cada grupo FIFO representa exactamente LOOP_DECIMATION
-                 * muestras del MPU: el dt del control es el periodo del
-                 * sensor, no el tiempo de servicio (que puede ser menor al
-                 * drenar una cola acumulada). */
+            dt_s = (float)(sample_us - last_control_sample_us) * 1.0e-6f;
+            last_control_sample_us = sample_us;
+            if (dt_s <= 0.0f || dt_s > LOOP_MAX_DT_S)
                 dt_s = NOMINAL_LOOP_DT_S;
-                imu_control_pending = true;
 
-                
-
+#if IMU_DIAG_LOOP_ENABLED
+            loop_diag_fifo_us = acquisition_us;
+            loop_diag_flags |= 1u;
+            if (acquisition_us > fifo_diag_max_service_us)
+                fifo_diag_max_service_us = acquisition_us;
+            fifo_diag_total_service_us += acquisition_us;
+            ++fifo_diag_service_count;
+            if (pending > fifo_diag_max_backlog_samples)
+                fifo_diag_max_backlog_samples = pending;
+            if (fifo_diag_last_service_us != 0u) {
+                const uint32_t interval = sample_us - fifo_diag_last_service_us;
+                if (interval > fifo_diag_max_service_gap_us)
+                    fifo_diag_max_service_gap_us = interval;
+                fifo_diag_last_group_interval_us = interval;
+                if (interval > fifo_diag_max_group_interval_us)
+                    fifo_diag_max_group_interval_us = interval;
+                fifo_diag_last_process_interval_us = interval;
+                if (interval > fifo_diag_max_process_interval_us)
+                    fifo_diag_max_process_interval_us = interval;
             }
-
+            fifo_diag_last_service_us = sample_us;
+            fifo_diag_last_control_first_sequence = drdy_count;
+            fifo_diag_last_control_sequence = drdy_count;
+            fifo_diag_last_sequence_gap = pending > 1u ? pending - 1u : 0u;
+            if (fifo_diag_last_sequence_gap > fifo_diag_max_sequence_gap)
+                fifo_diag_max_sequence_gap = fifo_diag_last_sequence_gap;
+            fifo_diag_prev_group_process_us = sample_us;
+            fifo_diag_prev_group_midpoint_us = sample_us;
+            fifo_diag_prev_group_last_sequence = drdy_count;
+            fifo_diag_have_prev_group = true;
+#endif
+#if IMU_DIAG_AGE_ENABLED
+            ++fifo_age_group_count;
+#endif
+            control_due = true;
+            imu_control_pending = true;
+            fifo_more_samples = false;
         }
+        (void)pending;
 
         /* Avanza los bursts STOP de arranque/armado/desarmado sin bloquear
          * el drenaje del FIFO del MPU ni el bucle de control. */
@@ -1442,7 +1313,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
             if (resync_imu) {
                 resync_imu = false;
                 drdy_seen = drdy_count;
-                mpu_enable_fifo(); /* discard samples accumulated during blocking operation */
+
                 fifo_more_samples = false;
                 group = 0;
                 last_sample_us = time_us_32();
@@ -1828,8 +1699,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         }
 #endif
 
-        /* Sleep until the next scheduled FIFO service. DRDY may wake us
-         * earlier, but it never advances or blocks the acquisition schedule. */
+        /* Keep the established 2 kHz absolute cadence; DRDY may wake WFE early. */
         if (!fifo_more_samples) {
             /* DRDY can wake WFE at 8 kHz. Ignore those early wakeups here so
              * the rest of the main loop still runs at the scheduled cadence. */
