@@ -33,6 +33,32 @@ bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
                                 uint16_t *ff_limit, bool *iterm_relax_enabled,
                                 uint16_t *iterm_relax_rate_dhz,
                                 uint16_t *i_gain_boost_milli);
+/* Runtime MSP tuning: per-axis FF gain/cap and I-term Relax mask/threshold. */
+bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
+                                 const uint16_t ff_limit[3],
+                                 uint8_t iterm_relax_mask,
+                                 uint16_t iterm_relax_rate_dhz);
+
+typedef struct {
+    uint32_t accel_input_us, accel_correction_us;
+    uint32_t quaternion_us, euler_us;
+} attitude_estimator_timing_t;
+
+void attitude_get_estimator_timing(attitude_estimator_timing_t *timing);
+
+typedef struct {
+    uint32_t rpm_update_us, rpm_apply_us;
+    uint32_t sdft_push_us, sdft_scan_us;
+    uint32_t sdft_bins_us, sdft_interp_us, sdft_other_us;
+    uint32_t gyro_filter_us, pid_us, rates_us;
+} attitude_loop_timing_t;
+
+/* Populated only when CONTROL_LOOP_DIAGNOSTIC_MODE or IMU_FIFO_DIAGNOSTIC is enabled. */
+void attitude_get_loop_timing(attitude_loop_timing_t *timing);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+/* Diagnostic-only A/B switch; never present in flight builds. */
+void attitude_set_diagnostic_dynamic_notch_enabled(bool enabled);
+#endif
 
 void attitude_init(void);
 void attitude_set_mode(flight_mode_t mode);

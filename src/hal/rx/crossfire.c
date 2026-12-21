@@ -378,9 +378,9 @@ bool crsf_update(void) {
     }
 
     /*
-     * The ESP32 receiver keeps sending RC_CHANNELS during its ESP-NOW failsafe.
-     * Fresh RC frames alone therefore do not prove that the transmitter link is
-     * alive. Require recent LINK_STATISTICS with nonzero uplink link quality.
+     * RC_CHANNELS pueden seguir llegando durante el failsafe del receptor
+     * (por ejemplo, ESP-NOW) aunque ya no exista enlace real con la emisora.
+     * Exigir tambien LINK_STATISTICS reciente y calidad de enlace > 0.
      */
     const uint32_t now = time_us_32();
     const bool rc_fresh =

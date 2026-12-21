@@ -54,6 +54,15 @@ static bool request_v1(uint8_t cmd, const uint8_t *p, uint8_t len)
     return host_tx_len != 0;
 }
 
+static bool request_v2(uint16_t cmd, const uint8_t *p, uint16_t len)
+{
+    uint8_t f[64];
+    const uint16_t n = build_v2(f, cmd, p, len);
+    host_tx_len = 0u;
+    msp_parser_feed(&parser, f, n, on_msp_request, NULL);
+    return host_tx_len != 0u;
+}
+
 /* Valida la trama de respuesta v1 y devuelve el payload. */
 static const uint8_t *reply_v1(uint8_t cmd, uint8_t *len_out, bool *error)
 {
@@ -452,6 +461,65 @@ static void test_pid_tuning_read_commands(void)
     CHECK(err && len == 0u, "SIMPLIFIED_TUNING debe rechazar payload");
 }
 
+static void test_msp2_pid_tuning_setter(void)
+{
+    uint8_t len;
+    bool err;
+    uint8_t payload[16] = {
+        1u, 0x03u, 50u, 0u,       /* schema, relax R/P, 5.0 rad/s */
+        250u, 0u, 200u, 0u,       /* roll FF gain 0.25, cap 200 */
+        250u, 0u, 200u, 0u,       /* pitch */
+        120u, 0u, 120u, 0u        /* yaw */
+    };
+    uint8_t values[16] = {0};
+    msp_parser_init(&parser);
+    publish(false, 0u);
+
+    CHECK(request_v2(0x3013u, payload, sizeof(payload)),
+          "RP2040_SET_PID_TUNING sin respuesta");
+    CHECK(host_tx_len == 9u && host_tx[2] == '>' &&
+          host_tx[4] == 0x13u && host_tx[5] == 0x30u &&
+          host_tx[6] == 0u && host_tx[7] == 0u,
+          "RP2040_SET_PID_TUNING ACK framing");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u) == host_tx[8],
+          "RP2040_SET_PID_TUNING ACK CRC");
+    CHECK(msp_usb_take_pid_tuning(values), "PID tuning mailbox no publicado");
+    CHECK(memcmp(values, payload, sizeof(payload)) == 0,
+          "PID tuning mailbox no coincide con el payload");
+    CHECK(!msp_usb_take_pid_tuning(values), "PID tuning mailbox no se consumió");
+
+    payload[0] = 2u; /* schema desconocido */
+    CHECK(request_v2(0x3013u, payload, sizeof(payload)),
+          "PID tuning schema inválido sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar schema desconocido");
+    payload[0] = 1u;
+    payload[1] = 0x80u; /* máscara inválida */
+    CHECK(request_v2(0x3013u, payload, sizeof(payload)),
+          "PID tuning mask inválida sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar máscara fuera de rango");
+    payload[1] = 0x03u;
+    payload[2] = 0u; payload[3] = 0u; /* threshold 0 */
+    CHECK(request_v2(0x3013u, payload, sizeof(payload)),
+          "PID tuning threshold inválido sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar threshold cero");
+    payload[2] = 50u;
+    payload[4] = 0xFFu; payload[5] = 0xFFu; /* FF gain fuera de rango */
+    CHECK(request_v2(0x3013u, payload, sizeof(payload)),
+          "PID tuning FF gain inválido sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar FF gain fuera de rango");
+    payload[4] = 250u; payload[5] = 0u;
+    payload[6] = 0u; payload[7] = 0u; /* cap cero */
+    CHECK(request_v2(0x3013u, payload, sizeof(payload)),
+          "PID tuning FF cap inválido sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar FF cap cero");
+
+    payload[6] = 200u; payload[7] = 0u;
+    latest_snapshot.armed = true;
+    CHECK(request_v2(0x3013u, payload, sizeof(payload)),
+          "PID tuning armado sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar cambios estando armado");
+}
+
 static void test_msp_set_motor(void)
 {
     uint8_t len;
@@ -530,6 +598,7 @@ int main(void)
     test_analog_rssi();
     test_rc_tuning();
     test_pid_tuning_read_commands();
+    test_msp2_pid_tuning_setter();
     test_msp_set_motor();
     if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
     printf("%d fallo(s)\n", failures);

@@ -1,0 +1,335 @@
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+#define pid_t fc_pid_t
+#include "control/pid.h"
+#undef pid_t
+#include "config/config.h"
+
+#define AXES 3u
+#define ITERATIONS 250000u
+#define BLOCK_SAMPLES 1000u
+#define BLOCK_COUNT (ITERATIONS / BLOCK_SAMPLES)
+#define NOMINAL_DT_S (1.0f / (float)LOOP_FREQ_HZ)
+
+static float sample_dt_s(uint32_t n)
+{
+    /* Deterministic +/-5 us jitter around the firmware's nominal 500 us. */
+    const int32_t dt_us = 500 + (int32_t)(n % 11u) - 5;
+    return (float)dt_us * 1.0e-6f;
+}
+
+typedef struct {
+    const char *name;
+    float kp[AXES], ki[AXES], kd[AXES], kff[AXES];
+    float max_output[AXES], max_i[AXES], max_ff[AXES];
+    int relax;
+    float relax_rate;
+    float i_boost;
+    unsigned pattern;
+} scenario_t;
+
+typedef struct {
+    double elapsed_ms;
+    double block_min_ms, block_max_ms, block_mean_ms, block_stddev_ms;
+    double block_p95_ms, block_p99_ms;
+    double output_sum;
+    double output_sq_sum;
+    double p_sq_sum, i_sq_sum, d_sq_sum, ff_sq_sum;
+    double reconstruction_error_sq_sum;
+    float reconstruction_error_abs_max;
+    float p_abs_max, i_abs_max, d_abs_max, ff_abs_max;
+    float output_min;
+    float output_max;
+    uint32_t output_clamps;
+    uint32_t non_finite;
+    uint32_t state_non_finite;
+    uint32_t changed_outputs;
+    float last_output[AXES];
+} result_t;
+
+static double now_ns(void)
+{
+#ifdef _WIN32
+    LARGE_INTEGER counter, frequency;
+    QueryPerformanceCounter(&counter);
+    QueryPerformanceFrequency(&frequency);
+    return (double)counter.QuadPart * 1.0e9 / (double)frequency.QuadPart;
+#else
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec * 1.0e9 + (double)ts.tv_nsec;
+#endif
+}
+
+static uint32_t rng_state = 0x6D2B79F5u;
+
+static uint32_t next_u32(void)
+{
+    /* Fixed-seed xorshift: same input sequence on every run/platform. */
+    uint32_t x = rng_state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    rng_state = x;
+    return x;
+}
+
+static int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/*
+ * Inputs are deliberately quantized to Q16.16 before entering the production
+ * PID routine, matching the firmware's gyro measurement representation.
+ */
+static void make_inputs(unsigned pattern, uint32_t n, unsigned axis,
+                        float *setpoint, float *measurement, q16_16 *measurement_q)
+{
+    int32_t m_q = 0;
+    int32_t sp_milli = 0;
+    const int32_t phase = (int32_t)((n + axis * 173u) % 2000u);
+
+    switch (pattern) {
+    case 0: /* quiet / zero error */
+        m_q = (int32_t)(axis * 11u);
+        sp_milli = 0;
+        break;
+    case 1: /* small quantized disturbances */
+        m_q = (int32_t)(next_u32() % 1311u) - 655;
+        sp_milli = (int32_t)(next_u32() % 21u) - 10;
+        break;
+    case 2: /* wide gyro and setpoint range */
+        m_q = (int32_t)(next_u32() % 655361u) - 327680;
+        sp_milli = (int32_t)(next_u32() % 12001u) - 6000;
+        break;
+    case 3: /* deterministic oscillation */
+        m_q = ((phase < 1000) ? phase : (1999 - phase)) * 180 - 90000;
+        sp_milli = ((phase < 1000) ? 1 : -1) * (int32_t)(axis + 1u) * 2500;
+        break;
+    case 4: /* abrupt RC setpoint steps to exercise FF and I-term relax */
+        m_q = (int32_t)(next_u32() % 32769u) - 16384;
+        sp_milli = ((n / 200u) & 1u) ? 1000 : -1000;
+        break;
+    case 5: /* sustained error to exercise I-term and output limiting */
+        m_q = (int32_t)(axis + 1u) * 2500;
+        sp_milli = (axis == 1u) ? -20000 : 20000;
+        break;
+    default:
+        m_q = (int32_t)(next_u32() % 262145u) - 131072;
+        sp_milli = (int32_t)(next_u32() % 16001u) - 8000;
+        break;
+    }
+
+    m_q = clamp_i32(m_q, -1310720, 1310720); /* +/-20 rad/s */
+    *measurement_q = (q16_16)m_q;
+    *measurement = (float)m_q * (1.0f / 65536.0f);
+    *setpoint = (float)sp_milli * 0.001f;
+}
+
+static void init_axis(fc_pid_t *pid, const scenario_t *s, unsigned axis)
+{
+    pid_init(pid, s->kp[axis], s->ki[axis], s->kd[axis],
+             s->max_output[axis], s->max_i[axis]);
+    pid_set_ff(pid, s->kff[axis], s->max_ff[axis]);
+    pid_set_iterm_relax(pid, s->relax != 0, s->relax_rate);
+    pid_set_i_gain_boost(pid, s->i_boost);
+}
+
+static void sort_doubles(double *values, unsigned count)
+{
+    for (unsigned i = 1; i < count; ++i) {
+        const double value = values[i];
+        unsigned j = i;
+        while (j > 0u && values[j - 1u] > value) {
+            values[j] = values[j - 1u];
+            --j;
+        }
+        values[j] = value;
+    }
+}
+
+static result_t run_scenario(const scenario_t *s)
+{
+    fc_pid_t pids[AXES];
+    result_t r = {0};
+    r.output_min = INFINITY;
+    r.output_max = -INFINITY;
+    for (unsigned a = 0; a < AXES; ++a) init_axis(&pids[a], s, a);
+
+    /* Warm up math/runtime paths; do not include this in reported time. */
+    for (uint32_t n = 0; n < 10000u; ++n) {
+        const float dt_s = sample_dt_s(n);
+        const float d_scale_hz = 1.0f / dt_s; /* shared by all three axes */
+        for (unsigned a = 0; a < AXES; ++a) {
+            float sp, measurement;
+            q16_16 mq;
+            make_inputs(s->pattern, n, a, &sp, &measurement, &mq);
+            (void)pid_update_fixed(&pids[a], sp, measurement, mq, dt_s, d_scale_hz);
+        }
+    }
+    for (unsigned a = 0; a < AXES; ++a) {
+        pid_reset(&pids[a]);
+        /* pid_reset clears the runtime I-gain multiplier; restore scenario config. */
+        pid_set_i_gain_boost(&pids[a], s->i_boost);
+    }
+
+    double block_ms[BLOCK_COUNT];
+    const double start = now_ns();
+    for (uint32_t block = 0; block < BLOCK_COUNT; ++block) {
+        const double block_start = now_ns();
+        const uint32_t first_n = block * BLOCK_SAMPLES;
+        for (uint32_t offset = 0; offset < BLOCK_SAMPLES; ++offset) {
+            const uint32_t n = first_n + offset;
+            const float dt_s = sample_dt_s(n);
+            const float d_scale_hz = 1.0f / dt_s; /* one reciprocal per control sample */
+            for (unsigned a = 0; a < AXES; ++a) {
+                float sp, measurement;
+                q16_16 mq;
+                make_inputs(s->pattern, n, a, &sp, &measurement, &mq);
+                const float out = pid_update_fixed(&pids[a], sp, measurement, mq,
+                                                   dt_s, d_scale_hz);
+                const float p_term = pids[a].kp * (sp - measurement);
+                const float i_term = pids[a].ki * pids[a].integral;
+                const float d_term = -pids[a].kd *
+                    ((float)pids[a].d_lpf[1].y * (1.0f / 65536.0f)) * d_scale_hz;
+                float ff_term = pids[a].kff * pids[a].ff_filtered;
+                if (ff_term > pids[a].max_ff_term) ff_term = pids[a].max_ff_term;
+                else if (ff_term < -pids[a].max_ff_term) ff_term = -pids[a].max_ff_term;
+                r.p_sq_sum += (double)p_term * p_term;
+                r.i_sq_sum += (double)i_term * i_term;
+                r.d_sq_sum += (double)d_term * d_term;
+                r.ff_sq_sum += (double)ff_term * ff_term;
+                if (fabsf(p_term) > r.p_abs_max) r.p_abs_max = fabsf(p_term);
+                if (fabsf(i_term) > r.i_abs_max) r.i_abs_max = fabsf(i_term);
+                if (fabsf(d_term) > r.d_abs_max) r.d_abs_max = fabsf(d_term);
+                if (fabsf(ff_term) > r.ff_abs_max) r.ff_abs_max = fabsf(ff_term);
+                /* Rebuild the exact pre-output-clamp sum from production PID state. */
+                const float reconstructed = p_term + i_term + d_term + ff_term;
+                const float expected_out = reconstructed > pids[a].max_output ? pids[a].max_output :
+                    (reconstructed < -pids[a].max_output ? -pids[a].max_output : reconstructed);
+                const float reconstruction_error = fabsf(out - expected_out);
+                r.reconstruction_error_sq_sum += (double)reconstruction_error * reconstruction_error;
+                if (reconstruction_error > r.reconstruction_error_abs_max)
+                    r.reconstruction_error_abs_max = reconstruction_error;
+                if (reconstructed > pids[a].max_output || reconstructed < -pids[a].max_output)
+                    ++r.output_clamps;
+                if (!isfinite(out) || !isfinite(reconstructed)) ++r.non_finite;
+                if (out != r.last_output[a]) ++r.changed_outputs;
+                r.last_output[a] = out;
+                if (out < r.output_min) r.output_min = out;
+                if (out > r.output_max) r.output_max = out;
+                r.output_sum += (double)out;
+                r.output_sq_sum += (double)out * (double)out;
+            }
+        }
+        const double block_end = now_ns();
+        block_ms[block] = (block_end - block_start) * 1.0e-6;
+    }
+    const double end = now_ns();
+    r.elapsed_ms = (end - start) * 1.0e-6;
+    r.block_min_ms = r.block_max_ms = block_ms[0];
+    double block_sum = 0.0, block_sq_sum = 0.0;
+    for (unsigned i = 0; i < BLOCK_COUNT; ++i) {
+        if (block_ms[i] < r.block_min_ms) r.block_min_ms = block_ms[i];
+        if (block_ms[i] > r.block_max_ms) r.block_max_ms = block_ms[i];
+        block_sum += block_ms[i];
+        block_sq_sum += block_ms[i] * block_ms[i];
+    }
+    r.block_mean_ms = block_sum / (double)BLOCK_COUNT;
+    r.block_stddev_ms = sqrt(block_sq_sum / (double)BLOCK_COUNT -
+                             r.block_mean_ms * r.block_mean_ms);
+    sort_doubles(block_ms, BLOCK_COUNT);
+    r.block_p95_ms = block_ms[(BLOCK_COUNT * 95u) / 100u];
+    r.block_p99_ms = block_ms[(BLOCK_COUNT * 99u) / 100u];
+
+    for (unsigned a = 0; a < AXES; ++a) {
+        if (!isfinite(pids[a].integral) ||
+            !isfinite(pids[a].ff_filtered) ||
+            !isfinite(pids[a].iterm_relax_hold_s))
+            ++r.state_non_finite;
+    }
+    return r;
+}
+
+static const scenario_t scenarios[] = {
+    {
+        "P only / quiet", {150,150,180}, {0,0,0}, {0,0,0}, {0,0,0},
+        {500,500,300}, {200,200,100}, {200,200,120}, 0, 5, 1, 0
+    },
+    {
+        "PID / quantized noise", {150,150,180}, {95,95,80}, {0.04f,0.04f,0},
+        {0,0,0}, {500,500,300}, {200,200,100}, {200,200,120}, 0, 5, 1, 1
+    },
+    {
+        "PID / wide range + D", {150,150,180}, {95,95,80}, {0.04f,0.04f,0},
+        {0,0,0}, {500,500,300}, {200,200,100}, {200,200,120}, 0, 5, 1, 2
+    },
+    {
+        "PID + FF / setpoint steps", {150,150,180}, {95,95,80}, {0.04f,0.04f,0},
+        {0.25f,0.25f,0.25f}, {500,500,300}, {200,200,100}, {200,200,120}, 0, 5, 1, 4
+    },
+    {
+        "PID + FF + I-term relax", {150,150,180}, {95,95,80}, {0.04f,0.04f,0},
+        {0.25f,0.25f,0.25f}, {500,500,300}, {200,200,100}, {200,200,120}, 1,
+        ITERM_RELAX_SETPOINT_RATE_RAD_S, 1, 4
+    },
+    {
+        "PID + FF + relax + fixed I boost", {150,150,180}, {95,95,80},
+        {0.04f,0.04f,0}, {0.25f,0.25f,0.25f}, {500,500,300},
+        {200,200,100}, {200,200,120}, 1, ITERM_RELAX_SETPOINT_RATE_RAD_S,
+        ANTI_GRAVITY_I_BOOST, 4
+    },
+    {
+        "Saturation / sustained error", {150,150,180}, {95,95,80}, {0.04f,0.04f,0},
+        {0.25f,0.25f,0.25f}, {500,500,300}, {200,200,100}, {200,200,120}, 1,
+        ITERM_RELAX_SETPOINT_RATE_RAD_S, 1, 5
+    }
+};
+
+int main(void)
+{
+    printf("RP2040 flight-controller PID host benchmark\n");
+    printf("Production source: src/control/pid.c (compiled unchanged)\n");
+    printf("Loop: %u Hz, nominal dt=%.9f s (+/-5 us synthetic jitter), axes=%u, samples/scenario=%u\n",
+           (unsigned)LOOP_FREQ_HZ, (double)NOMINAL_DT_S, AXES, ITERATIONS);
+    printf("IMPORTANT: host timing is NOT RP2040 timing; host uses its own float ABI/runtime.\n");
+    printf("Inputs are deterministic and gyro measurements are quantized to Q16.16.\n\n");
+
+    for (unsigned i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); ++i) {
+        rng_state = 0x6D2B79F5u;
+        const result_t r = run_scenario(&scenarios[i]);
+        const double count = (double)(ITERATIONS * AXES);
+        const double mean = r.output_sum / count;
+        const double variance = (r.output_sq_sum / count) - mean * mean;
+        const double rms = sqrt(r.output_sq_sum / count);
+        printf("[%u] %s\n", i + 1u, scenarios[i].name);
+        printf("  host elapsed: %.3f ms (%.1f ns / axis update; NOT target WCET)\n",
+               r.elapsed_ms, r.elapsed_ms * 1.0e6 / count);
+        printf("  block time (1000 samples): min=%.3f ms mean=%.3f sd=%.3f max=%.3f p95=%.3f p99=%.3f\n",
+               r.block_min_ms, r.block_mean_ms, r.block_stddev_ms, r.block_max_ms,
+               r.block_p95_ms, r.block_p99_ms);
+        printf("  component RMS P/I/D/FF: %.6f / %.6f / %.6f / %.6f\n",
+               sqrt(r.p_sq_sum / count), sqrt(r.i_sq_sum / count),
+               sqrt(r.d_sq_sum / count), sqrt(r.ff_sq_sum / count));
+        printf("  component abs max P/I/D/FF: %.6f / %.6f / %.6f / %.6f\n",
+               r.p_abs_max, r.i_abs_max, r.d_abs_max, r.ff_abs_max);
+        printf("  output min/max: %.6f / %.6f; mean=%.6f; RMS=%.6f; variance=%.9g\n",
+               r.output_min, r.output_max, mean, rms, variance);
+        printf("  reconstructed-sum error: RMS=%.9g max=%.9g (should be 0)\n",
+               sqrt(r.reconstruction_error_sq_sum / count), r.reconstruction_error_abs_max);
+        printf("  actual output clamp events=%u; changed outputs=%u; non-finite=%u; bad states=%u\n\n",
+               r.output_clamps, r.changed_outputs, r.non_finite, r.state_non_finite);
+    }
+
+    puts("Benchmark complete. Compare numeric results across compiler/build variants;");
+    puts("timing uses a high-resolution host counter; do not interpret it as RP2040 execution time.");
+    return 0;
+}

@@ -42,12 +42,31 @@ bool dshot_set_motor_direction(uint8_t motor, uint8_t direction_command, bool sa
 /* Envia un comando de beep DShot (1..5) a un ESC o a todos (255). */
 bool dshot_send_program_beep(uint8_t motor, uint8_t command);
 
+/* Inician secuencias no bloqueantes; dshot_service() debe llamarse periódicamente. */
 bool dshot_arm(void);
 bool dshot_disarm(void);
+void dshot_service(void);
+bool dshot_sequence_busy(void);
 bool dshot_is_armed(void);
 
 bool dshot_get_erpm(uint8_t motor, uint32_t *erpm);
 bool dshot_get_rpm(uint8_t motor, uint32_t *rpm);
+
+#if IMU_DIAG_LOOP_ENABLED || IMU_DIAG_DSHOT_ENABLED
+typedef struct {
+    uint32_t build_us;
+    uint32_t rx_drain_us;
+    uint32_t sm_setup_us;
+    uint32_t tx_put_us;
+    uint32_t total_us;
+    uint32_t rx_words;
+    uint32_t tx_fifo_level;
+} dshot_diag_timing_t;
+/* Timing for the most recent dshot_set_throttle() call; diagnostic builds only. */
+void dshot_diag_get_last_timing(dshot_diag_timing_t *timing);
+typedef struct { uint32_t drain_us, levels_us, decode_us, words, frames; } dshot_rx_diag_timing_t;
+void dshot_diag_get_last_rx_timing(dshot_rx_diag_timing_t *timing);
+#endif
 
 #ifdef DSHOT_DEBUG
 uint32_t dshot_get_valid_telemetry_count(uint8_t motor);

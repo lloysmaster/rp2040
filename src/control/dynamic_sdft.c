@@ -2,7 +2,9 @@
 
 #include <stddef.h>
 #include <string.h>
+#include <math.h>
 #include "pico.h"
+#include "pico/time.h"
 
 /* exp(-j * 2*pi*k/N), Q2.30, for N=72 and bins 4..16.
  * Constants are generated offline; no trigonometry is used at runtime.
@@ -41,6 +43,26 @@ static uint64_t __not_in_flash_func(magnitude_squared)(const dyn_sdft_complex_t 
     return (uint64_t)(real * real) + (uint64_t)(imag * imag);
 }
 
+/*
+ * Fast Q2.30 multiply for the SDFT rotators. All table coefficients are
+ * non-negative and below 1.0. Split both operands at bit 15 so the hot path
+ * uses 32-bit multiplies instead of Cortex-M0+ software 64-bit multiplies.
+ * The omitted low*low term is < 1 output LSB; the two independently
+ * truncated cross terms add at most 2 LSB of error in Q16.16 state.
+ */
+static inline __attribute__((always_inline)) int32_t mul_q30_fast(
+    int32_t value, int32_t coefficient)
+{
+    const int32_t value_hi = value >> 15;
+    const int32_t value_lo = value & 0x7FFF;
+    const int32_t coefficient_hi = coefficient >> 15;
+    const int32_t coefficient_lo = coefficient & 0x7FFF;
+
+    return value_hi * coefficient_hi +
+           ((value_hi * coefficient_lo) >> 15) +
+           ((value_lo * coefficient_hi) >> 15);
+}
+
 void dyn_sdft_init(dyn_sdft_axis_t *sdft, uint32_t sample_rate_hz) {
     if (sdft == NULL) return;
     memset(sdft, 0, sizeof(*sdft));
@@ -63,15 +85,13 @@ void __not_in_flash_func(dyn_sdft_push)(dyn_sdft_axis_t *sdft, q16_16 sample) {
         const int32_t real_in = clamp_i64_to_i32((int64_t)bin->real + delta);
 
         /* Split products before summing to keep intermediate values in range. */
-        const int64_t real_part =
-            (((int64_t)real_in * w->cos_q30) >> 30) +
-            (((int64_t)bin->imag * w->sin_q30) >> 30);
-        const int64_t imag_part =
-            (((int64_t)bin->imag * w->cos_q30) >> 30) -
-            (((int64_t)real_in * w->sin_q30) >> 30);
+        const int32_t real_cos = mul_q30_fast(real_in, w->cos_q30);
+        const int32_t imag_sin = mul_q30_fast(bin->imag, w->sin_q30);
+        const int32_t imag_cos = mul_q30_fast(bin->imag, w->cos_q30);
+        const int32_t real_sin = mul_q30_fast(real_in, w->sin_q30);
 
-        bin->real = clamp_i64_to_i32(real_part);
-        bin->imag = clamp_i64_to_i32(imag_part);
+        bin->real = clamp_i64_to_i32((int64_t)real_cos + imag_sin);
+        bin->imag = clamp_i64_to_i32((int64_t)imag_cos - real_sin);
     }
 
     if (++sdft->write_index >= DYN_SDFT_WINDOW) {
@@ -82,7 +102,11 @@ void __not_in_flash_func(dyn_sdft_push)(dyn_sdft_axis_t *sdft, q16_16 sample) {
     }
 }
 
-bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak) {
+bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdft_peak_t *peak,
+                                             uint32_t *bin_scan_us,
+                                             uint32_t *interpolation_us) {
+    if (bin_scan_us != NULL) *bin_scan_us = 0u;
+    if (interpolation_us != NULL) *interpolation_us = 0u;
     if (sdft == NULL || peak == NULL ||
         sdft->samples_seen < DYN_SDFT_WINDOW ||
         sdft->sample_rate_hz == 0u) {
@@ -92,6 +116,7 @@ bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdf
     uint8_t best = 0u;
     uint64_t best_mag = 0u;
     uint64_t mags[DYN_SDFT_BIN_COUNT];
+    uint32_t stage_start_us = (bin_scan_us != NULL) ? time_us_32() : 0u;
 
     for (uint8_t i = 0; i < DYN_SDFT_BIN_COUNT; ++i) {
         mags[i] = magnitude_squared(&sdft->bins[i]);
@@ -100,30 +125,40 @@ bool __not_in_flash_func(dyn_sdft_get_peak)(const dyn_sdft_axis_t *sdft, dyn_sdf
             best = i;
         }
     }
-
+    if (bin_scan_us != NULL) *bin_scan_us = time_us_32() - stage_start_us;
     if (best_mag == 0u) return false;
 
-    /* Scale magnitudes before the parabolic division to bound its numerator. */
-    int32_t fraction_q16 = 0;
-    if (best > 0u && best + 1u < DYN_SDFT_BIN_COUNT) {
-        uint64_t m0 = mags[best - 1u];
-        uint64_t m1 = mags[best];
-        uint64_t m2 = mags[best + 1u];
-        while (m0 > 0x3FFFFFFFu || m1 > 0x3FFFFFFFu || m2 > 0x3FFFFFFFu) {
-            m0 >>= 1;
-            m1 >>= 1;
-            m2 >>= 1;
-        }
+    stage_start_us = (interpolation_us != NULL) ? time_us_32() : 0u;
 
-        const int64_t denominator = (int64_t)m0 - (int64_t)(2u * m1) + (int64_t)m2;
-        if (denominator < 0) {
-            const int64_t numerator = ((int64_t)m0 - (int64_t)m2) * 32768;
-            int64_t fraction_q15 = numerator / denominator;
-            if (fraction_q15 > 16384) fraction_q15 = 16384;
-            if (fraction_q15 < -16384) fraction_q15 = -16384;
-            fraction_q16 = (int32_t)(fraction_q15 * 2);
-        }
+    /*
+     * Estimate the fractional-bin offset from the ratio of the adjacent
+     * magnitudes. For a rectangular-window DFT, the SDFT peak follows a
+     * Dirichlet lobe. The ratio of its two adjacent samples gives:
+     *
+     *   r = A(left) / A(right)
+     *   tan(pi * fraction / N) = tan(pi / N) * (1-r) / (1+r)
+     *
+     * Since |pi*fraction/N| <= pi/(2N), atan(x) ~= x with negligible
+     * error here (< 0.00008 bin at |fraction|=0.5 for N=72). This avoids
+     * three logf calls and the bias of a parabola fitted to raw power.
+     * Clamp the result to the nearest-bin interval.
+     */
+    int32_t fraction_q16 = 0;
+    if (best > 0u && best + 1u < DYN_SDFT_BIN_COUNT &&
+        mags[best - 1u] != 0u && mags[best + 1u] != 0u) {
+        const float left_right_ratio =
+            sqrtf((float)mags[best - 1u] / (float)mags[best + 1u]);
+        const float fraction =
+            1.0006351f * (1.0f - left_right_ratio) /
+            (1.0f + left_right_ratio);
+        float bounded_fraction = fraction;
+        if (bounded_fraction > 0.5f) bounded_fraction = 0.5f;
+        if (bounded_fraction < -0.5f) bounded_fraction = -0.5f;
+        fraction_q16 = (int32_t)(bounded_fraction * 65536.0f +
+                                 (bounded_fraction >= 0.0f ? 0.5f : -0.5f));
     }
+    if (interpolation_us != NULL)
+        *interpolation_us = time_us_32() - stage_start_us;
 
     const uint32_t bin_q16 =
         ((uint32_t)(DYN_SDFT_MIN_BIN + best) << 16) + (uint32_t)fraction_q16;

@@ -40,6 +40,30 @@ static bool s_program_loaded;
 static bool s_initialized;
 static bool s_armed;
 
+#if IMU_DIAG_LOOP_ENABLED || IMU_DIAG_DSHOT_ENABLED
+static dshot_diag_timing_t s_diag_last_timing;
+static dshot_rx_diag_timing_t s_diag_last_rx_timing;
+void dshot_diag_get_last_timing(dshot_diag_timing_t *timing)
+{
+    if (timing != NULL) *timing = s_diag_last_timing;
+}
+void dshot_diag_get_last_rx_timing(dshot_rx_diag_timing_t *timing)
+{
+    if (timing != NULL) *timing = s_diag_last_rx_timing;
+}
+#endif
+
+typedef enum {
+    DSHOT_SEQUENCE_IDLE = 0,
+    DSHOT_SEQUENCE_STARTUP,
+    DSHOT_SEQUENCE_ARM,
+    DSHOT_SEQUENCE_DISARM
+} dshot_sequence_state_t;
+
+static dshot_sequence_state_t s_sequence_state;
+static uint8_t s_sequence_repeats;
+static uint32_t s_sequence_next_us;
+
 #if DSHOT_BIDIRECTIONAL
 /* ---- Estado necesario para volar ---- */
 static uint32_t s_rx_raw[DSHOT_MOTOR_COUNT];
@@ -92,8 +116,6 @@ static uint16_t dshot_build_frame(uint16_t value, bool telemetry)
 
 #if DSHOT_BIDIRECTIONAL
 
-#define RX_SAMPLE(w, n) ((((w)[(n) >> 5]) >> ((n) & 31u)) & 1u)
-
 /*
  * Recupera las 21 celdas (niveles) de la respuesta a partir de las muestras
  * sobremuestreadas (4 por celda). El reloj de bit se re-sincroniza en CADA
@@ -105,35 +127,65 @@ static bool dshot_samples_to_levels(const uint32_t w[DSHOT_RX_WORDS],
                                     uint32_t *levels)
 {
     const unsigned total = DSHOT_RX_WORDS * 32u;
+    uint32_t transitions[DSHOT_RX_WORDS];
     unsigned pos = 0u;
     unsigned cells = 0u;
-    uint32_t level = RX_SAMPLE(w, 0u);
+    uint32_t level = w[0] & 1u;
     uint32_t out = 0u;
 
     if (level != 0u) {
         return false;               /* la respuesta debe empezar en bajo */
     }
 
+    /*
+     * Marca cada muestra que cambia respecto de la anterior. El bit 0 de
+     * cada palabra necesita el ultimo bit de la palabra previa; el bit 0
+     * de la primera palabra no representa una transicion util.
+     */
+    for (unsigned i = 0u; i < DSHOT_RX_WORDS; ++i) {
+        transitions[i] = w[i] ^ (w[i] << 1);
+        transitions[i] &= ~1u;
+        if (i != 0u &&
+            ((w[i] & 1u) != ((w[i - 1u] >> 31) & 1u))) {
+            transitions[i] |= 1u;
+        }
+    }
+
     while (cells < 21u && pos < total) {
-        unsigned run = 1u;
-        while ((pos + run) < total && RX_SAMPLE(w, pos + run) == level) {
-            ++run;
+        const unsigned first_edge = pos + 1u;
+        unsigned edge = total;
+
+        /*
+         * Busca el siguiente flanco con operaciones de palabra, evitando
+         * volver a leer y comparar cada muestra individualmente.
+         */
+        for (unsigned word = first_edge >> 5;
+             word < DSHOT_RX_WORDS; ++word) {
+            const unsigned bit = (word == (first_edge >> 5))
+                                     ? (first_edge & 31u)
+                                     : 0u;
+            const uint32_t candidates = transitions[word] & (0xFFFFFFFFu << bit);
+            if (candidates != 0u) {
+                edge = (word << 5) + (unsigned)__builtin_ctz(candidates);
+                break;
+            }
         }
 
-        const bool open_run = (pos + run) >= total;
-        unsigned n = (run + 2u) / 4u;               /* round(run / 4) */
+        const unsigned run = edge - pos;
+        const bool open_run = edge >= total;
+        unsigned n = (run + 2u) / 4u;             /* round(run / 4) */
         if (n == 0u) {
-            n = 1u;                                 /* glitch corto */
+            n = 1u;                               /* glitch corto */
         }
         if (open_run || (cells + n) > 21u) {
-            n = 21u - cells;                        /* ultimo tramo */
+            n = 21u - cells;                      /* ultimo tramo */
         }
 
-        for (unsigned i = 0; i < n; ++i) {
+        for (unsigned i = 0u; i < n; ++i) {
             out = (out << 1) | level;
         }
         cells += n;
-        pos += run;
+        pos = edge;
         level ^= 1u;
     }
 
@@ -150,11 +202,13 @@ static bool dshot_samples_to_levels(const uint32_t w[DSHOT_RX_WORDS],
  * queda con la ultima. Una respuesta incompleta queda en el FIFO y se descarta
  * al reiniciar la SM.
  */
-static void dshot_drain_rx(uint8_t motor)
+static uint8_t dshot_drain_rx(uint8_t motor)
 {
     const uint sm = (uint)s_sm[motor];
+    uint8_t drained_words = 0u;
 
     while (pio_sm_get_rx_fifo_level(s_pio, sm) >= DSHOT_RX_WORDS) {
+        drained_words = (uint8_t)(drained_words + DSHOT_RX_WORDS);
         uint32_t w[DSHOT_RX_WORDS];
         for (unsigned i = 0; i < DSHOT_RX_WORDS; ++i) {
             w[i] = pio_sm_get(s_pio, sm);
@@ -163,6 +217,9 @@ static void dshot_drain_rx(uint8_t motor)
 #endif
         }
 
+#if IMU_DIAG_DSHOT_ENABLED
+        const uint32_t levels_start_us = time_us_32();
+#endif
         uint32_t raw = 0u;
         if (!dshot_samples_to_levels(w, &raw)) {
 #ifdef DSHOT_DEBUG
@@ -170,6 +227,10 @@ static void dshot_drain_rx(uint8_t motor)
 #endif
             raw = 0u;               /* se contara como invalida al decodificar */
         }
+#if IMU_DIAG_DSHOT_ENABLED
+        s_diag_last_rx_timing.levels_us += time_us_32() - levels_start_us;
+        ++s_diag_last_rx_timing.frames;
+#endif
 
         s_rx_raw[motor] = raw;
         s_rx_valid[motor] = true;
@@ -181,6 +242,7 @@ static void dshot_drain_rx(uint8_t motor)
             (uint8_t)((index + 1u) % DSHOT_RX_CAPTURE_COUNT);
 #endif
     }
+    return drained_words;
 }
 
 #endif /* DSHOT_BIDIRECTIONAL */
@@ -199,10 +261,18 @@ static bool dshot_send_frame_to_sm(uint8_t motor, uint16_t frame)
     }
 
     const uint sm = (uint)s_sm[motor];
+#if IMU_DIAG_DSHOT_ENABLED
+    uint32_t stage_start_us = time_us_32();
+#endif
 
 #if DSHOT_BIDIRECTIONAL
     /* No perder una respuesta que haya terminado desde el ultimo ciclo. */
-    dshot_drain_rx(motor);
+    const uint8_t drained_words = dshot_drain_rx(motor);
+#if IMU_DIAG_DSHOT_ENABLED
+    s_diag_last_timing.rx_drain_us += time_us_32() - stage_start_us;
+    s_diag_last_timing.rx_words += drained_words;
+    stage_start_us = time_us_32();
+#endif
 #ifdef DSHOT_DEBUG
     if (pio_sm_get_rx_fifo_level(s_pio, sm) != 0u) {
         ++s_short_count[motor];     /* quedaron palabras sueltas: respuesta cortada */
@@ -222,21 +292,61 @@ static bool dshot_send_frame_to_sm(uint8_t motor, uint16_t frame)
 
     pio_sm_set_enabled(s_pio, sm, true);
 #endif
+#if IMU_DIAG_DSHOT_ENABLED
+#if DSHOT_BIDIRECTIONAL
+    s_diag_last_timing.sm_setup_us += time_us_32() - stage_start_us;
+#endif
+    const uint32_t tx_level = pio_sm_get_tx_fifo_level(s_pio, sm);
+    if (tx_level > s_diag_last_timing.tx_fifo_level)
+        s_diag_last_timing.tx_fifo_level = tx_level;
+    stage_start_us = time_us_32();
+#endif
     pio_sm_put_blocking(s_pio, sm, (uint32_t)frame << 16);
+#if IMU_DIAG_DSHOT_ENABLED
+    s_diag_last_timing.tx_put_us += time_us_32() - stage_start_us;
+#endif
     return true;
 }
 
-static void dshot_startup_sequence(void)
+void dshot_service(void)
 {
-    /* Tramas MOTOR_STOP durante aproximadamente un segundo. */
-    const uint16_t stop_frame = dshot_build_frame(0u, false);
-
-    for (unsigned k = 0; k < 100u; ++k) {
-        for (uint8_t motor = 0; motor < DSHOT_MOTOR_COUNT; ++motor) {
-            (void)dshot_send_frame_to_sm(motor, stop_frame);
-        }
-        sleep_ms(10);
+    if (!s_initialized || s_sequence_state == DSHOT_SEQUENCE_IDLE) {
+        return;
     }
+
+    const uint32_t now = time_us_32();
+    if (s_sequence_repeats != 0u &&
+        (int32_t)(now - s_sequence_next_us) < 0) {
+        return;
+    }
+
+    const uint16_t stop_frame = dshot_build_frame(0u, false);
+    for (uint8_t motor = 0u; motor < DSHOT_MOTOR_COUNT; ++motor) {
+        if (!dshot_send_frame_to_sm(motor, stop_frame)) {
+            s_sequence_state = DSHOT_SEQUENCE_IDLE;
+            s_armed = false;
+            return;
+        }
+    }
+
+    ++s_sequence_repeats;
+    const uint8_t repeat_limit =
+        (s_sequence_state == DSHOT_SEQUENCE_STARTUP) ? 100u : 5u;
+    if (s_sequence_repeats >= repeat_limit) {
+        const dshot_sequence_state_t completed = s_sequence_state;
+        s_sequence_state = DSHOT_SEQUENCE_IDLE;
+        s_armed = (completed == DSHOT_SEQUENCE_ARM);
+        return;
+    }
+
+    const uint32_t interval_us =
+        (s_sequence_state == DSHOT_SEQUENCE_STARTUP) ? 10000u : 20000u;
+    s_sequence_next_us = now + interval_us;
+}
+
+bool dshot_sequence_busy(void)
+{
+    return s_sequence_state != DSHOT_SEQUENCE_IDLE;
 }
 
 bool dshot_init(uint32_t base_pin)
@@ -339,7 +449,13 @@ bool dshot_init(uint32_t base_pin)
 
     s_armed = false;
     s_initialized = true;
-    dshot_startup_sequence();
+
+    /* El burst inicial no bloquea: también se usa al restaurar DShot
+     * después del passthrough MSP, con el FIFO del MPU ya activo. */
+    s_sequence_state = DSHOT_SEQUENCE_STARTUP;
+    s_sequence_repeats = 0u;
+    s_sequence_next_us = 0u;
+    dshot_service();
     return true;
 }
 
@@ -364,6 +480,9 @@ void dshot_deinit(void)
 
     s_initialized = false;
     s_armed = false;
+    s_sequence_state = DSHOT_SEQUENCE_IDLE;
+    s_sequence_repeats = 0u;
+    s_sequence_next_us = 0u;
 }
 
 bool dshot_send_raw_packet(uint8_t motor, uint16_t packet_value, bool telemetry)
@@ -373,8 +492,14 @@ bool dshot_send_raw_packet(uint8_t motor, uint16_t packet_value, bool telemetry)
         return false;
     }
 
-    return dshot_send_frame_to_sm(
-        motor, dshot_build_frame(packet_value, telemetry));
+#if IMU_DIAG_DSHOT_ENABLED
+    const uint32_t build_start_us = time_us_32();
+#endif
+    const uint16_t frame = dshot_build_frame(packet_value, telemetry);
+#if IMU_DIAG_DSHOT_ENABLED
+    s_diag_last_timing.build_us += time_us_32() - build_start_us;
+#endif
+    return dshot_send_frame_to_sm(motor, frame);
 }
 
 bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
@@ -382,39 +507,52 @@ bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT) {
         return false;
     }
+#if IMU_DIAG_DSHOT_ENABLED
+    s_diag_last_timing = (dshot_diag_timing_t){0};
+    const uint32_t total_start_us = time_us_32();
+#endif
 
+    /*
+     * En bidireccional, cada trama normal debe solicitar telemetria:
+     * main.c consume la respuesta en el siguiente ciclo de control.
+     * En DShot unidireccional el bit permanece desactivado.
+     */
+#if DSHOT_BIDIRECTIONAL
+    const bool request_telemetry = true;
+#else
+    const bool request_telemetry = false;
+#endif
+
+    bool sent;
     if (throttle == 0u) {
-        return dshot_send_raw_packet(motor, DSHOT_CMD_MOTOR_STOP, false);
+        sent = dshot_send_raw_packet(
+            motor, DSHOT_CMD_MOTOR_STOP, request_telemetry);
+    } else {
+        if (throttle < DSHOT_MIN_THROTTLE) {
+            throttle = DSHOT_MIN_THROTTLE;
+        } else if (throttle > DSHOT_MAX_THROTTLE) {
+            throttle = DSHOT_MAX_THROTTLE;
+        }
+        sent = dshot_send_raw_packet(motor, throttle, request_telemetry);
     }
-
-    if (throttle < DSHOT_MIN_THROTTLE) {
-        throttle = DSHOT_MIN_THROTTLE;
-    } else if (throttle > DSHOT_MAX_THROTTLE) {
-        throttle = DSHOT_MAX_THROTTLE;
-    }
-
-    return dshot_send_raw_packet(motor, throttle, false);
+#if IMU_DIAG_DSHOT_ENABLED
+    s_diag_last_timing.total_us = time_us_32() - total_start_us;
+#endif
+    return sent;
 }
 
 bool dshot_arm(void)
 {
-    if (!s_initialized) {
+    if (!s_initialized || s_sequence_state != DSHOT_SEQUENCE_IDLE) {
         return false;
     }
 
-    const uint16_t stop_frame = dshot_build_frame(0u, false);
-
-    for (unsigned repeat = 0; repeat < 5u; ++repeat) {
-        for (uint8_t motor = 0; motor < DSHOT_MOTOR_COUNT; ++motor) {
-            if (!dshot_send_frame_to_sm(motor, stop_frame)) {
-                return false;
-            }
-        }
-        sleep_ms(20);
-    }
-
-    s_armed = true;
-    return true;
+    s_armed = false;
+    s_sequence_state = DSHOT_SEQUENCE_ARM;
+    s_sequence_repeats = 0u;
+    s_sequence_next_us = 0u;
+    dshot_service(); /* primera repeticion inmediata */
+    return s_sequence_state == DSHOT_SEQUENCE_ARM; /* inicio confirmado */
 }
 
 bool dshot_disarm(void)
@@ -423,19 +561,13 @@ bool dshot_disarm(void)
         return false;
     }
 
-    const uint16_t stop_frame = dshot_build_frame(0u, false);
-
-    for (unsigned repeat = 0; repeat < 5u; ++repeat) {
-        for (uint8_t motor = 0; motor < DSHOT_MOTOR_COUNT; ++motor) {
-            if (!dshot_send_frame_to_sm(motor, stop_frame)) {
-                return false;
-            }
-        }
-        sleep_ms(20);
-    }
-
+    /* Desarmar tiene prioridad y cancela cualquier secuencia de armado. */
     s_armed = false;
-    return true;
+    s_sequence_state = DSHOT_SEQUENCE_DISARM;
+    s_sequence_repeats = 0u;
+    s_sequence_next_us = 0u;
+    dshot_service(); /* STOP inmediato; las cuatro repeticiones restantes siguen luego */
+    return s_sequence_state == DSHOT_SEQUENCE_DISARM;
 }
 
 bool dshot_is_armed(void)
@@ -681,7 +813,15 @@ bool dshot_get_erpm(uint8_t motor, uint32_t *erpm)
         return false;
     }
 
-    dshot_drain_rx(motor);
+#if IMU_DIAG_DSHOT_ENABLED
+    s_diag_last_rx_timing = (dshot_rx_diag_timing_t){0};
+    const uint32_t drain_start_us = time_us_32();
+#endif
+    const uint8_t drained_words = dshot_drain_rx(motor);
+#if IMU_DIAG_DSHOT_ENABLED
+    s_diag_last_rx_timing.drain_us = time_us_32() - drain_start_us;
+    s_diag_last_rx_timing.words = drained_words;
+#endif
 
     if (!s_rx_valid[motor]) {
         return false;
@@ -690,7 +830,14 @@ bool dshot_get_erpm(uint8_t motor, uint32_t *erpm)
     const uint32_t raw = s_rx_raw[motor];
     s_rx_valid[motor] = false;
 
-    if (!dshot_decode_erpm_word(motor, raw, erpm)) {
+#if IMU_DIAG_DSHOT_ENABLED
+    const uint32_t decode_start_us = time_us_32();
+#endif
+    const bool decoded = dshot_decode_erpm_word(motor, raw, erpm);
+#if IMU_DIAG_DSHOT_ENABLED
+    s_diag_last_rx_timing.decode_us = time_us_32() - decode_start_us;
+#endif
+    if (!decoded) {
 #ifdef DSHOT_DEBUG
         ++s_invalid_count[motor];
 #endif

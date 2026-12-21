@@ -3,6 +3,11 @@
 #include "hardware/dma.h"
 #include "math/fixed_point.h"
 #include "config/config.h"
+
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+#include "pico/time.h"
+static mpu_acquisition_diag_t g_acquisition_diag;
+#endif
 #include <math.h>
 
 static mpu_config_t *g_cfg;
@@ -181,6 +186,9 @@ void mpu_write(uint8_t reg, uint8_t data) {
 }
 
 void __not_in_flash_func(mpu_read)(uint8_t reg, uint8_t *buf, uint8_t len) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t diag_start_us = time_us_32();
+#endif
     uint8_t addr = reg | 0x80; // MSB 1 para lectura
     
     gpio_put(g_cfg->pin_cs, 0);
@@ -227,10 +235,22 @@ void __not_in_flash_func(mpu_read)(uint8_t reg, uint8_t *buf, uint8_t len) {
     // Disparar ambos canales en simultáneo usando una máscara de bits
     dma_start_channel_mask((1u << dma_rx_chan) | (1u << dma_tx_chan));
 
-    // Esperar a que el canal RX termine de recolectar todos los datos solicitados
+    // RX termina cuando llegaron todos los bytes, pero eso no garantiza por
+    // si solo que el DMA TX haya cerrado su contador ni que el periférico SPI
+    // haya salido de BUSY. No liberar CS hasta completar ambos lados.
     dma_channel_wait_for_finish_blocking(dma_rx_chan);
+    dma_channel_wait_for_finish_blocking(dma_tx_chan);
+    while (spi_is_busy(g_cfg->spi)) {
+        tight_loop_contents();
+    }
 
     gpio_put(g_cfg->pin_cs, 1);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t elapsed_us = time_us_32() - diag_start_us;
+    ++g_acquisition_diag.spi_read_calls;
+    g_acquisition_diag.spi_read_total_us += elapsed_us;
+    if (elapsed_us > g_acquisition_diag.spi_read_max_us) g_acquisition_diag.spi_read_max_us = elapsed_us;
+#endif
 }
 
 void mpu_read_accel_raw(int16_t *output) {
@@ -286,31 +306,62 @@ void mpu_read_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output) {
 // otro modo se plegaria por debajo de Nyquist). El acelerometro solo se lee en
 // la ultima muestra del grupo: se actualiza a 1 kHz y no hace falta mas.
 static int32_t g_gyro_sum[3];
+static int32_t g_accel_sum[3];
+static uint8_t g_accel_count;
 static int16_t g_accel_last[3];
 static float g_avg_gyro[3];   // último promedio, en ejes del sensor y sin sesgo restado
 static uint8_t g_sum_count;
+/* Monotonic index of FIFO packets consumed since FIFO initialization. */
+static uint32_t g_fifo_sample_sequence;
 
 void __not_in_flash_func(mpu_accumulate_gyro)(void) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t diag_start_us = time_us_32();
+#endif
     uint8_t raw[6];
     int16_t gyro_raw[3];
     mpu_read(MPU_REG_GYRO_XOUT_H, raw, sizeof(raw));
     mpu_decode_raw(raw, gyro_raw);
     for (int i = 0; i < 3; ++i) g_gyro_sum[i] += gyro_raw[i];
     ++g_sum_count;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t elapsed_us = time_us_32() - diag_start_us;
+    ++g_acquisition_diag.gyro_accumulate_calls;
+    g_acquisition_diag.gyro_accumulate_total_us += elapsed_us;
+    if (elapsed_us > g_acquisition_diag.gyro_accumulate_max_us) g_acquisition_diag.gyro_accumulate_max_us = elapsed_us;
+#endif
 }
 
 void __not_in_flash_func(mpu_accumulate_imu)(void) {
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t diag_start_us = time_us_32();
+#endif
     uint8_t raw[14];
     int16_t gyro_raw[3];
     mpu_read(MPU_REG_ACCEL_XOUT_H, raw, sizeof(raw));
     mpu_decode_raw(raw, g_accel_last);
     mpu_decode_raw(&raw[8], gyro_raw);   // los bytes 6 y 7 son la temperatura
-    for (int i = 0; i < 3; ++i) g_gyro_sum[i] += gyro_raw[i];
+    for (int i = 0; i < 3; ++i) {
+        g_gyro_sum[i] += gyro_raw[i];
+        g_accel_sum[i] += g_accel_last[i];
+    }
+    ++g_accel_count;
     ++g_sum_count;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t elapsed_us = time_us_32() - diag_start_us;
+    ++g_acquisition_diag.imu_accumulate_calls;
+    g_acquisition_diag.imu_accumulate_total_us += elapsed_us;
+    if (elapsed_us > g_acquisition_diag.imu_accumulate_max_us) g_acquisition_diag.imu_accumulate_max_us = elapsed_us;
+#endif
 }
 
 void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_16 *gyro_output) {
-    const float inv_n = 1.0f / (float)(g_sum_count ? g_sum_count : 1);
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t diag_start_us = time_us_32();
+#endif
+    const uint8_t sample_count = g_sum_count ? g_sum_count : 1u;
+    const uint8_t accel_sample_count = g_accel_count ? g_accel_count : 1u;
+    const float inv_n = 1.0f / (float)sample_count;
     const float inv_sensitivity = (1.0f / g_gyro_sensitivity) * DEG_TO_RAD_F;
 
     // Misma rotacion de 90 grados que mpu_gyro_to_fixed
@@ -326,10 +377,39 @@ void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_
     gyro_output[0] = float_to_q16(-(avg_x - g_cal.gyro_bias_lsb[1]) * inv_sensitivity);
     gyro_output[1] = float_to_q16(-(avg_y - g_cal.gyro_bias_lsb[0]) * inv_sensitivity);
     gyro_output[2] = float_to_q16(-(avg_z - g_cal.gyro_bias_lsb[2]) * inv_sensitivity);
+    for (int i = 0; i < 3; ++i)
+        g_accel_last[i] = (int16_t)(g_accel_sum[i] / accel_sample_count);
     mpu_accel_to_fixed(g_accel_last, accel_output);
 
-    for (int i = 0; i < 3; ++i) g_gyro_sum[i] = 0;
+    for (int i = 0; i < 3; ++i) {
+        g_gyro_sum[i] = 0;
+        g_accel_sum[i] = 0;
+    }
     g_sum_count = 0;
+    g_accel_count = 0u;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t elapsed_us = time_us_32() - diag_start_us;
+    ++g_acquisition_diag.convert_calls;
+    g_acquisition_diag.convert_total_us += elapsed_us;
+    if (elapsed_us > g_acquisition_diag.convert_max_us) g_acquisition_diag.convert_max_us = elapsed_us;
+#endif
+}
+
+void mpu_acquisition_diag_reset(void)
+{
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    g_acquisition_diag = (mpu_acquisition_diag_t){0};
+#endif
+}
+
+void mpu_acquisition_diag_get(mpu_acquisition_diag_t *out)
+{
+    if (out == NULL) return;
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    *out = g_acquisition_diag;
+#else
+    *out = (mpu_acquisition_diag_t){0};
+#endif
 }
 
 // ---- Calibración del sesgo del giroscopio ----
@@ -481,6 +561,134 @@ uint16_t mpu_get_gyro_full_scale(void) {
 
 float mpu_get_nominal_gyro_sensitivity(void) {
     return mpu_gyro_nominal_sensitivity(g_gyro_fs_dps);
+}
+
+void mpu_enable_fifo(void)
+{
+    /* FIFO_EN = 0x78 habilita ACCEL_X/Y/Z y GYRO_X/Y/Z, sin temperatura.
+     * Cada paquete FIFO contiene 12 bytes: accel (6) + gyro (6).
+     * USER_CTRL bit 6 habilita el acceso al FIFO por SPI. */
+    mpu_write(MPU_REG_FIFO_EN, 0x78u);
+    mpu_write(MPU_REG_USER_CTRL, 0x44u); /* FIFO_EN + FIFO_RST */
+    mpu_write(MPU_REG_USER_CTRL, 0x40u); /* FIFO_EN */
+    g_gyro_sum[0] = g_gyro_sum[1] = g_gyro_sum[2] = 0;
+    g_accel_sum[0] = g_accel_sum[1] = g_accel_sum[2] = 0;
+    g_sum_count = 0u;
+    g_accel_count = 0u;
+    g_fifo_sample_sequence = 0u;
+}
+
+uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
+                                    bool *more_samples,
+                                    bool *overflowed,
+                                    uint8_t *available_samples,
+                                    uint32_t *first_sample_sequence,
+                                    uint32_t *fifo_count_midpoint_us)
+{
+    if (more_samples != NULL) *more_samples = false;
+    if (overflowed != NULL) *overflowed = false;
+    if (available_samples != NULL) *available_samples = 0u;
+    if (fifo_count_midpoint_us != NULL) *fifo_count_midpoint_us = 0u;
+    if (max_samples == 0u) return 0u;
+
+    /* FIFO_COUNT es la fuente autoritativa de ocupación. No se usa
+     * INT_STATUS.FIFO_OFLOW_INT como disparador: hay variantes MPU en las que
+     * ese bit puede quedar permanentemente activo aunque el FIFO no esté lleno.
+     * El MPU-6500/9250/9255 tiene 512 bytes de FIFO. */
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    const uint32_t stage_us = time_us_32();
+#endif
+    uint8_t count_raw[2] = {0u, 0u};
+#if IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOOP_ENABLED
+    const uint32_t fifo_count_read_start_us = time_us_32();
+#endif
+    /* Leer H primero enclava ambos bytes de FIFO_COUNT. */
+    mpu_read(MPU_REG_FIFO_COUNT_H, count_raw, 2u);
+#if IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOOP_ENABLED
+    const uint32_t fifo_count_read_end_us = time_us_32();
+    if (fifo_count_midpoint_us != NULL) {
+        *fifo_count_midpoint_us = fifo_count_read_start_us +
+            ((fifo_count_read_end_us - fifo_count_read_start_us) / 2u);
+    }
+#else
+    (void)fifo_count_midpoint_us;
+#endif
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    g_acquisition_diag.fifo_count_total_us += time_us_32() - stage_us;
+    ++g_acquisition_diag.fifo_count_calls;
+#endif
+    const uint16_t fifo_bytes =
+        (uint16_t)(((uint16_t)count_raw[0] << 8) | count_raw[1]);
+    const uint16_t available_total = fifo_bytes / MPU_FIFO_PACKET_SIZE;
+
+    /* FIFO_COUNT mide bytes realmente almacenados. Si alcanzó la capacidad,
+     * hubo pérdida/reescritura de muestras: descartar FIFO y promedio parcial.
+     * Un bit de estado aislado no basta para afirmar que ocurrió overflow. */
+    if (fifo_bytes >= MPU_FIFO_CAPACITY_BYTES) {
+        if (available_samples != NULL) {
+            *available_samples = (uint8_t)(
+                available_total > 255u ? 255u : available_total);
+        }
+        mpu_write(MPU_REG_USER_CTRL, 0x44u);
+        mpu_write(MPU_REG_USER_CTRL, 0x40u);
+        g_gyro_sum[0] = g_gyro_sum[1] = g_gyro_sum[2] = 0;
+        g_accel_sum[0] = g_accel_sum[1] = g_accel_sum[2] = 0;
+        g_sum_count = 0u;
+        g_accel_count = 0u;
+        if (overflowed != NULL) *overflowed = true;
+        return 0u;
+    }
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+    if (available_total == 0u) {
+        ++g_acquisition_diag.fifo_empty_calls;
+        if (fifo_bytes > g_acquisition_diag.fifo_empty_max_bytes)
+            g_acquisition_diag.fifo_empty_max_bytes = fifo_bytes;
+    }
+#endif
+    if (available_samples != NULL)
+        *available_samples = (uint8_t)(available_total > 255u ? 255u : available_total);
+    uint16_t available = available_total;
+    if (available > max_samples) available = max_samples;
+    /* mpu_read() accepts an 8-bit transfer length: 18 complete packets fit
+     * in one 252-byte SPI/DMA burst. The public caller normally requests 4. */
+    if (available > 18u) available = 18u;
+
+    if (available != 0u) {
+        if (first_sample_sequence != NULL)
+            *first_sample_sequence = g_fifo_sample_sequence;
+        uint8_t raw[18u * MPU_FIFO_PACKET_SIZE];
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        stage_us = time_us_32();
+#endif
+        mpu_read(MPU_REG_FIFO_R_W, raw, (uint8_t)(available * MPU_FIFO_PACKET_SIZE));
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        g_acquisition_diag.fifo_data_total_us += time_us_32() - stage_us;
+        ++g_acquisition_diag.fifo_data_calls;
+        stage_us = time_us_32();
+#endif
+        for (uint16_t sample = 0u; sample < available; ++sample) {
+            const uint8_t *packet = &raw[sample * MPU_FIFO_PACKET_SIZE];
+            int16_t gyro_raw[3];
+            mpu_decode_raw(packet, g_accel_last);
+            mpu_decode_raw(&packet[6], gyro_raw); /* temperatura no incluida en FIFO_EN */
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                g_gyro_sum[axis] += gyro_raw[axis];
+                g_accel_sum[axis] += g_accel_last[axis];
+            }
+            ++g_accel_count;
+            ++g_sum_count;
+            ++g_fifo_sample_sequence;
+        }
+#if CONTROL_LOOP_DIAGNOSTIC_MODE
+        g_acquisition_diag.fifo_decode_total_us += time_us_32() - stage_us;
+        g_acquisition_diag.fifo_packets += available;
+#endif
+    }
+
+    if (more_samples != NULL) {
+        *more_samples = available_total > available;
+    }
+    return (uint8_t)available;
 }
 
 void mpu_enable_drdy(void) {

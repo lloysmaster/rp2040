@@ -1,0 +1,13 @@
+#ifndef PID_HOST_BENCH_CONFIG_H
+#define PID_HOST_BENCH_CONFIG_H
+
+/* Values copied from config/config.h on feature/betaflight-msp-core1.
+ * Keep these synchronized when changing the production PID configuration.
+ */
+#define LOOP_FREQ_HZ 2000
+#define PID_D_FILTER_CUTOFF_HZ 100.0f
+#define PID_FF_FILTER_CUTOFF_HZ 40.0f
+#define ITERM_RELAX_SETPOINT_RATE_RAD_S 5.0f
+#define ANTI_GRAVITY_I_BOOST 2.0f
+
+#endif

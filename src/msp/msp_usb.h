@@ -72,6 +72,10 @@ void msp_usb_set_passthrough_state(msp_usb_passthrough_state_t state);
 /* Core 0 producer, Core 1 consumer. A full queue drops snapshots, never blocks Core 0. */
 void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
 bool msp_usb_take_pid_update(uint8_t values[9]);
+/* MSP_SET_RC_TUNING mailbox: first five Betaflight rate fields, Core 1 -> Core 0. */
+bool msp_usb_take_rate_update(uint8_t values[5]);
+/* Private MSPv2 PID tuning payload, schema v1 (16 bytes). */
+bool msp_usb_take_pid_tuning(uint8_t values[16]);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
 /* ESC command mailbox: legacy private CLI bridge and standard MSP2_SEND_DSHOT_COMMAND; motor 0..3 or 255=all. */
@@ -84,4 +88,6 @@ void msp_usb_start_core1(void);
 bool msp_usb_is_ready(void);
 /* Diagnostic-only text mailbox. Isolated diagnostic builds stream it as CDC text. */
 bool msp_usb_diag_write(const char *text);
+/* Core 0 publishes one compact IMU FIFO report; Core 1 formats and queues CDC text. */
+bool msp_usb_diag_publish_imu_fifo(const uint32_t values[389]);
 #endif

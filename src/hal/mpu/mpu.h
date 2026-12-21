@@ -20,6 +20,12 @@
 #define MPU_REG_ACCEL_CONFIG  0x1C
 #define MPU_REG_SIGNAL_RESET  0x68
 #define MPU_REG_USER_CTRL     0x6A
+#define MPU_REG_FIFO_EN       0x23
+#define MPU_REG_INT_STATUS    0x3A
+#define MPU_REG_FIFO_COUNT_H  0x72
+#define MPU_REG_FIFO_R_W      0x74
+#define MPU_FIFO_PACKET_SIZE  12u
+#define MPU_FIFO_CAPACITY_BYTES 512u
 
 // Estructura de configuración
 typedef struct {
@@ -164,10 +170,32 @@ float mpu_get_nominal_gyro_sensitivity(void);
  * @brief Configura la interrupción Data Ready en el sensor.
  */
 void mpu_enable_drdy(void);
+/* Activa FIFO de accel+gyro y limpia datos previos. */
+void mpu_enable_fifo(void);
+/* Acumula hasta max_samples paquetes FIFO (accel+temp+gyro). */
+uint8_t mpu_fifo_accumulate_samples(uint8_t max_samples,
+                                    bool *more_samples,
+                                    bool *overflowed,
+                                    uint8_t *available_samples,
+                                    uint32_t *first_sample_sequence,
+                                    uint32_t *fifo_count_midpoint_us);
 
 void mpu_accumulate_gyro(void);
 void mpu_accumulate_imu(void);
 void mpu_take_averaged_imu_fixed(q16_16 *accel_output, q16_16 *gyro_output);
+
+typedef struct {
+    uint32_t spi_read_calls, spi_read_total_us, spi_read_max_us;
+    uint32_t gyro_accumulate_calls, gyro_accumulate_total_us, gyro_accumulate_max_us;
+    uint32_t imu_accumulate_calls, imu_accumulate_total_us, imu_accumulate_max_us;
+    uint32_t convert_calls, convert_total_us, convert_max_us;
+    uint32_t fifo_status_total_us, fifo_count_total_us;
+    uint32_t fifo_data_total_us, fifo_decode_total_us;
+    uint32_t fifo_status_calls, fifo_count_calls, fifo_data_calls, fifo_packets;
+    uint32_t fifo_empty_calls, fifo_empty_data_ready_calls, fifo_empty_max_bytes;
+} mpu_acquisition_diag_t;
+void mpu_acquisition_diag_reset(void);
+void mpu_acquisition_diag_get(mpu_acquisition_diag_t *out);
 
 // Calibración sin bloquear: mpu_cal_start() y después una llamada a
 // mpu_cal_feed() por cada mpu_take_averaged_imu_fixed().

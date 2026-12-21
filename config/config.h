@@ -210,6 +210,16 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 // Filtro complementario de angulos
 #define ATTITUDE_COMPLEMENTARY_TAU_S 0.245f
 
+// Estimador de actitud (cuaternion + correccion del acelerometro).
+// 0 reproduce el comportamiento del firmware de vuelo del 7/12/2026:
+// el control PID usa gyro directamente y la estimacion queda desactivada.
+#ifndef ATTITUDE_ESTIMATION_ENABLED
+#define ATTITUDE_ESTIMATION_ENABLED 1
+#endif
+#if (ATTITUDE_ESTIMATION_ENABLED != 0) && (ATTITUDE_ESTIMATION_ENABLED != 1)
+#error "ATTITUDE_ESTIMATION_ENABLED debe ser 0 o 1"
+#endif
+
 
 // ===========================================================================
 // 6. FILTROS DEL GIROSCOPIO
@@ -471,7 +481,7 @@ _Static_assert(
 // 11. DEPURACION Y DIAGNOSTICO
 // ===========================================================================
 // Estadisticas del bucle por USB (solo se imprimen desarmado)
-#define LOOP_STATS_ENABLED   1
+#define LOOP_STATS_ENABLED   0
 #define LOOP_STATS_PERIOD_US 2000000u
 
 // Menu del giroscopio: cuesta ~16 % del bucle y sus printf pueden bloquear el USB
@@ -491,11 +501,106 @@ _Static_assert(
 #ifndef FILTER_DIAGNOSTIC_MODE
 #define FILTER_DIAGNOSTIC_MODE 0  // 1 = ejecuta benchmark aislado y bloquea el arranque de vuelo
 #endif
-#if CONTROL_LOOP_DIAGNOSTIC_MODE && FILTER_DIAGNOSTIC_MODE
-#error "Seleccione solo un modo de diagnóstico por compilación"
+#ifndef ARM_DSHOT_DIAGNOSTIC_MODE
+#define ARM_DSHOT_DIAGNOSTIC_MODE 0 // 1 = RC sintetico + salidas simuladas + telemetria ESC individual
+#endif
+#ifndef ARMING_RUNTIME_DIAGNOSTIC
+#define ARMING_RUNTIME_DIAGNOSTIC 0 // 1 = registra el armado REAL por USB CDC, sin alterar la logica de vuelo
+#endif
+
+// Instrumentacion IMU/control.
+// La logica operativa de seguridad (overflow, timeout, continuidad y failsafe)
+// permanece siempre activa; no necesita cronometraje adicional.
+// LOOP mide FIFO, latencias del bucle, control de alto nivel y salidas.
+// ATTITUDE mide subfases internas del estimador/filtros/PID.
+// DSHOT mide las subfases internas de TX/RX del driver.
+// ATTITUDE y DSHOT se publican mediante el informe LOOP, por lo que requieren
+// IMU_DIAG_LOOP_DETAIL=1.
+// IMU_FIFO_DIAGNOSTIC se conserva por compatibilidad: 1 activa los tres.
+#define IMU_DIAG_LOAD_DETAIL       0
+#define IMU_DIAG_AGE_DETAIL        0
+#define IMU_DIAG_LOOP_DETAIL       0
+#define IMU_DIAG_ATTITUDE_DETAIL   0
+#define IMU_DIAG_DSHOT_DETAIL      0
+
+#ifndef IMU_DIAGNOSTICS_ENABLED
+#define IMU_DIAGNOSTICS_ENABLED 0
+#endif
+#ifndef IMU_FIFO_DIAGNOSTIC
+#define IMU_FIFO_DIAGNOSTIC 0
+#endif
+#if (IMU_DIAGNOSTICS_ENABLED != 0) && (IMU_DIAGNOSTICS_ENABLED != 1)
+#error "IMU_DIAGNOSTICS_ENABLED debe ser 0 o 1"
+#endif
+#if (IMU_FIFO_DIAGNOSTIC != 0) && (IMU_FIFO_DIAGNOSTIC != 1)
+#error "IMU_FIFO_DIAGNOSTIC debe ser 0 o 1"
+#endif
+
+#ifndef IMU_DIAG_LOAD_DETAIL
+#define IMU_DIAG_LOAD_DETAIL 0
+#endif
+#ifndef IMU_DIAG_AGE_DETAIL
+#define IMU_DIAG_AGE_DETAIL 0
+#endif
+#ifndef IMU_DIAG_LOOP_DETAIL
+#define IMU_DIAG_LOOP_DETAIL IMU_FIFO_DIAGNOSTIC
+#endif
+#ifndef IMU_DIAG_ATTITUDE_DETAIL
+#define IMU_DIAG_ATTITUDE_DETAIL IMU_FIFO_DIAGNOSTIC
+#endif
+#ifndef IMU_DIAG_DSHOT_DETAIL
+#define IMU_DIAG_DSHOT_DETAIL IMU_FIFO_DIAGNOSTIC
+#endif
+
+#if (IMU_DIAG_LOAD_DETAIL != 0) && (IMU_DIAG_LOAD_DETAIL != 1)
+#error "IMU_DIAG_LOAD_DETAIL debe ser 0 o 1"
+#endif
+#if (IMU_DIAG_AGE_DETAIL != 0) && (IMU_DIAG_AGE_DETAIL != 1)
+#error "IMU_DIAG_AGE_DETAIL debe ser 0 o 1"
+#endif
+#if (IMU_DIAG_LOOP_DETAIL != 0) && (IMU_DIAG_LOOP_DETAIL != 1)
+#error "IMU_DIAG_LOOP_DETAIL debe ser 0 o 1"
+#endif
+#if (IMU_DIAG_ATTITUDE_DETAIL != 0) && (IMU_DIAG_ATTITUDE_DETAIL != 1)
+#error "IMU_DIAG_ATTITUDE_DETAIL debe ser 0 o 1"
+#endif
+#if (IMU_DIAG_DSHOT_DETAIL != 0) && (IMU_DIAG_DSHOT_DETAIL != 1)
+#error "IMU_DIAG_DSHOT_DETAIL debe ser 0 o 1"
+#endif
+#if IMU_DIAGNOSTICS_ENABLED && \
+    (IMU_DIAG_ATTITUDE_DETAIL || IMU_DIAG_DSHOT_DETAIL) && \
+    !IMU_DIAG_LOOP_DETAIL
+#error "ATTITUDE_DETAIL y DSHOT_DETAIL requieren LOOP_DETAIL para publicar el informe"
+#endif
+
+#define IMU_DIAG_LOAD_ENABLED \
+    (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_LOAD_DETAIL)
+#define IMU_DIAG_AGE_ENABLED \
+    (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_AGE_DETAIL)
+#define IMU_DIAG_LOOP_ENABLED \
+    (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_LOOP_DETAIL)
+#define IMU_DIAG_ATTITUDE_ENABLED \
+    (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_ATTITUDE_DETAIL)
+#define IMU_DIAG_DSHOT_ENABLED \
+    (IMU_DIAGNOSTICS_ENABLED && IMU_DIAG_DSHOT_DETAIL)
+#if ARMING_RUNTIME_DIAGNOSTIC && DSHOT_BIDIRECTIONAL
+#ifndef DSHOT_DEBUG
+#define DSHOT_DEBUG
+#endif
+#endif // ARMING_RUNTIME_DIAGNOSTIC && DSHOT_BIDIRECTIONAL
+#if ARMING_RUNTIME_DIAGNOSTIC && (CONTROL_LOOP_DIAGNOSTIC_MODE || FILTER_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE)
+#error "ARMING_RUNTIME_DIAGNOSTIC requiere el firmware de vuelo normal"
+#endif
+#if ARM_DSHOT_DIAGNOSTIC_MODE
+#ifndef DSHOT_DEBUG
+#define DSHOT_DEBUG
+#endif
+#endif
+#if (CONTROL_LOOP_DIAGNOSTIC_MODE + FILTER_DIAGNOSTIC_MODE + ARM_DSHOT_DIAGNOSTIC_MODE) > 1
+#error "Seleccione un solo modo de diagnostico por compilacion"
 #endif
 #ifndef DIAG_SIMULATE_BLOCKING
-#define DIAG_SIMULATE_BLOCKING 1
+#define DIAG_SIMULATE_BLOCKING 0
 #endif
 #ifndef DIAG_DSHOT_SPIN_TEST
 #define DIAG_DSHOT_SPIN_TEST 0       // 1 = gira motores: SIN HELICES

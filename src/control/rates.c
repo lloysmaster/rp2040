@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include "pico.h"
 #include "config/config.h"
 
 /*
@@ -97,7 +98,7 @@ void rates_get_config(rates_config_t *config)
     if (config != NULL) *config = active_config;
 }
 
-float rates_get_axis(uint8_t axis, uint16_t channel)
+float __not_in_flash_func(rates_get_axis)(uint8_t axis, uint16_t channel)
 {
     if (axis >= 3u) return 0.0f;
     if (channel == cached_channel[axis]) return cached_rate[axis];

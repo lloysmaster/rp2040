@@ -40,6 +40,7 @@
 #define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
 #define MSP2_CMD_RP2040_PID_STATUS 0x300Cu
 #define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0x300Du
+#define MSP2_CMD_RP2040_SET_PID_TUNING 0x3013u
 #define MSP2_CMD_CLI_COMMAND 0x3012u
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
 #define MSP2_CMD_SEND_DSHOT_COMMAND 0x3003u
@@ -64,6 +65,7 @@
 #define MSP_CMD_VOLTAGE_METERS 128u
 #define MSP_CMD_CURRENT_METERS 129u
 #define MSP_CMD_SET_PID     202u
+#define MSP_CMD_SET_RC_TUNING 204u
 #define MSP_CMD_SET_MOTOR   214u
 #define MSP_CMD_SET_PASSTHROUGH 245u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
@@ -93,6 +95,10 @@ static msp_snapshot_t latest_snapshot;
 static bool latest_snapshot_valid;
 static uint8_t pid_update_mailbox[9];
 static volatile uint32_t pid_update_pending;
+static uint8_t rate_update_mailbox[5]; /* rcRate, expo, roll/pitch/yaw superRate */
+static volatile uint32_t rate_update_pending;
+static uint8_t pid_tuning_mailbox[16];
+static volatile uint32_t pid_tuning_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
 static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
@@ -111,11 +117,26 @@ static bool usb_cli_last_was_cr;
 static volatile uint32_t passthrough_state;
 static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 
-#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE
-#define DIAG_USB_QUEUE_SIZE 4096u
+#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE || ARMING_RUNTIME_DIAGNOSTIC || IMU_DIAG_LOOP_ENABLED || IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOAD_ENABLED
+#define DIAG_USB_QUEUE_SIZE 8192u
 static uint8_t diag_usb_queue[DIAG_USB_QUEUE_SIZE];
 static volatile uint32_t diag_usb_write_index;
 static volatile uint32_t diag_usb_read_index;
+static uint32_t imu_fifo_diag_mailbox[389];
+static volatile uint32_t imu_fifo_diag_mailbox_state;
+
+bool msp_usb_diag_publish_imu_fifo(const uint32_t values[389])
+{
+    if (values == NULL) return false;
+    uint32_t expected = 0u;
+    if (!__atomic_compare_exchange_n(&imu_fifo_diag_mailbox_state, &expected, 2u,
+                                     false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+        return false;
+    }
+    memcpy(imu_fifo_diag_mailbox, values, sizeof(imu_fifo_diag_mailbox));
+    __atomic_store_n(&imu_fifo_diag_mailbox_state, 1u, __ATOMIC_RELEASE);
+    return true;
+}
 
 bool msp_usb_diag_write(const char *text)
 {
@@ -131,6 +152,85 @@ bool msp_usb_diag_write(const char *text)
     }
     __atomic_store_n(&diag_usb_write_index, write_index + length, __ATOMIC_RELEASE);
     return true;
+}
+
+static void consume_imu_fifo_diag_report(void)
+{
+    uint32_t expected = 1u;
+    if (!__atomic_compare_exchange_n(&imu_fifo_diag_mailbox_state, &expected, 2u,
+                                     false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+        return;
+    }
+
+    /* Core 1 has a small dedicated stack; keep report buffers in static RAM. */
+    static uint32_t values[389];
+    memcpy(values, imu_fifo_diag_mailbox, sizeof(values));
+    __atomic_store_n(&imu_fifo_diag_mailbox_state, 0u, __ATOMIC_RELEASE);
+
+    static char report[1024];
+    const int length = snprintf(report, sizeof(report),
+        "[IMU FIFO DIAG] window_us=%lu calls=%lu max_backlog=%lu max_read=%lu max_age_us=%lu group_dt_us=%lu max_group_dt_us=%lu process_dt_us=%lu max_process_dt_us=%lu seq_gap=%lu max_seq_gap=%lu max_protocol_us=%lu max_control_us=%lu max_safety_output_us=%lu max_housekeeping_us=%lu max_loop_work_us=%lu max_rpm_us=%lu max_estimator_us=%lu max_attitude_us=%lu max_mixer_us=%lu max_cal_us=%lu max_control_residual_us=%lu max_imu_safety_us=%lu max_prearm_us=%lu max_esc_mgmt_us=%lu max_motor_output_us=%lu first_seq=%lu last_seq=%lu max_service_us=%lu max_service_gap_us=%lu max_loop_gap_us=%lu overflows=%lu max_control_dispatch_us=%lu max_fifo_poll_lateness_us=%lu control_count=%lu loop_count=%lu over_500_count=%lu total_service_us=%lu total_protocol_us=%lu total_control_us=%lu total_safety_output_us=%lu total_housekeeping_us=%lu total_loop_work_us=%lu total_motor_output_us=%lu total_esc_management_us=%lu\r\n",
+        (unsigned long)values[0], (unsigned long)values[1],
+        (unsigned long)values[2], (unsigned long)values[3],
+        (unsigned long)values[4], (unsigned long)values[5],
+        (unsigned long)values[6], (unsigned long)values[7],
+        (unsigned long)values[8], (unsigned long)values[9],
+        (unsigned long)values[10], (unsigned long)values[11],
+        (unsigned long)values[12], (unsigned long)values[13],
+        (unsigned long)values[14], (unsigned long)values[15],
+        (unsigned long)values[16], (unsigned long)values[17],
+        (unsigned long)values[18], (unsigned long)values[19],
+        (unsigned long)values[20], (unsigned long)values[21],
+        (unsigned long)values[22], (unsigned long)values[23],
+        (unsigned long)values[24], (unsigned long)values[25],
+        (unsigned long)values[26], (unsigned long)values[27],
+        (unsigned long)values[28], (unsigned long)values[29],
+        (unsigned long)values[30], (unsigned long)values[31],
+        (unsigned long)values[32], (unsigned long)values[33],
+        (unsigned long)values[34], (unsigned long)values[35],
+        (unsigned long)values[36], (unsigned long)values[37],
+        (unsigned long)values[38], (unsigned long)values[39],
+        (unsigned long)values[40], (unsigned long)values[41],
+        (unsigned long)values[42], (unsigned long)values[43],
+        (unsigned long)values[44]);
+    if (length > 0 && (size_t)length < sizeof(report)) {
+        (void)msp_usb_diag_write(report);
+    }
+
+    /* Format the eight slowest iterations on Core 1, not the control core. */
+    for (uint32_t sample = 0u; sample < 8u; ++sample) {
+        const uint32_t base = 45u + sample * 43u;
+        const uint32_t total_us = values[base];
+        if (total_us == 0u) continue;
+        static char sample_line[1536];
+        const int sample_length = snprintf(sample_line, sizeof(sample_line),
+            "[IMU LOOP] rank=%lu total_us=%lu gap_us=%lu fifo_us=%lu protocol_us=%lu control_us=%lu safety_us=%lu housekeeping_us=%lu imu_safety_us=%lu prearm_us=%lu esc_mgmt_us=%lu motor_output_us=%lu rpm_update_us=%lu rpm_apply_us=%lu sdft_push_us=%lu sdft_scan_us=%lu gyro_filter_us=%lu pid_us=%lu rates_us=%lu sdft_bins_us=%lu sdft_interp_us=%lu sdft_other_us=%lu est_input_us=%lu est_correction_us=%lu est_quaternion_us=%lu est_euler_us=%lu dshot_submit_us=%lu motor_output_other_us=%lu flags=0x%02lx dshot_build_us=%lu dshot_rx_drain_us=%lu dshot_sm_setup_us=%lu dshot_tx_put_us=%lu dshot_tx_fifo_level=%lu dshot_rx_words=%lu rpm_rx_drain_us=%lu rpm_rx_levels_us=%lu rpm_rx_decode_us=%lu rpm_rx_words=%lu rpm_rx_frames=%lu rpm_m0_us=%lu rpm_m1_us=%lu rpm_m2_us=%lu rpm_m3_us=%lu\r\n",
+            (unsigned long)(sample + 1u), (unsigned long)total_us,
+            (unsigned long)values[base + 1u], (unsigned long)values[base + 2u],
+            (unsigned long)values[base + 3u], (unsigned long)values[base + 4u],
+            (unsigned long)values[base + 5u], (unsigned long)values[base + 6u],
+            (unsigned long)values[base + 7u], (unsigned long)values[base + 8u],
+            (unsigned long)values[base + 9u], (unsigned long)values[base + 10u],
+            (unsigned long)values[base + 11u], (unsigned long)values[base + 12u],
+            (unsigned long)values[base + 13u], (unsigned long)values[base + 14u],
+            (unsigned long)values[base + 15u], (unsigned long)values[base + 16u],
+            (unsigned long)values[base + 17u], (unsigned long)values[base + 18u],
+            (unsigned long)values[base + 19u], (unsigned long)values[base + 20u],
+            (unsigned long)values[base + 21u], (unsigned long)values[base + 22u],
+            (unsigned long)values[base + 23u], (unsigned long)values[base + 24u],
+            (unsigned long)values[base + 25u], (unsigned long)values[base + 26u],
+            (unsigned long)values[base + 27u],
+            (unsigned long)values[base + 28u], (unsigned long)values[base + 29u],
+            (unsigned long)values[base + 30u], (unsigned long)values[base + 31u],
+            (unsigned long)values[base + 32u], (unsigned long)values[base + 33u],
+            (unsigned long)values[base + 34u], (unsigned long)values[base + 35u],
+            (unsigned long)values[base + 36u], (unsigned long)values[base + 37u],
+            (unsigned long)values[base + 38u],
+            (unsigned long)values[base + 39u], (unsigned long)values[base + 40u],
+            (unsigned long)values[base + 41u], (unsigned long)values[base + 42u]);
+        if (sample_length > 0 && (size_t)sample_length < sizeof(sample_line))
+            (void)msp_usb_diag_write(sample_line);
+    }
 }
 
 static void consume_diag_usb_text(void)
@@ -1211,6 +1311,49 @@ static void on_msp_request(void *context,
             send_cli_command_text("DShot command queued. Run dshotstatus to check execution.\r\n", 0u);
             break;
         }
+        case MSP2_CMD_RP2040_SET_PID_TUNING: {
+            /* Private RP2040 MSPv2 schema v1 (16 bytes):
+             * [0] schema=1, [1] I-term-relax axis mask,
+             * [2..3] threshold in 0.1 rad/s,
+             * then three axis records [FF gain milli U16, FF cap U16].
+             * Only accepts a complete validated configuration while disarmed.
+             */
+            uint32_t expected = 0u;
+            bool valid = version == MSP_PROTOCOL_V2 && payload != NULL &&
+                         payload_len == 16u && payload[0] == 1u &&
+                         (payload[1] & 0xF8u) == 0u &&
+                         latest_snapshot_valid && !latest_snapshot.armed;
+            const uint16_t threshold = valid
+                ? (uint16_t)(payload[2] | ((uint16_t)payload[3] << 8)) : 0u;
+            if (threshold < 1u || threshold > 1000u) valid = false;
+            const uint16_t max_gain[3] = {
+                (uint16_t)(PID_KFF_MAX * 1000.0f),
+                (uint16_t)(PID_KFF_MAX * 1000.0f),
+                (uint16_t)(PID_KFF_MAX * 1000.0f)
+            };
+            const uint16_t max_cap[3] = {
+                (uint16_t)ROLL_MAX_FF, (uint16_t)PITCH_MAX_FF, (uint16_t)YAW_MAX_FF
+            };
+            for (uint8_t axis = 0u; axis < 3u && valid; ++axis) {
+                const uint8_t offset = (uint8_t)(4u + axis * 4u);
+                const uint16_t gain = (uint16_t)(payload[offset] |
+                    ((uint16_t)payload[offset + 1u] << 8));
+                const uint16_t cap = (uint16_t)(payload[offset + 2u] |
+                    ((uint16_t)payload[offset + 3u] << 8));
+                if (gain > max_gain[axis] || cap == 0u || cap > max_cap[axis]) valid = false;
+            }
+            if (!valid ||
+                !__atomic_compare_exchange_n(&pid_tuning_pending, &expected, 2u,
+                                             false, __ATOMIC_ACQUIRE,
+                                             __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(pid_tuning_mailbox, payload, sizeof(pid_tuning_mailbox));
+            __atomic_store_n(&pid_tuning_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
         case MSP2_CMD_RP2040_PID_STATUS: {
             if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
                 send_response(version, command, NULL, 0u, true);
@@ -1500,6 +1643,46 @@ static void on_msp_request(void *context,
             send_response(version, command, NULL, 0u, false);
             break;
         }
+        case MSP_CMD_SET_RC_TUNING: {
+            /*
+             * Betaflight 4.5.x legacy RC tuning payload (23 bytes).
+             * This controller consumes the first five fields: RC rate, expo
+             * and per-axis super rates. Throttle curve / TPA fields are not
+             * part of its rate model and are deliberately ignored.
+             * Apply on Core 0 at the main-loop boundary, never from USB/Core 1.
+             */
+            uint32_t expected = 0u;
+            bool valid = version == MSP_PROTOCOL_V1 && payload != NULL &&
+                         payload_len == 23u && latest_snapshot_valid &&
+                         !latest_snapshot.armed &&
+                         payload[0] >= 1u && payload[0] <= 200u &&
+                         payload[1] <= 100u &&
+                         payload[2] <= 95u && payload[3] <= 95u &&
+                         payload[4] <= 95u;
+            if (valid && latest_snapshot.rc_base_rate_dps != 0u) {
+                const float rc_rate = (float)payload[0] / 100.0f;
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const float super_rate = (float)payload[2u + axis] / 100.0f;
+                    const float max_rate =
+                        ((float)latest_snapshot.rc_base_rate_dps * rc_rate) /
+                        (1.0f - super_rate);
+                    if (max_rate >= (0.85f * GYRO_FULL_SCALE_DPS)) valid = false;
+                }
+            } else {
+                valid = false;
+            }
+            if (!valid ||
+                !__atomic_compare_exchange_n(&rate_update_pending, &expected, 2u,
+                                             false, __ATOMIC_ACQUIRE,
+                                             __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(rate_update_mailbox, payload, sizeof(rate_update_mailbox));
+            __atomic_store_n(&rate_update_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
         case MSP_CMD_RC_TUNING: {
             /* Betaflight 4.5.x legacy profile; values reflect the active
              * runtime rate configuration, not only compile-time defaults. */
@@ -1687,13 +1870,21 @@ void msp_usb_core1(void)
     }
 
     usb_ready = true;
-#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE
+#if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE || ARMING_RUNTIME_DIAGNOSTIC
     /* Raw CDC text is enabled only in the isolated diagnostic firmware. */
+    bool diag_usb_was_connected = false;
     for (;;) {
         tud_task();
         __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
         const bool connected = tud_cdc_n_connected(0u);
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
+#if ARMING_RUNTIME_DIAGNOSTIC
+        if (connected && !diag_usb_was_connected) {
+            (void)msp_usb_diag_write("[USB] CDC connected; diagnostic output active\\r\\n");
+        }
+#endif
+        diag_usb_was_connected = connected;
+        consume_imu_fifo_diag_report();
         consume_diag_usb_text();
         tight_loop_contents();
     }
@@ -1703,6 +1894,10 @@ void msp_usb_core1(void)
         __atomic_store_n(&core1_heartbeat_us, time_us_32(), __ATOMIC_RELEASE);
         const bool connected = tud_cdc_n_connected(0);
         __atomic_store_n(&usb_connected, connected, __ATOMIC_RELEASE);
+#if ARMING_RUNTIME_DIAGNOSTIC || IMU_DIAG_LOOP_ENABLED || IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOAD_ENABLED
+        consume_imu_fifo_diag_report();
+        consume_diag_usb_text();
+#endif
         if (!connected) {
             __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
             __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
@@ -1812,6 +2007,28 @@ bool msp_usb_is_connected(void)
 uint32_t msp_usb_get_heartbeat_us(void)
 {
     return __atomic_load_n(&core1_heartbeat_us, __ATOMIC_ACQUIRE);
+}
+
+bool msp_usb_take_rate_update(uint8_t values[5])
+{
+    if (values == NULL ||
+        __atomic_load_n(&rate_update_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    memcpy(values, rate_update_mailbox, sizeof(rate_update_mailbox));
+    __atomic_store_n(&rate_update_pending, 0u, __ATOMIC_RELEASE);
+    return true;
+}
+
+bool msp_usb_take_pid_tuning(uint8_t values[16])
+{
+    if (values == NULL ||
+        __atomic_load_n(&pid_tuning_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    memcpy(values, pid_tuning_mailbox, sizeof(pid_tuning_mailbox));
+    __atomic_store_n(&pid_tuning_pending, 0u, __ATOMIC_RELEASE);
+    return true;
 }
 
 bool msp_usb_take_pid_update(uint8_t values[9])
