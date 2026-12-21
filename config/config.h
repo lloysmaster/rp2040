@@ -517,14 +517,14 @@ _Static_assert(
 // ATTITUDE y DSHOT se publican mediante el informe LOOP, por lo que requieren
 // IMU_DIAG_LOOP_DETAIL=1.
 // IMU_FIFO_DIAGNOSTIC se conserva por compatibilidad: 1 activa los tres.
-#define IMU_DIAG_LOAD_DETAIL       1
+#define IMU_DIAG_LOAD_DETAIL       0
 #define IMU_DIAG_AGE_DETAIL        0
 #define IMU_DIAG_LOOP_DETAIL       0
 #define IMU_DIAG_ATTITUDE_DETAIL   0
 #define IMU_DIAG_DSHOT_DETAIL      0
 
 #ifndef IMU_DIAGNOSTICS_ENABLED
-#define IMU_DIAGNOSTICS_ENABLED 1
+#define IMU_DIAGNOSTICS_ENABLED 0
 #endif
 #ifndef IMU_FIFO_DIAGNOSTIC
 #define IMU_FIFO_DIAGNOSTIC 0
