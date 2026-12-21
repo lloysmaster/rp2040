@@ -641,8 +641,6 @@ uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     if (available_total == 0u) {
         ++g_acquisition_diag.fifo_empty_calls;
-        if ((int_status & 0x01u) != 0u)
-            ++g_acquisition_diag.fifo_empty_data_ready_calls;
         if (fifo_bytes > g_acquisition_diag.fifo_empty_max_bytes)
             g_acquisition_diag.fifo_empty_max_bytes = fifo_bytes;
     }
