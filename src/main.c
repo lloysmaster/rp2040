@@ -70,8 +70,8 @@ typedef struct {
 #define RPM_TO_HZ (1.0f / 60.0f)
 #endif
 
-// Contador DRDY: solo diagnostico. La adquisicion se sincroniza con FIFO_COUNT
-// y el servicio periodico; los flancos no determinan cuantas muestras leer.
+// DRDY marca que existe una muestra nueva. El contador permite detectar
+// cuántos eventos se coalescieron mientras el foreground estaba ocupado.
 volatile uint32_t drdy_count = 0;
 volatile bool data_ready = false;
 
@@ -235,7 +235,7 @@ int main() {
 
     bool imu_fault = false;
 /* Retain the first cause of the current IMU fault for CRSF flight-mode telemetry. */
-uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
+uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
 #if ARMING_RUNTIME_DIAGNOSTIC
     static bool imu_fault_diag_prev = false;
 #endif
@@ -277,12 +277,12 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 
     /* Direct DRDY acquisition: FIFO remains disabled. */
     uint32_t drdy_seen = drdy_count;
-    uint32_t next_fifo_poll_us = time_us_32() + TARGET_LOOP_US;
+    uint32_t next_fifo_poll_us = time_us_32();
     uint32_t last_control_sample_us = time_us_32();
     uint8_t group = 0;
     bool fifo_more_samples = false;
 #if IMU_DIAG_LOOP_ENABLED
-    /* FIFO service diagnostics: maxima are reported once per second. */
+    /* Acquisition diagnostics: maxima are reported once per second. */
     uint32_t fifo_diag_window_us = time_us_32();
     uint32_t fifo_diag_last_service_us = 0u;
     uint32_t fifo_diag_max_service_gap_us = 0u;
@@ -470,7 +470,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
         (void)pending;
 
         /* Avanza los bursts STOP de arranque/armado/desarmado sin bloquear
-         * el drenaje del FIFO del MPU ni el bucle de control. */
+         * la adquisición directa del MPU ni el bucle de control. */
 #if IMU_DIAG_LOOP_ENABLED
         fifo_diag_protocol_start_us = time_us_32();
 #endif
@@ -888,7 +888,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
                     (unsigned long)imu_age_us, (unsigned)IMU_TIMEOUT_US,
                     (unsigned long)(drdy_count - drdy_seen),
                     (unsigned long)drdy_count, (unsigned long)drdy_seen,
-                    fifo_more_samples ? 1u : 0u, (unsigned)group);
+                    0u, (unsigned)group);
             }
 #endif
             imu_fault = true;
