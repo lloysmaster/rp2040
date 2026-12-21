@@ -280,10 +280,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
      * Poll at the control cadence; never gate sensor reads on IRQ edge counts. */
     uint32_t drdy_seen = drdy_count;
     uint32_t next_fifo_poll_us = time_us_32() + TARGET_LOOP_US;
-#if IMU_DIAG_LOAD_ENABLED
-    loop_load_window_start_us = next_fifo_poll_us - TARGET_LOOP_US;
-    loop_load_period_start_us = loop_load_window_start_us;
-#endif
     uint8_t group = 0;
     bool fifo_more_samples = false;
     /* FIFO-consumption sequence, not a hardware timestamp. */
@@ -365,7 +361,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #endif
 #if IMU_DIAG_LOAD_ENABLED
     /* Foreground execution accumulated between consecutive 2 kHz FIFO deadlines. */
-    uint32_t loop_load_window_start_us = time_us_32();
+    uint32_t loop_load_window_start_us = next_fifo_poll_us - TARGET_LOOP_US;
     uint32_t loop_load_period_start_us = loop_load_window_start_us;
     uint32_t loop_load_period_busy_us = 0u;
     uint32_t loop_load_periods = 0u;
