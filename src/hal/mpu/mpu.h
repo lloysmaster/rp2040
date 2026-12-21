@@ -25,6 +25,7 @@
 #define MPU_REG_FIFO_COUNT_H  0x72
 #define MPU_REG_FIFO_R_W      0x74
 #define MPU_FIFO_PACKET_SIZE  12u
+#define MPU_FIFO_CAPACITY_BYTES 512u
 
 // Estructura de configuración
 typedef struct {
