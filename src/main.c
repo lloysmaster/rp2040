@@ -73,11 +73,13 @@ typedef struct {
 // Contador DRDY: solo diagnostico. La adquisicion se sincroniza con FIFO_COUNT
 // y el servicio periodico; los flancos no determinan cuantas muestras leer.
 volatile uint32_t drdy_count = 0;
+volatile bool data_ready = false;
 
 //(MPU DRDY)
 void __not_in_flash_func(gpio_callback)(uint gpio, uint32_t events) {
     if (gpio == MPU_PIN_DRDY) { // Pin DRDY
         drdy_count++;
+        data_ready = true;
     }
 }
 
@@ -1700,17 +1702,19 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 #endif
 
         /* Keep the established 2 kHz absolute cadence; DRDY may wake WFE early. */
-        if (!fifo_more_samples) {
-            /* DRDY can wake WFE at 8 kHz. Ignore those early wakeups here so
-             * the rest of the main loop still runs at the scheduled cadence. */
-            while (true) {
-                const uint32_t wait_now_us = time_us_32();
-                const int32_t wait_us = (int32_t)(next_fifo_poll_us - wait_now_us);
-                if (wait_us <= 0) break;
-                absolute_time_t limite = make_timeout_time_us((uint32_t)wait_us);
-                if (best_effort_wfe_or_timeout(limite)) break;
-            }
+        /* Absolute 2 kHz control schedule. DRDY wakes WFE, but never
+         * causes an early control iteration; its boolean event is retained. */
+        next_fifo_poll_us += TARGET_LOOP_US;
+        while (true) {
+            const uint32_t wait_now_us = time_us_32();
+            const int32_t wait_us = (int32_t)(next_fifo_poll_us - wait_now_us);
+            if (wait_us <= 0) break;
+            absolute_time_t deadline = make_timeout_time_us((uint32_t)wait_us);
+            (void)best_effort_wfe_or_timeout(deadline);
         }
+        if ((int32_t)(next_fifo_poll_us - time_us_32()) <= 0)
+            next_fifo_poll_us = time_us_32();
+
     }
 
     return 0;
