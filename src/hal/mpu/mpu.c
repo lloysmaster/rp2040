@@ -591,51 +591,18 @@ uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
     if (fifo_count_midpoint_us != NULL) *fifo_count_midpoint_us = 0u;
     if (max_samples == 0u) return 0u;
 
-    /* INT_STATUS se limpia al leerlo. Ante overflow, descartar el FIFO
-     * y el promedio parcial: los paquetes antiguos ya no son confiables. */
+    /* FIFO_COUNT es la fuente autoritativa de ocupación. No se usa
+     * INT_STATUS.FIFO_OFLOW_INT como disparador: hay variantes MPU en las que
+     * ese bit puede quedar permanentemente activo aunque el FIFO no esté lleno.
+     * El MPU-6500/9250/9255 tiene 512 bytes de FIFO. */
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
-    uint32_t stage_us = time_us_32();
-#endif
-    /* INT_STATUS es un registro de interrupción: el MPU-6500 permite leer
-     * registros de sensor e interrupción a alta velocidad SPI. No usar
-     * mpu_read_config(), que baja el bus a 1 MHz en cada servicio FIFO. */
-    uint8_t int_status = 0u;
-    mpu_read(MPU_REG_INT_STATUS, &int_status, 1u);
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
-    g_acquisition_diag.fifo_status_total_us += time_us_32() - stage_us;
-    ++g_acquisition_diag.fifo_status_calls;
-#endif
-    if ((int_status & 0x10u) != 0u) {
-        /* Capture the saturated FIFO depth before resetting it. This is only
-         * an extra SPI read on the exceptional overflow path. */
-        uint8_t overflow_count_raw[2] = {0u, 0u};
-        mpu_read(MPU_REG_FIFO_COUNT_H, overflow_count_raw, 2u);
-        const uint16_t overflow_bytes =
-            (uint16_t)(((uint16_t)overflow_count_raw[0] << 8) |
-                       overflow_count_raw[1]);
-        if (available_samples != NULL) {
-            const uint16_t overflow_samples =
-                overflow_bytes / MPU_FIFO_PACKET_SIZE;
-            *available_samples = (uint8_t)(
-                overflow_samples > 255u ? 255u : overflow_samples);
-        }
-        mpu_write(MPU_REG_USER_CTRL, 0x44u);
-        mpu_write(MPU_REG_USER_CTRL, 0x40u);
-        g_gyro_sum[0] = g_gyro_sum[1] = g_gyro_sum[2] = 0;
-        g_accel_sum[0] = g_accel_sum[1] = g_accel_sum[2] = 0;
-        g_sum_count = 0u;
-        g_accel_count = 0u;
-        if (overflowed != NULL) *overflowed = true;
-        return 0u;
-    }
-
-#if CONTROL_LOOP_DIAGNOSTIC_MODE
-    stage_us = time_us_32();
+    const uint32_t stage_us = time_us_32();
 #endif
     uint8_t count_raw[2] = {0u, 0u};
 #if IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOOP_ENABLED
     const uint32_t fifo_count_read_start_us = time_us_32();
 #endif
+    /* Leer H primero enclava ambos bytes de FIFO_COUNT. */
     mpu_read(MPU_REG_FIFO_COUNT_H, count_raw, 2u);
 #if IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOOP_ENABLED
     const uint32_t fifo_count_read_end_us = time_us_32();
@@ -650,8 +617,27 @@ uint8_t __not_in_flash_func(mpu_fifo_accumulate_samples)(uint8_t max_samples,
     g_acquisition_diag.fifo_count_total_us += time_us_32() - stage_us;
     ++g_acquisition_diag.fifo_count_calls;
 #endif
-    const uint16_t fifo_bytes = (uint16_t)(((uint16_t)count_raw[0] << 8) | count_raw[1]);
+    const uint16_t fifo_bytes =
+        (uint16_t)(((uint16_t)count_raw[0] << 8) | count_raw[1]);
     const uint16_t available_total = fifo_bytes / MPU_FIFO_PACKET_SIZE;
+
+    /* FIFO_COUNT mide bytes realmente almacenados. Si alcanzó la capacidad,
+     * hubo pérdida/reescritura de muestras: descartar FIFO y promedio parcial.
+     * Un bit de estado aislado no basta para afirmar que ocurrió overflow. */
+    if (fifo_bytes >= MPU_FIFO_CAPACITY_BYTES) {
+        if (available_samples != NULL) {
+            *available_samples = (uint8_t)(
+                available_total > 255u ? 255u : available_total);
+        }
+        mpu_write(MPU_REG_USER_CTRL, 0x44u);
+        mpu_write(MPU_REG_USER_CTRL, 0x40u);
+        g_gyro_sum[0] = g_gyro_sum[1] = g_gyro_sum[2] = 0;
+        g_accel_sum[0] = g_accel_sum[1] = g_accel_sum[2] = 0;
+        g_sum_count = 0u;
+        g_accel_count = 0u;
+        if (overflowed != NULL) *overflowed = true;
+        return 0u;
+    }
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     if (available_total == 0u) {
         ++g_acquisition_diag.fifo_empty_calls;
