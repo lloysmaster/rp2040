@@ -360,16 +360,12 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
     uint32_t fifo_age_group_count = 0u;
 #endif
 #if IMU_DIAG_LOAD_ENABLED
-    /* Foreground execution accumulated between consecutive 2 kHz FIFO deadlines. */
-    uint32_t loop_load_window_start_us = next_fifo_poll_us - TARGET_LOOP_US;
-    uint32_t loop_load_period_start_us = loop_load_window_start_us;
-    uint32_t loop_load_period_busy_us = 0u;
-    uint32_t loop_load_periods = 0u;
+    /* Measure foreground active time directly over wall-clock reporting windows. */
+    uint32_t loop_load_window_start_us = time_us_32();
     uint32_t loop_load_total_busy_us = 0u;
-    uint32_t loop_load_max_busy_us = 0u;
-    int32_t loop_load_min_spare_us = (int32_t)TARGET_LOOP_US;
-    uint32_t loop_load_max_period_elapsed_us = 0u;
-    uint32_t loop_load_over_budget = 0u;
+    uint32_t loop_load_max_iteration_us = 0u;
+    uint32_t loop_load_iterations = 0u;
+    uint32_t loop_load_iterations_over_budget = 0u;
 #endif
 #if ATTITUDE_ESTIMATION_ENABLED
     uint8_t attitude_sample_count = 0u;
@@ -437,26 +433,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
          */
         if (fifo_poll_due || fifo_more_samples) {
             if (fifo_poll_due) {
-#if IMU_DIAG_LOAD_ENABLED
-            /* Close the previous fixed-budget period before charging this iteration. */
-            const uint32_t load_period_elapsed_us =
-                poll_now_us - loop_load_period_start_us;
-            const uint32_t load_busy_us = loop_load_period_busy_us;
-            const int32_t load_spare_us =
-                (int32_t)TARGET_LOOP_US - (int32_t)load_busy_us;
-            ++loop_load_periods;
-            loop_load_total_busy_us += load_busy_us;
-            if (load_busy_us > loop_load_max_busy_us)
-                loop_load_max_busy_us = load_busy_us;
-            if (load_spare_us < loop_load_min_spare_us)
-                loop_load_min_spare_us = load_spare_us;
-            if (load_busy_us > TARGET_LOOP_US)
-                ++loop_load_over_budget;
-            if (load_period_elapsed_us > loop_load_max_period_elapsed_us)
-                loop_load_max_period_elapsed_us = load_period_elapsed_us;
-            loop_load_period_start_us = poll_now_us;
-            loop_load_period_busy_us = 0u;
-#endif
+
 #if IMU_DIAG_LOOP_ENABLED
             const uint32_t poll_lateness_us = poll_now_us - next_fifo_poll_us;
             if (poll_lateness_us > fifo_diag_max_fifo_poll_lateness_us)
@@ -1737,54 +1714,54 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=FIFO_OVERFLOW, 2=STALE */
 
 #if IMU_DIAG_LOAD_ENABLED
         {
-            /* Wall time spent executing this outer-loop pass; deliberate WFE wait is below. */
+            /* Active foreground time for this pass; the deliberate WFE wait is below. */
             const uint32_t iteration_busy_us =
                 time_us_32() - loop_load_iteration_start_us;
-            loop_load_period_busy_us += iteration_busy_us;
+            loop_load_total_busy_us += iteration_busy_us;
+            ++loop_load_iterations;
+            if (iteration_busy_us > loop_load_max_iteration_us)
+                loop_load_max_iteration_us = iteration_busy_us;
+            if (iteration_busy_us > TARGET_LOOP_US)
+                ++loop_load_iterations_over_budget;
         }
         {
             const uint32_t load_now_us = time_us_32();
             const uint32_t load_window_us =
                 load_now_us - loop_load_window_start_us;
-            if (load_window_us >= 1000000u && loop_load_periods != 0u) {
-                const uint32_t busy_avg_us =
-                    loop_load_total_busy_us / loop_load_periods;
-                const int32_t spare_avg_us =
-                    (int32_t)TARGET_LOOP_US - (int32_t)busy_avg_us;
-                const int32_t spare_min_us = loop_load_min_spare_us;
+            if (load_window_us >= 1000000u && loop_load_iterations != 0u) {
+                const uint32_t busy_avg_iteration_us =
+                    loop_load_total_busy_us / loop_load_iterations;
+                /* Percentage of elapsed wall time spent in foreground execution. */
                 const uint32_t load_avg_pct_x10 =
                     (uint32_t)(((uint64_t)loop_load_total_busy_us * 1000u) /
-                               ((uint64_t)loop_load_periods * TARGET_LOOP_US));
-                const uint32_t load_max_pct_x10 =
-                    (uint32_t)(((uint64_t)loop_load_max_busy_us * 1000u) /
+                               load_window_us);
+                const uint32_t max_iteration_pct_x10 =
+                    (uint32_t)(((uint64_t)loop_load_max_iteration_us * 1000u) /
                                TARGET_LOOP_US);
                 char load_report[256];
                 const int load_report_len = snprintf(
                     load_report, sizeof(load_report),
-                    "[LOOP LOAD] window_us=%lu periods=%lu busy_avg_us=%lu busy_max_us=%lu spare_avg_us=%ld spare_min_us=%ld load_avg_pct=%lu.%lu load_max_pct=%lu.%lu over_budget=%lu max_period_us=%lu\r\n",
+                    "[LOOP LOAD] window_us=%lu iterations=%lu busy_total_us=%lu busy_avg_iter_us=%lu max_iter_us=%lu load_avg_pct=%lu.%lu max_iter_pct=%lu.%lu iter_over_500=%lu\r\n",
                     (unsigned long)load_window_us,
-                    (unsigned long)loop_load_periods,
-                    (unsigned long)busy_avg_us,
-                    (unsigned long)loop_load_max_busy_us,
-                    (long)spare_avg_us, (long)spare_min_us,
+                    (unsigned long)loop_load_iterations,
+                    (unsigned long)loop_load_total_busy_us,
+                    (unsigned long)busy_avg_iteration_us,
+                    (unsigned long)loop_load_max_iteration_us,
                     (unsigned long)(load_avg_pct_x10 / 10u),
                     (unsigned long)(load_avg_pct_x10 % 10u),
-                    (unsigned long)(load_max_pct_x10 / 10u),
-                    (unsigned long)(load_max_pct_x10 % 10u),
-                    (unsigned long)loop_load_over_budget,
-                    (unsigned long)loop_load_max_period_elapsed_us);
+                    (unsigned long)(max_iteration_pct_x10 / 10u),
+                    (unsigned long)(max_iteration_pct_x10 % 10u),
+                    (unsigned long)loop_load_iterations_over_budget);
                 if (load_report_len > 0 &&
                     (size_t)load_report_len < sizeof(load_report) &&
                     msp_usb_is_connected()) {
                     (void)msp_usb_diag_write(load_report);
                 }
                 loop_load_window_start_us = load_now_us;
-                loop_load_periods = 0u;
                 loop_load_total_busy_us = 0u;
-                loop_load_max_busy_us = 0u;
-                loop_load_min_spare_us = (int32_t)TARGET_LOOP_US;
-                loop_load_max_period_elapsed_us = 0u;
-                loop_load_over_budget = 0u;
+                loop_load_max_iteration_us = 0u;
+                loop_load_iterations = 0u;
+                loop_load_iterations_over_budget = 0u;
             }
         }
 #endif
