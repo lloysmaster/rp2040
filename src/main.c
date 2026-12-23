@@ -223,6 +223,9 @@ int main() {
 #endif
 
     uint32_t last_sample_us = time_us_32();
+    uint32_t housekeeping_count = 0u;
+    uint8_t msp_snapshot_divider = 0u;
+    bool msp_snapshot_pending = false;
     static bool esc_armed = false;
     bool arm_sequence_pending = false;
     static attitude_cmd_t last_attitude_cmd = {0};
