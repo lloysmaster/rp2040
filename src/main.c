@@ -3,6 +3,7 @@
 #include "hardware/gpio.h"
 #include "hardware/clocks.h"
 #include "hardware/vreg.h"
+#include "hardware/sync.h"
 #include "hal/mpu/mpu.h"
 #include "hal/rx/crossfire.h"
 #include "math/fixed_point.h"
