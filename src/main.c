@@ -73,11 +73,16 @@ typedef struct {
 // DRDY marca que existe una muestra nueva. El contador permite detectar
 // cuántos eventos se coalescieron mientras el foreground estaba ocupado.
 volatile uint32_t drdy_count = 0;
+volatile uint32_t drdy_last_us = 0;
 volatile bool data_ready = false;
 
 //(MPU DRDY)
+// La ISR captura cada muestra del MPU en el acumulador del driver. El foreground
+// solo toma el promedio al llegar a la frontera de control de 2 kHz.
 void __not_in_flash_func(gpio_callback)(uint gpio, uint32_t events) {
-    if (gpio == MPU_PIN_DRDY) { // Pin DRDY
+    if (gpio == MPU_PIN_DRDY) {
+        mpu_accumulate_imu();
+        drdy_last_us = time_us_32();
         drdy_count++;
         data_ready = true;
     }
@@ -280,12 +285,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
 
     /* Direct DRDY acquisition: FIFO remains disabled. */
     uint32_t drdy_seen = drdy_count;
+    uint32_t next_fifo_poll_us = time_us_32();
     uint32_t last_control_sample_us = time_us_32();
     uint8_t group = 0u;
-    uint32_t group_first_sample_est_us = 0u;
-    int64_t imu_accel_sum[3] = {0, 0, 0};
-    int64_t imu_gyro_sum[3] = {0, 0, 0};
-    uint8_t imu_group_count = 0u;
+    uint32_t group_first_sample_est_us = last_control_sample_us;
     bool fifo_more_samples = false;
 #if IMU_DIAG_LOOP_ENABLED
     /* Acquisition diagnostics: maxima are reported once per second. */
@@ -406,7 +409,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         q16_16 accel_data[3] = {0};
         q16_16 gyro_data[3] = {0};
         uint32_t sample_us = 0u;
-        float dt_s = 0.0f;
+        float dt_s = NOMINAL_LOOP_DT_S;
 #if IMU_DIAG_LOOP_ENABLED
         uint32_t control_subphase_total_us = 0u;
         uint32_t loop_diag_fifo_us = 0u, loop_diag_protocol_us = 0u;
@@ -416,110 +419,60 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         uint32_t loop_diag_esc_management_us = 0u, loop_diag_motor_output_us = 0u;
 #endif
 
-        // 2. Adquisición directa sincronizada por DRDY, sin FIFO.
-        // El MPU entrega 8 kHz; cuatro muestras reales se promedian para
-        // alimentar el control a 2 kHz (estilo gyro_sync_denom de Betaflight).
-        // Capturar flag y secuencia con IRQs bloqueadas evita perder un DRDY
-        // que coincida con el consumo del evento anterior.
+        // 2. La ISR acumula cada muestra DRDY de 8 kHz. El foreground toma
+        // el promedio real acumulado al llegar a cuatro muestras (2 kHz).
+        // El bloqueo breve mantiene alineados el contador DRDY y el acumulador:
+        // ninguna muestra puede entrar entre la lectura del contador y el take.
         uint32_t irq_state = save_and_disable_interrupts();
-        const bool have_drdy = data_ready;
         const uint32_t drdy_snapshot = drdy_count;
-        if (have_drdy) data_ready = false;
+        const uint32_t pending = drdy_snapshot - drdy_seen;
+        const uint32_t latest_sample_us = drdy_last_us;
+        last_sample_us = latest_sample_us;
+        if (pending >= LOOP_DECIMATION) {
+            mpu_take_averaged_imu_fixed(accel_data, gyro_data);
+            drdy_seen = drdy_snapshot;
+            data_ready = false;
+            sample_us = latest_sample_us;
+        }
         restore_interrupts(irq_state);
 
-        if (have_drdy) {
-            const uint32_t pending = drdy_snapshot - drdy_seen;
-            const uint32_t acquisition_start_us = time_us_32();
-            q16_16 sample_accel[3] = {0, 0, 0};
-            q16_16 sample_gyro[3] = {0, 0, 0};
-            mpu_read_imu_fixed(sample_accel, sample_gyro);
-            sample_us = time_us_32();
-            const uint32_t acquisition_us = sample_us - acquisition_start_us;
-            last_sample_us = sample_us;
-            drdy_seen = drdy_snapshot;
-            msp_convert_raw_imu(sample_accel, sample_gyro, msp_raw_imu);
-
-            // Los registros del MPU solo contienen la muestra más reciente.
-            // Si se coalescieron DRDY, descartar el grupo incompleto evita
-            // promediar muestras repetidas o fingir que se leyeron las perdidas.
-            if (pending > 1u) {
-                imu_group_count = 0u;
-                for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                    imu_accel_sum[axis] = 0;
-                    imu_gyro_sum[axis] = 0;
-                }
-                group_first_sample_est_us = sample_us;
-            } else if (imu_group_count == 0u) {
-                group_first_sample_est_us = sample_us;
-            }
-
-            for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                imu_accel_sum[axis] += sample_accel[axis];
-                imu_gyro_sum[axis] += sample_gyro[axis];
-            }
-            if (imu_group_count < LOOP_DECIMATION) ++imu_group_count;
-
+        if (pending >= LOOP_DECIMATION) {
+            dt_s = (float)(sample_us - last_control_sample_us) * 1.0e-6f;
+            last_control_sample_us = sample_us;
+            if (dt_s > 0.0f && dt_s <= LOOP_MAX_DT_S) {
+                msp_convert_raw_imu(accel_data, gyro_data, msp_raw_imu);
 #if IMU_DIAG_LOOP_ENABLED
-            loop_diag_fifo_us = acquisition_us;
-            loop_diag_flags |= 1u;
-            if (acquisition_us > fifo_diag_max_service_us)
-                fifo_diag_max_service_us = acquisition_us;
-            fifo_diag_total_service_us += acquisition_us;
-            ++fifo_diag_service_count;
-            if (pending > fifo_diag_max_backlog_samples)
-                fifo_diag_max_backlog_samples = pending;
-            if (fifo_diag_last_service_us != 0u) {
-                const uint32_t service_gap = sample_us - fifo_diag_last_service_us;
-                if (service_gap > fifo_diag_max_service_gap_us)
-                    fifo_diag_max_service_gap_us = service_gap;
-            }
-            fifo_diag_last_service_us = sample_us;
-            fifo_diag_last_sequence_gap = pending > 1u ? pending - 1u : 0u;
-            if (fifo_diag_last_sequence_gap > fifo_diag_max_sequence_gap)
-                fifo_diag_max_sequence_gap = fifo_diag_last_sequence_gap;
-            if (pending > 1u) fifo_diag_overflows += pending - 1u;
-#endif
-
-            if (imu_group_count >= LOOP_DECIMATION) {
-                for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                    accel_data[axis] = (q16_16)(imu_accel_sum[axis] / LOOP_DECIMATION);
-                    gyro_data[axis] = (q16_16)(imu_gyro_sum[axis] / LOOP_DECIMATION);
-                    imu_accel_sum[axis] = 0;
-                    imu_gyro_sum[axis] = 0;
+                loop_diag_flags |= 1u;
+                fifo_diag_service_count += pending;
+                if (pending > fifo_diag_max_backlog_samples)
+                    fifo_diag_max_backlog_samples = pending;
+                fifo_diag_last_sequence_gap = 0u;
+                fifo_diag_last_control_first_sequence =
+                    drdy_snapshot - (pending - 1u);
+                fifo_diag_last_control_sequence = drdy_snapshot;
+                if (fifo_diag_have_prev_group) {
+                    const uint32_t group_interval =
+                        sample_us - fifo_diag_prev_group_midpoint_us;
+                    fifo_diag_last_group_interval_us = group_interval;
+                    fifo_diag_last_process_interval_us =
+                        sample_us - fifo_diag_prev_group_process_us;
+                    if (group_interval > fifo_diag_max_group_interval_us)
+                        fifo_diag_max_group_interval_us = group_interval;
+                    if (fifo_diag_last_process_interval_us > fifo_diag_max_process_interval_us)
+                        fifo_diag_max_process_interval_us = fifo_diag_last_process_interval_us;
                 }
-                imu_group_count = 0u;
-                dt_s = (float)(sample_us - last_control_sample_us) * 1.0e-6f;
-                last_control_sample_us = sample_us;
-                if (dt_s > 0.0f && dt_s <= LOOP_MAX_DT_S) {
-#if IMU_DIAG_LOOP_ENABLED
-                    fifo_diag_last_control_first_sequence =
-                        drdy_snapshot - (LOOP_DECIMATION - 1u);
-                    fifo_diag_last_control_sequence = drdy_snapshot;
-                    if (fifo_diag_have_prev_group) {
-                        const uint32_t group_interval =
-                            sample_us - fifo_diag_prev_group_midpoint_us;
-                        fifo_diag_last_group_interval_us = group_interval;
-                        fifo_diag_last_process_interval_us =
-                            sample_us - fifo_diag_prev_group_process_us;
-                        if (group_interval > fifo_diag_max_group_interval_us)
-                            fifo_diag_max_group_interval_us = group_interval;
-                        if (fifo_diag_last_process_interval_us > fifo_diag_max_process_interval_us)
-                            fifo_diag_max_process_interval_us = fifo_diag_last_process_interval_us;
-                    }
-                    fifo_diag_prev_group_process_us = sample_us;
-                    fifo_diag_prev_group_midpoint_us = sample_us;
-                    fifo_diag_prev_group_last_sequence = drdy_snapshot;
-                    fifo_diag_have_prev_group = true;
+                fifo_diag_prev_group_process_us = sample_us;
+                fifo_diag_prev_group_midpoint_us = sample_us;
+                fifo_diag_prev_group_last_sequence = drdy_snapshot;
+                fifo_diag_have_prev_group = true;
 #endif
 #if IMU_DIAG_AGE_ENABLED
-                    ++fifo_age_group_count;
+                ++fifo_age_group_count;
 #endif
-                    control_due = true;
-                    imu_control_pending = true;
-                }
+                group = 0u;
+                control_due = true;
+                imu_control_pending = true;
             }
-            group = imu_group_count;
-            fifo_more_samples = false;
         }
 
         /* Avanza los bursts STOP de arranque/armado/desarmado sin bloquear
@@ -1370,16 +1323,14 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 irq_state = save_and_disable_interrupts();
                 drdy_seen = drdy_count;
                 data_ready = false;
+                q16_16 discard_accel[3] = {0};
+                q16_16 discard_gyro[3] = {0};
+                mpu_take_averaged_imu_fixed(discard_accel, discard_gyro);
+                last_sample_us = drdy_last_us;
                 restore_interrupts(irq_state);
 
                 fifo_more_samples = false;
                 group = 0u;
-                imu_group_count = 0u;
-                for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                    imu_accel_sum[axis] = 0;
-                    imu_gyro_sum[axis] = 0;
-                }
-                last_sample_us = time_us_32();
                 last_control_sample_us = last_sample_us;
                 imu_fault = false;
             }
@@ -1762,13 +1713,18 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         }
 #endif
 
-        // Esperar al siguiente DRDY; la decimación de cuatro muestras reales
-        // determina la cadencia de control. El timeout mantiene vivos los
-        // chequeos de seguridad incluso si el sensor deja de interrumpir.
-        if (!data_ready) {
-            absolute_time_t deadline = make_timeout_time_us(DRDY_WAIT_US);
+        // Mantener la cadencia absoluta de control a 2 kHz. Las interrupciones
+        // DRDY acumulan muestras en paralelo y pueden despertar el WFE antes.
+        next_fifo_poll_us += TARGET_LOOP_US;
+        while (true) {
+            const uint32_t wait_now_us = time_us_32();
+            const int32_t wait_us = (int32_t)(next_fifo_poll_us - wait_now_us);
+            if (wait_us <= 0) break;
+            absolute_time_t deadline = make_timeout_time_us((uint32_t)wait_us);
             (void)best_effort_wfe_or_timeout(deadline);
         }
+        if ((int32_t)(next_fifo_poll_us - time_us_32()) <= 0)
+            next_fifo_poll_us = time_us_32();
 
     }
 
