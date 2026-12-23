@@ -205,6 +205,7 @@ int main() {
 
     // Habilitar interrupción física en el flanco de subida del pin DRDY
     gpio_set_irq_enabled_with_callback(MPU_PIN_DRDY, GPIO_IRQ_EDGE_RISE, true, &gpio_callback);
+    drdy_last_us = time_us_32();
 
     // --- Inicialización de periféricos ---
     crsf_init();
@@ -433,6 +434,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             drdy_seen = drdy_snapshot;
             data_ready = false;
             sample_us = latest_sample_us;
+            group_first_sample_est_us = sample_us -
+                ((pending - 1u) * 1000000u / MPU_SAMPLE_HZ);
         }
         restore_interrupts(irq_state);
 
