@@ -1,6 +1,7 @@
 #include "mpu.h"
 #include "hardware/gpio.h"
 #include "hardware/dma.h"
+#include "hardware/sync.h"
 #include "math/fixed_point.h"
 #include "config/config.h"
 
@@ -359,15 +360,28 @@ void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     const uint32_t diag_start_us = time_us_32();
 #endif
+    // El productor es la ISR DRDY. Tomar y limpiar los acumuladores bajo una
+    // sección crítica corta evita perder incrementos durante el snapshot.
+    int32_t gyro_sum[3];
+    int32_t accel_sum[3];
+    uint32_t irq_state = save_and_disable_interrupts();
     const uint8_t sample_count = g_sum_count ? g_sum_count : 1u;
     const uint8_t accel_sample_count = g_accel_count ? g_accel_count : 1u;
+    for (int i = 0; i < 3; ++i) {
+        gyro_sum[i] = g_gyro_sum[i];
+        accel_sum[i] = g_accel_sum[i];
+        g_gyro_sum[i] = 0;
+        g_accel_sum[i] = 0;
+    }
+    g_sum_count = 0u;
+    g_accel_count = 0u;
+    restore_interrupts(irq_state);
+
     const float inv_n = 1.0f / (float)sample_count;
     const float inv_sensitivity = (1.0f / g_gyro_sensitivity) * DEG_TO_RAD_F;
-
-    // Misma rotacion de 90 grados que mpu_gyro_to_fixed
-    const float avg_x = (float)g_gyro_sum[1] * inv_n;
-    const float avg_y = (float)g_gyro_sum[0] * inv_n;
-    const float avg_z = (float)g_gyro_sum[2] * inv_n;
+    const float avg_x = (float)gyro_sum[1] * inv_n;
+    const float avg_y = (float)gyro_sum[0] * inv_n;
+    const float avg_z = (float)gyro_sum[2] * inv_n;
     g_avg_gyro[0] = avg_y;
     g_avg_gyro[1] = avg_x;
     g_avg_gyro[2] = avg_z;
@@ -378,15 +392,9 @@ void __not_in_flash_func(mpu_take_averaged_imu_fixed)(q16_16 *accel_output, q16_
     gyro_output[1] = float_to_q16(-(avg_y - g_cal.gyro_bias_lsb[0]) * inv_sensitivity);
     gyro_output[2] = float_to_q16(-(avg_z - g_cal.gyro_bias_lsb[2]) * inv_sensitivity);
     for (int i = 0; i < 3; ++i)
-        g_accel_last[i] = (int16_t)(g_accel_sum[i] / accel_sample_count);
+        g_accel_last[i] = (int16_t)(accel_sum[i] / accel_sample_count);
     mpu_accel_to_fixed(g_accel_last, accel_output);
 
-    for (int i = 0; i < 3; ++i) {
-        g_gyro_sum[i] = 0;
-        g_accel_sum[i] = 0;
-    }
-    g_sum_count = 0;
-    g_accel_count = 0u;
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
     const uint32_t elapsed_us = time_us_32() - diag_start_us;
     ++g_acquisition_diag.convert_calls;
