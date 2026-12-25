@@ -695,6 +695,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
              */
             uint8_t msp_pid_update[9];
             if (msp_usb_take_pid_update(msp_pid_update) && !esc_armed) {
+                msp_usb_mark_pid_diag_consumed();
                 uint8_t pid_apply_result[3] = {0u, 0u, 0u};
                 for (uint8_t axis = 0; axis < 3u; ++axis) {
                     float kff = 0.0f;
