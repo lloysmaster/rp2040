@@ -310,6 +310,10 @@ static void send_response(msp_protocol_version_t version,
     }
 }
 
+static void __no_inline_not_in_flash_func(copy_snapshot_words)(
+    msp_snapshot_t *destination, const msp_snapshot_t *source)
+    __attribute__((optimize("no-tree-loop-distribute-patterns")));
+
 void __no_inline_not_in_flash_func(msp_usb_publish_snapshot)(const msp_snapshot_t *snapshot)
 {
     if (snapshot == NULL) return;
@@ -322,10 +326,6 @@ void __no_inline_not_in_flash_func(msp_usb_publish_snapshot)(const msp_snapshot_
     copy_snapshot_words(destination, snapshot);
     __atomic_store_n(&snapshot_write_index, write_index + 1u, __ATOMIC_RELEASE);
 }
-
-static void __no_inline_not_in_flash_func(copy_snapshot_words)(
-    msp_snapshot_t *destination, const msp_snapshot_t *source)
-    __attribute__((optimize("no-tree-loop-distribute-patterns")));
 
 static void __no_inline_not_in_flash_func(copy_snapshot_words)(
     msp_snapshot_t *destination, const msp_snapshot_t *source)
