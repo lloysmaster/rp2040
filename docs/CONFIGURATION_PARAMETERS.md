@@ -5,7 +5,7 @@ This document describes the current configuration contract on
 
 ## Source of truth
 
-- `src/config/parameter_limits.h`: shared engineering and wire-format limits.
+- `config/parameter_limits.h`: shared engineering and wire-format limits.
 - `src/control/rates.c`: canonical physical validation through the shared inline
   `fc_rate_config_values_valid()` contract; `rates_set_config()` uses it too.
 - `src/core/attitude.c`: validates PID and private PID-tuning values before
@@ -23,15 +23,22 @@ This document describes the current configuration contract on
 | RC expo | 0..1 | MSPv1 U8 percentage: 0..100 |
 | Super rate, each axis | 0..0.95 | MSPv1 U8 percentage: 0..95 |
 | Resulting maximum rate | strictly below 85% of gyro full scale | Derived from base rate, RC rate and super rate |
-| Legacy PID P/I/D coefficients | U8 0..255 | Betaflight wire values; converted by Core 0 |
+| MSP P coefficient | 0..250 | U8 0..255 maps linearly to `FC_PID_KP_MAX` (250) |
+| MSP I coefficient | 0..150 | U8 0..255 maps linearly to `FC_PID_KI_MAX` (150) |
+| MSP D coefficient | 0..1.0 | U8 0..255 maps linearly to 1.0; deliberately not the CRSF D limit |
+| CRSF PID D coefficient | 0..90 | Engineering limit `FC_PID_KD_MAX`; separate from MSP wire mapping |
 | FF gain, each axis | 0..5.000 | Private MSPv2 U16 in thousandths |
-| FF cap, each axis | 1..axis-specific configured maximum | Private MSPv2 U16; R/P/Y limits come from ROLL/PITCH/YAW_MAX_FF |
+| FF cap, roll/pitch | 1..200 | Private MSPv2 U16; `FC_ROLL_MAX_FF` / `FC_PITCH_MAX_FF` |
+| FF cap, yaw | 1..120 | Private MSPv2 U16; `FC_YAW_MAX_FF` |
 | I-term Relax axis mask | bits 0..2 only | Private MSPv2 U8 |
 | I-term Relax threshold | 0.1..100.0 rad/s | Private MSPv2 U16 in 0.1 rad/s |
 
 The PID coefficient mapping is intentionally distinct from the engineering
-limits used by the CRSF PID command. Do not reuse one protocol's encoded range
-as another protocol's physical range.
+limits used by the CRSF PID command. MSP D currently maps to 0..1.0, while the
+CRSF setter permits 0..90. This difference is explicit and must not be
+normalized accidentally during future fixed-point work. `config/config.h`
+includes `config/parameter_limits.h`, so the controller and protocol share one
+set of engineering limits.
 
 ## Setter transaction rules
 
