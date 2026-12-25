@@ -669,7 +669,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
 #endif
         }
 
-        if (!control_ran && !esc_armed) {
+        if (!esc_armed) {
             /*
              * Consume the low-rate MSP configuration mailbox after control dispatch.
              * A newly received setting takes effect on the next control iteration;
