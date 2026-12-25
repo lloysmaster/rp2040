@@ -184,7 +184,7 @@ static void test_parser_basic(void)
     const uint16_t pid_ext_n = build_v2(f2, 0x300Cu, NULL, 0u);
     host_tx_len = 0u;
     msp_parser_feed(&parser, f2, pid_ext_n, on_msp_request, NULL);
-    CHECK(host_tx_len == 9u + 33u, "RP2040_PID_STATUS len=%u", host_tx_len);
+    CHECK(host_tx_len == 9u + 35u, "RP2040_PID_STATUS len=%u", host_tx_len);
     CHECK(host_tx[8] == 1u && host_tx[9] == 1u, "PID status schema/flags");
     CHECK(host_tx[10] == 0xD0u && host_tx[11] == 0x07u &&
           host_tx[12] == 100u, "PID anti-gravity config");
@@ -193,7 +193,9 @@ static void test_parser_basic(void)
           host_tx[18] == 1u && host_tx[19] == 50u &&
           host_tx[21] == 0xDCu && host_tx[22] == 0x05u,
           "PID axis 0 FF/relax/boost fields");
-    CHECK(msp_crc8_dvb_s2(&host_tx[3], 38u) == host_tx[41],
+    CHECK(host_tx[41] == 0u && host_tx[42] == 0u,
+          "PID status Anti-Gravity throttle delta");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 40u) == host_tx[43],
           "RP2040_PID_STATUS CRC");
 
     /* payload sobredimensionado: se descarta sin respuesta */
@@ -201,6 +203,32 @@ static void test_parser_basic(void)
     host_tx_len = 0;
     msp_parser_feed(&parser, big, 5, on_msp_request, NULL);
     CHECK(host_tx_len == 0u && parser.frames_oversize >= 1u, "oversize no contado");
+}
+
+static void test_anti_gravity_setter(void)
+{
+    uint8_t payload[8] = {1u, 0u, 45u, 0u, 0xD0u, 0x07u, 150u, 0u};
+    uint8_t reply_len = 0u;
+    bool error = false;
+    uint8_t mailbox[8] = {0u};
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)), "Anti-Gravity setter sin respuesta");
+    (void)reply_v1(0u, &reply_len, &error); /* response framing is checked below as MSPv2 */
+    CHECK(host_tx[2] == '>' && host_tx[6] == 0u && host_tx[7] == 0u,
+          "Anti-Gravity setter ACK");
+    CHECK(msp_usb_take_anti_gravity_update(mailbox), "Anti-Gravity mailbox vacio");
+    CHECK(memcmp(mailbox, payload, sizeof(payload)) == 0, "Anti-Gravity mailbox payload");
+
+    payload[2] = 0u; payload[3] = 0u; /* threshold below minimum */
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)), "invalid Anti-Gravity should reply");
+    CHECK(host_tx[2] == '!', "invalid Anti-Gravity accepted");
+
+    payload[2] = 45u; payload[3] = 0u;
+    publish(true, 0u);
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)), "armed Anti-Gravity should reply");
+    CHECK(host_tx[2] == '!', "armed Anti-Gravity accepted");
 }
 
 static void test_arming_flags(void)
@@ -672,6 +700,7 @@ int main(void)
     test_msp_pid_coefficient_mapping();
     test_parser_basic();
     test_parser_resync();
+    test_anti_gravity_setter();
     test_arming_flags();
     test_prearm_equivalence();
     test_rx_configuration();
