@@ -1327,9 +1327,10 @@ static void on_msp_request(void *context,
                          latest_snapshot_valid && !latest_snapshot.armed;
             const uint16_t threshold = valid
                 ? (uint16_t)(payload[2] | ((uint16_t)payload[3] << 8)) : 0u;
-            if (threshold < 1u || threshold > 1000u) valid = false;
+            if (threshold < FC_PID_ITERM_RELAX_RATE_MIN_DHZ ||
+                threshold > FC_PID_ITERM_RELAX_RATE_MAX_DHZ) valid = false;
             const uint16_t max_gain[3] = {
-                (uint16_t)(PID_KFF_MAX * 1000.0f),
+                (uint16_t)FC_PID_FF_GAIN_MAX_MILLI,
                 (uint16_t)(PID_KFF_MAX * 1000.0f),
                 (uint16_t)(PID_KFF_MAX * 1000.0f)
             };
