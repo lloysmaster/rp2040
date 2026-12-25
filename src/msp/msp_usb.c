@@ -137,8 +137,10 @@ bool __no_inline_not_in_flash_func(msp_usb_diag_publish_imu_fifo)(const uint32_t
                                      false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
         return false;
     }
+    const volatile uint32_t *source = values;
+    volatile uint32_t *destination = imu_fifo_diag_mailbox;
     for (uint16_t i = 0u; i < 389u; ++i) {
-        imu_fifo_diag_mailbox[i] = values[i];
+        destination[i] = source[i];
     }
     __atomic_store_n(&imu_fifo_diag_mailbox_state, 1u, __ATOMIC_RELEASE);
     return true;
@@ -317,8 +319,9 @@ void __no_inline_not_in_flash_func(msp_usb_publish_snapshot)(const msp_snapshot_
 
     msp_snapshot_t *destination =
         &snapshot_queue[write_index % MSP_SNAPSHOT_QUEUE_SIZE];
-    const uint8_t *source_bytes = (const uint8_t *)snapshot;
-    uint8_t *destination_bytes = (uint8_t *)destination;
+    const volatile uint8_t *source_bytes =
+        (const volatile uint8_t *)snapshot;
+    volatile uint8_t *destination_bytes = (volatile uint8_t *)destination;
     for (size_t i = 0u; i < sizeof(*snapshot); ++i) {
         destination_bytes[i] = source_bytes[i];
     }
@@ -332,8 +335,10 @@ static void __no_inline_not_in_flash_func(consume_snapshots)(void)
     while (read_index != write_index) {
         const msp_snapshot_t *source =
             &snapshot_queue[read_index % MSP_SNAPSHOT_QUEUE_SIZE];
-        const uint8_t *source_bytes = (const uint8_t *)source;
-        uint8_t *destination_bytes = (uint8_t *)&latest_snapshot;
+        const volatile uint8_t *source_bytes =
+            (const volatile uint8_t *)source;
+        volatile uint8_t *destination_bytes =
+            (volatile uint8_t *)&latest_snapshot;
         for (size_t i = 0u; i < sizeof(latest_snapshot); ++i) {
             destination_bytes[i] = source_bytes[i];
         }
@@ -2000,8 +2005,9 @@ bool __no_inline_not_in_flash_func(msp_usb_take_motor_test)(uint16_t values[4])
         __atomic_load_n(&motor_test_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
+    const volatile uint16_t *source = motor_test_mailbox;
     for (uint8_t i = 0u; i < 4u; ++i) {
-        values[i] = motor_test_mailbox[i];
+        values[i] = source[i];
     }
     __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
     return true;
@@ -2072,8 +2078,9 @@ bool __no_inline_not_in_flash_func(msp_usb_take_rate_update)(uint8_t values[5])
         __atomic_load_n(&rate_update_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
+    const volatile uint8_t *source = rate_update_mailbox;
     for (uint8_t i = 0u; i < 5u; ++i) {
-        values[i] = rate_update_mailbox[i];
+        values[i] = source[i];
     }
     __atomic_store_n(&rate_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
@@ -2085,8 +2092,9 @@ bool __no_inline_not_in_flash_func(msp_usb_take_pid_tuning)(uint8_t values[16])
         __atomic_load_n(&pid_tuning_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
+    const volatile uint8_t *source = pid_tuning_mailbox;
     for (uint8_t i = 0u; i < 16u; ++i) {
-        values[i] = pid_tuning_mailbox[i];
+        values[i] = source[i];
     }
     __atomic_store_n(&pid_tuning_pending, 0u, __ATOMIC_RELEASE);
     return true;
@@ -2098,8 +2106,9 @@ bool __no_inline_not_in_flash_func(msp_usb_take_anti_gravity_update)(uint8_t val
         __atomic_load_n(&anti_gravity_update_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
+    const volatile uint8_t *source = anti_gravity_update_mailbox;
     for (uint8_t i = 0u; i < 8u; ++i) {
-        values[i] = anti_gravity_update_mailbox[i];
+        values[i] = source[i];
     }
     __atomic_store_n(&anti_gravity_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
@@ -2111,8 +2120,9 @@ bool __no_inline_not_in_flash_func(msp_usb_take_pid_update)(uint8_t values[9])
         __atomic_load_n(&pid_update_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
+    const volatile uint8_t *source = pid_update_mailbox;
     for (uint8_t i = 0u; i < 9u; ++i) {
-        values[i] = pid_update_mailbox[i];
+        values[i] = source[i];
     }
     __atomic_store_n(&pid_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
