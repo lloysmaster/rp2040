@@ -306,6 +306,17 @@ static void send_response(msp_protocol_version_t version,
     }
 }
 
+void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot)
+{
+    if (snapshot == NULL) return;
+    const uint32_t write_index = __atomic_load_n(&snapshot_write_index, __ATOMIC_RELAXED);
+    const uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_ACQUIRE);
+    if ((uint32_t)(write_index - read_index) >= MSP_SNAPSHOT_QUEUE_SIZE) return;
+
+    snapshot_queue[write_index % MSP_SNAPSHOT_QUEUE_SIZE] = *snapshot;
+    __atomic_store_n(&snapshot_write_index, write_index + 1u, __ATOMIC_RELEASE);
+}
+
 static void consume_snapshots(void)
 {
     uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_RELAXED);
