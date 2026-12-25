@@ -20,32 +20,12 @@ static int32_t rate_table[3][RATE_TABLE_SIZE + 1u];
 static uint16_t cached_channel[3] = { UINT16_MAX, UINT16_MAX, UINT16_MAX };
 static float cached_rate[3];
 
-bool rates_config_is_valid(const rates_config_t *c)
+static bool config_valid(const rates_config_t *c)
 {
-    if (c == NULL ||
-        !isfinite(c->base_rate_dps) ||
-        !isfinite(c->rc_rate) ||
-        !isfinite(c->expo) ||
-        !isfinite(c->super_rate[0]) ||
-        !isfinite(c->super_rate[1]) ||
-        !isfinite(c->super_rate[2])) return false;
-
-    if (c->base_rate_dps < FC_RATE_BASE_DPS_MIN ||
-        c->base_rate_dps > FC_RATE_BASE_DPS_MAX ||
-        c->rc_rate < FC_RATE_RC_MULTIPLIER_MIN ||
-        c->rc_rate > FC_RATE_RC_MULTIPLIER_MAX ||
-        c->expo < FC_RATE_EXPO_MIN || c->expo > FC_RATE_EXPO_MAX) return false;
-
-    for (uint8_t axis = 0u; axis < 3u; ++axis) {
-        if (c->super_rate[axis] < FC_RATE_SUPER_MIN ||
-            c->super_rate[axis] > FC_RATE_SUPER_MAX)
-            return false;
-        const float max_dps = c->base_rate_dps * c->rc_rate /
-                              (1.0f - c->super_rate[axis]);
-        if (max_dps >= (FC_RATE_GYRO_HEADROOM_FRACTION * GYRO_FULL_SCALE_DPS)) return false;
-    }
-    return true;
-
+    if (c == NULL) return false;
+    return fc_rate_config_values_valid(c->base_rate_dps, c->rc_rate,
+                                       c->expo, c->super_rate,
+                                       (float)GYRO_FULL_SCALE_DPS);
 }
 
 static void rebuild_table(void)
@@ -78,7 +58,7 @@ void rates_init(float base_rate_dps, float rc_rate, float expo, float super_rate
     };
 
     /* Compile-time defaults are validated too; safe fallback is linear. */
-    if (rates_config_is_valid(&defaults)) {
+    if (config_valid(&defaults)) {
         active_config = defaults;
     } else {
         active_config = (rates_config_t){
@@ -91,7 +71,7 @@ void rates_init(float base_rate_dps, float rc_rate, float expo, float super_rate
 
 bool rates_set_config(const rates_config_t *config)
 {
-    if (!rates_config_is_valid(config)) return false;
+    if (!config_valid(config)) return false;
     active_config = *config;
     rebuild_table();
     return true;
