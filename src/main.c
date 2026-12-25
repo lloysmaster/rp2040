@@ -523,6 +523,19 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                                                msp_pid_tuning[1], relax_rate);
         }
 
+        // Anti-Gravity: Core 1 valida el paquete y Core 0 aplica la configuración completa.
+        uint8_t msp_anti_gravity_update[8];
+        if (msp_usb_take_anti_gravity_update(msp_anti_gravity_update) && !esc_armed) {
+            const uint16_t throttle_delta = (uint16_t)(msp_anti_gravity_update[2] |
+                ((uint16_t)msp_anti_gravity_update[3] << 8));
+            const uint16_t boost_milli = (uint16_t)(msp_anti_gravity_update[4] |
+                ((uint16_t)msp_anti_gravity_update[5] << 8));
+            const uint16_t decay_ms = (uint16_t)(msp_anti_gravity_update[6] |
+                ((uint16_t)msp_anti_gravity_update[7] << 8));
+            (void)attitude_set_anti_gravity_config(msp_anti_gravity_update[1] != 0u,
+                throttle_delta, boost_milli, decay_ms);
+        }
+
         // Rates recibidos por MSP: aplicar en Core 0 y conservar el base rate
         // propio del controlador. La validación final se repite aquí.
         uint8_t msp_rate_update[5];
@@ -1510,10 +1523,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             msp_snapshot.rc_super_rate_percent[axis] =
                 (uint8_t)(active_rates.super_rate[axis] * 100.0f + 0.5f);
         }
-        msp_snapshot.anti_gravity_enabled = ANTI_GRAVITY_ENABLED != 0;
-        msp_snapshot.anti_gravity_config_boost_milli =
-            (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
-        msp_snapshot.anti_gravity_decay_ms = (uint16_t)(ANTI_GRAVITY_DECAY_S * 1000.0f + 0.5f);
+        attitude_get_anti_gravity_config(&msp_snapshot.anti_gravity_enabled,
+            &msp_snapshot.anti_gravity_throttle_delta,
+            &msp_snapshot.anti_gravity_config_boost_milli,
+            &msp_snapshot.anti_gravity_decay_ms);
         for (uint8_t axis = 0; axis < 3u; ++axis) {
             bool relax_enabled = false;
             (void)attitude_get_pid_msp_state(axis,
