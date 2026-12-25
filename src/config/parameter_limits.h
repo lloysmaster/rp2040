@@ -2,6 +2,7 @@
 #define CONFIG_PARAMETER_LIMITS_H
 
 #include <math.h>
+#include <stddef.h>
 #include <stdbool.h>
 
 /*
