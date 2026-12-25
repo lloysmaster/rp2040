@@ -77,6 +77,12 @@ static q16_16 dynamic_notch_diag_output[DYN_SDFT_AXIS_COUNT];
 // no a la frecuencia del bucle PID.
 static uint16_t anti_gravity_last_throttle = 0xFFFFu;
 static float anti_gravity_remaining_s = 0.0f;
+static bool runtime_anti_gravity_enabled = (ANTI_GRAVITY_ENABLED != 0);
+static uint16_t runtime_anti_gravity_throttle_delta = ANTI_GRAVITY_THROTTLE_DELTA;
+static uint16_t runtime_anti_gravity_boost_milli =
+    (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
+static uint16_t runtime_anti_gravity_decay_ms =
+    (uint16_t)(ANTI_GRAVITY_DECAY_S * 1000.0f);
 
 #if DSHOT_BIDIRECTIONAL
 static rpm_filter_t rpm_filter;
@@ -124,6 +130,32 @@ bool attitude_set_rate_config(const rates_config_t *config) {
 
 void attitude_get_rate_config(rates_config_t *config) {
     rates_get_config(config);
+}
+
+bool attitude_set_anti_gravity_config(bool enabled, uint16_t throttle_delta,
+                                      uint16_t boost_milli, uint16_t decay_ms) {
+    if (throttle_delta < FC_ANTI_GRAVITY_THROTTLE_DELTA_MIN ||
+        throttle_delta > FC_ANTI_GRAVITY_THROTTLE_DELTA_MAX ||
+        boost_milli < FC_ANTI_GRAVITY_BOOST_MIN_MILLI ||
+        boost_milli > FC_ANTI_GRAVITY_BOOST_MAX_MILLI ||
+        decay_ms < FC_ANTI_GRAVITY_DECAY_MIN_MS ||
+        decay_ms > FC_ANTI_GRAVITY_DECAY_MAX_MS) return false;
+
+    runtime_anti_gravity_enabled = enabled;
+    runtime_anti_gravity_throttle_delta = throttle_delta;
+    runtime_anti_gravity_boost_milli = boost_milli;
+    runtime_anti_gravity_decay_ms = decay_ms;
+    anti_gravity_remaining_s = 0.0f;
+    anti_gravity_last_throttle = 0xFFFFu;
+    return true;
+}
+
+void attitude_get_anti_gravity_config(bool *enabled, uint16_t *throttle_delta,
+                                      uint16_t *boost_milli, uint16_t *decay_ms) {
+    if (enabled != NULL) *enabled = runtime_anti_gravity_enabled;
+    if (throttle_delta != NULL) *throttle_delta = runtime_anti_gravity_throttle_delta;
+    if (boost_milli != NULL) *boost_milli = runtime_anti_gravity_boost_milli;
+    if (decay_ms != NULL) *decay_ms = runtime_anti_gravity_decay_ms;
 }
 
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) {
@@ -786,40 +818,39 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
 
     const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
 
-#if ANTI_GRAVITY_ENABLED
-    if (anti_gravity_last_throttle == 0xFFFFu) {
-        anti_gravity_last_throttle = rc_throttle;
-    } else if (rc_throttle != anti_gravity_last_throttle) {
-        const uint16_t delta = (rc_throttle > anti_gravity_last_throttle)
-            ? (uint16_t)(rc_throttle - anti_gravity_last_throttle)
-            : (uint16_t)(anti_gravity_last_throttle - rc_throttle);
-        if (delta >= ANTI_GRAVITY_THROTTLE_DELTA) {
-            anti_gravity_remaining_s = ANTI_GRAVITY_DECAY_S;
-            // Actualiza la referencia solo al disparar: acumula movimientos
-            // graduales del stick hasta alcanzar el umbral.
+if (runtime_anti_gravity_enabled) {
+        const float decay_s = (float)runtime_anti_gravity_decay_ms * 0.001f;
+        if (anti_gravity_last_throttle == 0xFFFFu) {
             anti_gravity_last_throttle = rc_throttle;
+        } else if (rc_throttle != anti_gravity_last_throttle) {
+            const uint16_t delta = (rc_throttle > anti_gravity_last_throttle)
+                ? (uint16_t)(rc_throttle - anti_gravity_last_throttle)
+                : (uint16_t)(anti_gravity_last_throttle - rc_throttle);
+            if (delta >= runtime_anti_gravity_throttle_delta) {
+                anti_gravity_remaining_s = decay_s;
+                anti_gravity_last_throttle = rc_throttle;
+            }
         }
-    }
 
-    if (rc_throttle < THROTTLE_I_RESET) {
+        if (rc_throttle < THROTTLE_I_RESET) {
+            anti_gravity_remaining_s = 0.0f;
+        } else if (anti_gravity_remaining_s > 0.0f) {
+            anti_gravity_remaining_s -= dt_s;
+            if (anti_gravity_remaining_s < 0.0f) anti_gravity_remaining_s = 0.0f;
+        }
+
+        float i_boost = 1.0f;
+        if (anti_gravity_remaining_s > 0.0f && decay_s > 0.0f) {
+            const float envelope = anti_gravity_remaining_s / decay_s;
+            i_boost += ((float)runtime_anti_gravity_boost_milli * 0.001f - 1.0f) * envelope;
+        }
+        pid_set_i_gain_boost(&roll_pid, i_boost);
+        pid_set_i_gain_boost(&pitch_pid, i_boost);
+    } else {
         anti_gravity_remaining_s = 0.0f;
-    } else if (anti_gravity_remaining_s > 0.0f) {
-        anti_gravity_remaining_s -= dt_s;
-        if (anti_gravity_remaining_s < 0.0f) anti_gravity_remaining_s = 0.0f;
+        pid_set_i_gain_boost(&roll_pid, 1.0f);
+        pid_set_i_gain_boost(&pitch_pid, 1.0f);
     }
-
-    float i_boost = 1.0f;
-    if (anti_gravity_remaining_s > 0.0f && ANTI_GRAVITY_DECAY_S > 0.0f) {
-        const float envelope = anti_gravity_remaining_s / ANTI_GRAVITY_DECAY_S;
-        i_boost += (ANTI_GRAVITY_I_BOOST - 1.0f) * envelope;
-    }
-    pid_set_i_gain_boost(&roll_pid, i_boost);
-    pid_set_i_gain_boost(&pitch_pid, i_boost);
-#else
-    (void)rc_throttle;
-    pid_set_i_gain_boost(&roll_pid, 1.0f);
-    pid_set_i_gain_boost(&pitch_pid, 1.0f);
-#endif
 
     // Con el throttle abajo el dron está apoyado y no puede corregir: sin esto
     // el término I se acumula y sale de golpe al acelerar.
