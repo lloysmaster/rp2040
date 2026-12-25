@@ -695,6 +695,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
              */
             uint8_t msp_pid_update[9];
             if (msp_usb_take_pid_update(msp_pid_update) && !esc_armed) {
+                uint8_t pid_apply_result[3] = {0u, 0u, 0u};
                 for (uint8_t axis = 0; axis < 3u; ++axis) {
                     float kff = 0.0f;
                     (void)attitude_get_pid(axis, NULL, NULL, NULL, &kff);
@@ -703,12 +704,22 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                     const uint8_t p = msp_pid_update[offset];
                     const uint8_t i = msp_pid_update[offset + 1u];
                     const uint8_t d = msp_pid_update[offset + 2u];
-                    (void)attitude_set_pid(axis,
+                    pid_apply_result[axis] = attitude_set_pid(axis,
                         fc_msp_pid_decode_u8(p, FC_MSP_PID_P_MAX),
                         fc_msp_pid_decode_u8(i, FC_MSP_PID_I_MAX),
                         fc_msp_pid_decode_u8(d, FC_MSP_PID_D_MAX),
                         kff);
                 }
+                uint8_t pid_readback[9] = {0u};
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    float kp = 0.0f, ki = 0.0f, kd = 0.0f;
+                    (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
+                    const uint8_t offset = (uint8_t)(axis * 3u);
+                    (void)fc_msp_pid_encode_u8(kp, FC_MSP_PID_P_MAX, &pid_readback[offset]);
+                    (void)fc_msp_pid_encode_u8(ki, FC_MSP_PID_I_MAX, &pid_readback[offset + 1u]);
+                    (void)fc_msp_pid_encode_u8(kd, FC_MSP_PID_D_MAX, &pid_readback[offset + 2u]);
+                }
+                msp_usb_publish_pid_diag(pid_apply_result, pid_readback);
             }
     
             uint8_t msp_pid_tuning[16];
