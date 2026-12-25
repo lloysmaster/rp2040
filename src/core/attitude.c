@@ -134,12 +134,7 @@ void attitude_get_rate_config(rates_config_t *config) {
 
 bool attitude_set_anti_gravity_config(bool enabled, uint16_t throttle_delta,
                                       uint16_t boost_milli, uint16_t decay_ms) {
-    if (throttle_delta < FC_ANTI_GRAVITY_THROTTLE_DELTA_MIN ||
-        throttle_delta > FC_ANTI_GRAVITY_THROTTLE_DELTA_MAX ||
-        boost_milli < FC_ANTI_GRAVITY_BOOST_MIN_MILLI ||
-        boost_milli > FC_ANTI_GRAVITY_BOOST_MAX_MILLI ||
-        decay_ms < FC_ANTI_GRAVITY_DECAY_MIN_MS ||
-        decay_ms > FC_ANTI_GRAVITY_DECAY_MAX_MS) return false;
+    if (!fc_anti_gravity_config_valid(throttle_delta, boost_milli, decay_ms)) return false;
 
     runtime_anti_gravity_enabled = enabled;
     runtime_anti_gravity_throttle_delta = throttle_delta;
