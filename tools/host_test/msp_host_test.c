@@ -343,6 +343,46 @@ static void test_rc_tuning(void)
     CHECK(p[22] == 0u, "rates_type");
 }
 
+static void test_set_rc_tuning_limits(void)
+{
+    uint8_t len; bool err;
+    uint8_t payload[23] = {0};
+    uint8_t values[5] = {0};
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    latest_snapshot.rc_base_rate_dps = 200u;
+
+    /* Minimo de RC rate y expo/super-rate en cero: debe aceptarse. */
+    payload[0] = 1u;
+    CHECK(request_v1(204u, payload, sizeof(payload)), "SET_RC_TUNING minimo sin respuesta");
+    (void)reply_v1(204u, &len, &err);
+    CHECK(!err && len == 0u, "SET_RC_TUNING minimo rechazado");
+    CHECK(msp_usb_take_rate_update(values), "SET_RC_TUNING no publico mailbox");
+    CHECK(values[0] == 1u && values[1] == 0u, "SET_RC_TUNING mailbox incorrecto");
+
+    /* 76% de super-rate: 200 * 2 / (1 - .76) = 1666.7 dps, bajo el 85% FS. */
+    payload[0] = 200u;
+    payload[2] = payload[3] = payload[4] = 76u;
+    CHECK(request_v1(204u, payload, sizeof(payload)), "SET_RC_TUNING limite valido sin respuesta");
+    (void)reply_v1(204u, &len, &err);
+    CHECK(!err, "SET_RC_TUNING limite fisico valido rechazado");
+    CHECK(msp_usb_take_rate_update(values), "SET_RC_TUNING limite valido sin mailbox");
+
+    /* 77% supera 85% del fondo de escala con la base y RC rate actuales. */
+    payload[2] = payload[3] = payload[4] = 77u;
+    CHECK(request_v1(204u, payload, sizeof(payload)), "SET_RC_TUNING fuera de limite sin respuesta");
+    (void)reply_v1(204u, &len, &err);
+    CHECK(err, "SET_RC_TUNING debe rechazar tasa maxima fuera de margen");
+    CHECK(!msp_usb_take_rate_update(values), "SET_RC_TUNING invalido publico mailbox");
+
+    latest_snapshot.armed = true;
+    payload[2] = payload[3] = payload[4] = 0u;
+    CHECK(request_v1(204u, payload, sizeof(payload)), "SET_RC_TUNING armado sin respuesta");
+    (void)reply_v1(204u, &len, &err);
+    CHECK(err, "SET_RC_TUNING debe rechazar cambios armado");
+}
+
 static void test_pid_tuning_read_commands(void)
 {
     uint8_t len; bool err;
@@ -597,6 +637,7 @@ int main(void)
     test_battery_configuration();
     test_analog_rssi();
     test_rc_tuning();
+    test_set_rc_tuning_limits();
     test_pid_tuning_read_commands();
     test_msp2_pid_tuning_setter();
     test_msp_set_motor();
