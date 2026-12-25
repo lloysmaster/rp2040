@@ -316,7 +316,7 @@ void dshot_service(void)
 
     const uint32_t now = time_us_32();
     if (s_sequence_repeats != 0u &&
-        ((int32_t)(now - s_sequence_next_us) < 0) {
+        (int32_t)(now - s_sequence_next_us) < 0) {
         return;
     }
 
