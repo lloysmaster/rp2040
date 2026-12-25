@@ -2181,7 +2181,7 @@ void msp_usb_publish_pid_diag(const uint8_t result[3], const uint8_t readback[9]
     bool all_ok = true;
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         __atomic_store_n(&pid_diag_result[axis], result[axis], __ATOMIC_RELAXED);
-        if (result[axis] != PID_STATUS_OK) all_ok = false;
+        if (result[axis] != 0u) all_ok = false;
     }
     for (uint8_t i = 0u; i < 9u; ++i)
         __atomic_store_n(&pid_diag_readback[i], readback[i], __ATOMIC_RELAXED);
