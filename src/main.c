@@ -14,6 +14,7 @@
 #include "hal/battery/battery.h"
 #include "telemetry/telemetry.h"
 #include "config/config.h"
+#include "config/pid_parameter_mapping.h"
 #include "diag/prearm.h"
 #include "control/motor_check.h"
 #include "msp/msp_usb.h"
@@ -497,9 +498,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 const uint8_t i = msp_pid_update[axis * 3u + 1u];
                 const uint8_t d = msp_pid_update[axis * 3u + 2u];
                 (void)attitude_set_pid(axis,
-                    ((float)p / 255.0f) * FC_PID_KP_MAX,
-                    ((float)i / 255.0f) * FC_PID_KI_MAX,
-                    ((float)d / 255.0f) * FC_MSP_PID_D_MAX,
+                    fc_msp_pid_decode_u8(p, FC_MSP_PID_P_MAX),
+                    fc_msp_pid_decode_u8(i, FC_MSP_PID_I_MAX),
+                    fc_msp_pid_decode_u8(d, FC_MSP_PID_D_MAX),
                     kff);
             }
         }
@@ -1525,15 +1526,12 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         for (uint8_t axis = 0; axis < 3u; ++axis) {
             float kp = 0.0f, ki = 0.0f, kd = 0.0f;
             (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
-            const float p_scaled = (kp / FC_PID_KP_MAX) * 255.0f;
-            const float i_scaled = (ki / FC_PID_KI_MAX) * 255.0f;
-            const float d_scaled = (kd / 1.0f) * 255.0f;
-            msp_snapshot.pid_legacy[axis * 3u] =
-                (uint8_t)(p_scaled < 0.0f ? 0.0f : (p_scaled > 255.0f ? 255.0f : p_scaled + 0.5f));
-            msp_snapshot.pid_legacy[axis * 3u + 1u] =
-                (uint8_t)(i_scaled < 0.0f ? 0.0f : (i_scaled > 255.0f ? 255.0f : i_scaled + 0.5f));
-            msp_snapshot.pid_legacy[axis * 3u + 2u] =
-                (uint8_t)(d_scaled < 0.0f ? 0.0f : (d_scaled > 255.0f ? 255.0f : d_scaled + 0.5f));
+            (void)fc_msp_pid_encode_u8(kp, FC_MSP_PID_P_MAX,
+                                       &msp_snapshot.pid_legacy[axis * 3u]);
+            (void)fc_msp_pid_encode_u8(ki, FC_MSP_PID_I_MAX,
+                                       &msp_snapshot.pid_legacy[axis * 3u + 1u]);
+            (void)fc_msp_pid_encode_u8(kd, FC_MSP_PID_D_MAX,
+                                       &msp_snapshot.pid_legacy[axis * 3u + 2u]);
         }
         msp_usb_publish_snapshot(&msp_snapshot);
 
