@@ -27,8 +27,8 @@ static inline bool fc_msp_pid_encode_u8(float logical_value,
     }
 
     const float scaled = (logical_value / logical_max) * 255.0f;
-    const float rounded = floorf(scaled + 0.5f);
-    if (!isfinite(rounded) || rounded < 0.0f || rounded > 255.0f) {
+    const float rounded = scaled + 0.5f;
+    if (!isfinite(rounded) || rounded < 0.5f || rounded > 255.5f) {
         return false;
     }
     *encoded = (uint8_t)rounded;
