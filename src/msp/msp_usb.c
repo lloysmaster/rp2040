@@ -129,7 +129,7 @@ static volatile uint32_t diag_usb_read_index;
 static uint32_t imu_fifo_diag_mailbox[389];
 static volatile uint32_t imu_fifo_diag_mailbox_state;
 
-bool msp_usb_diag_publish_imu_fifo(const uint32_t values[389])
+bool __no_inline_not_in_flash_func(msp_usb_diag_publish_imu_fifo)(const uint32_t values[389])
 {
     if (values == NULL) return false;
     uint32_t expected = 0u;
@@ -137,7 +137,9 @@ bool msp_usb_diag_publish_imu_fifo(const uint32_t values[389])
                                      false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
         return false;
     }
-    memcpy(imu_fifo_diag_mailbox, values, sizeof(imu_fifo_diag_mailbox));
+    for (uint16_t i = 0u; i < 389u; ++i) {
+        imu_fifo_diag_mailbox[i] = values[i];
+    }
     __atomic_store_n(&imu_fifo_diag_mailbox_state, 1u, __ATOMIC_RELEASE);
     return true;
 }
@@ -306,22 +308,35 @@ static void send_response(msp_protocol_version_t version,
     }
 }
 
-void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot)
+void __no_inline_not_in_flash_func(msp_usb_publish_snapshot)(const msp_snapshot_t *snapshot)
 {
     if (snapshot == NULL) return;
     const uint32_t write_index = __atomic_load_n(&snapshot_write_index, __ATOMIC_RELAXED);
     const uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_ACQUIRE);
     if ((uint32_t)(write_index - read_index) >= MSP_SNAPSHOT_QUEUE_SIZE) return;
-    snapshot_queue[write_index % MSP_SNAPSHOT_QUEUE_SIZE] = *snapshot;
+
+    msp_snapshot_t *destination =
+        &snapshot_queue[write_index % MSP_SNAPSHOT_QUEUE_SIZE];
+    const uint8_t *source_bytes = (const uint8_t *)snapshot;
+    uint8_t *destination_bytes = (uint8_t *)destination;
+    for (size_t i = 0u; i < sizeof(*snapshot); ++i) {
+        destination_bytes[i] = source_bytes[i];
+    }
     __atomic_store_n(&snapshot_write_index, write_index + 1u, __ATOMIC_RELEASE);
 }
 
-static void consume_snapshots(void)
+static void __no_inline_not_in_flash_func(consume_snapshots)(void)
 {
     uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_RELAXED);
     const uint32_t write_index = __atomic_load_n(&snapshot_write_index, __ATOMIC_ACQUIRE);
     while (read_index != write_index) {
-        latest_snapshot = snapshot_queue[read_index % MSP_SNAPSHOT_QUEUE_SIZE];
+        const msp_snapshot_t *source =
+            &snapshot_queue[read_index % MSP_SNAPSHOT_QUEUE_SIZE];
+        const uint8_t *source_bytes = (const uint8_t *)source;
+        uint8_t *destination_bytes = (uint8_t *)&latest_snapshot;
+        for (size_t i = 0u; i < sizeof(latest_snapshot); ++i) {
+            destination_bytes[i] = source_bytes[i];
+        }
         latest_snapshot_valid = true;
         ++read_index;
     }
