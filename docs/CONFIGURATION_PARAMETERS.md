@@ -6,6 +6,7 @@ This document describes the current configuration contract on
 ## Source of truth
 
 - `config/parameter_limits.h`: shared engineering and wire-format limits.
+- `config/pid_parameter_mapping.h`: MSPv1 U8 coefficient conversion, including bounded decode and rounded readback encode.
 - `src/control/rates.c`: canonical physical validation through the shared inline
   `fc_rate_config_values_valid()` contract; `rates_set_config()` uses it too.
 - `src/core/attitude.c`: validates PID and private PID-tuning values before
@@ -32,6 +33,11 @@ This document describes the current configuration contract on
 | FF cap, yaw | 1..120 | Private MSPv2 U16; `FC_YAW_MAX_FF` |
 | I-term Relax axis mask | bits 0..2 only | Private MSPv2 U8 |
 | I-term Relax threshold | 0.1..100.0 rad/s | Private MSPv2 U16 in 0.1 rad/s |
+
+The MSPv1 conversion is centralized in `config/pid_parameter_mapping.h` and
+used in both directions: `SET_PID` U8 to logical float, and `MSP_PID` logical
+float back to U8 with round-to-nearest. The host harness checks all 256 encoded
+values round-trip for P, I and D, plus invalid logical values and both endpoints.
 
 The PID coefficient mapping is intentionally distinct from the engineering
 limits used by the CRSF PID command. MSP D currently maps to 0..1.0, while the
