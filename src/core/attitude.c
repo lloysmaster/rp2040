@@ -83,6 +83,10 @@ static uint16_t runtime_anti_gravity_boost_milli =
     (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
 static uint16_t runtime_anti_gravity_decay_ms =
     (uint16_t)(ANTI_GRAVITY_DECAY_S * 1000.0f);
+/* Precomputed on configuration changes: no runtime float division in PID loop. */
+static float runtime_anti_gravity_decay_s = ANTI_GRAVITY_DECAY_S;
+static float runtime_anti_gravity_inv_decay_s = 1.0f / ANTI_GRAVITY_DECAY_S;
+static float runtime_anti_gravity_boost_delta = ANTI_GRAVITY_I_BOOST - 1.0f;
 
 #if DSHOT_BIDIRECTIONAL
 static rpm_filter_t rpm_filter;
@@ -140,6 +144,10 @@ bool attitude_set_anti_gravity_config(bool enabled, uint16_t throttle_delta,
     runtime_anti_gravity_throttle_delta = throttle_delta;
     runtime_anti_gravity_boost_milli = boost_milli;
     runtime_anti_gravity_decay_ms = decay_ms;
+    runtime_anti_gravity_decay_s = (float)decay_ms * 0.001f;
+    runtime_anti_gravity_inv_decay_s = 1.0f / runtime_anti_gravity_decay_s;
+    runtime_anti_gravity_boost_delta =
+        (float)boost_milli * 0.001f - 1.0f;
     anti_gravity_remaining_s = 0.0f;
     anti_gravity_last_throttle = 0xFFFFu;
     return true;
@@ -814,7 +822,6 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
     const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
 
 if (runtime_anti_gravity_enabled) {
-        const float decay_s = (float)runtime_anti_gravity_decay_ms * 0.001f;
         if (anti_gravity_last_throttle == 0xFFFFu) {
             anti_gravity_last_throttle = rc_throttle;
         } else if (rc_throttle != anti_gravity_last_throttle) {
@@ -822,7 +829,7 @@ if (runtime_anti_gravity_enabled) {
                 ? (uint16_t)(rc_throttle - anti_gravity_last_throttle)
                 : (uint16_t)(anti_gravity_last_throttle - rc_throttle);
             if (delta >= runtime_anti_gravity_throttle_delta) {
-                anti_gravity_remaining_s = decay_s;
+                anti_gravity_remaining_s = runtime_anti_gravity_decay_s;
                 anti_gravity_last_throttle = rc_throttle;
             }
         }
@@ -835,9 +842,9 @@ if (runtime_anti_gravity_enabled) {
         }
 
         float i_boost = 1.0f;
-        if (anti_gravity_remaining_s > 0.0f && decay_s > 0.0f) {
-            const float envelope = anti_gravity_remaining_s / decay_s;
-            i_boost += ((float)runtime_anti_gravity_boost_milli * 0.001f - 1.0f) * envelope;
+        if (anti_gravity_remaining_s > 0.0f) {
+            const float envelope = anti_gravity_remaining_s * runtime_anti_gravity_inv_decay_s;
+            i_boost += runtime_anti_gravity_boost_delta * envelope;
         }
         pid_set_i_gain_boost(&roll_pid, i_boost);
         pid_set_i_gain_boost(&pitch_pid, i_boost);
