@@ -1466,9 +1466,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                     }
 
         
-        // Publicar MSP fuera de una iteracion que haya ejecutado el control.
-        // Si coincide con control, queda pendiente hasta el siguiente hueco.
-        if (msp_snapshot_pending && !control_ran) {
+        // Publicar el snapshot pendiente sin exigir una iteracion sin control.
+        // La construccion ocurre despues del despacho de control, no dentro de su rutina.
+        if (msp_snapshot_pending) {
             msp_snapshot_pending = false;
         // Publicar una copia coherente y acotada para Core 1. El productor
         // nunca espera al USB y no expone punteros a estado interno.
