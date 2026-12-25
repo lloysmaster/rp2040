@@ -1785,7 +1785,8 @@ static void on_msp_request(void *context,
                   payload[11] == 0u && payload[12] == 0u &&
                   payload[13] == 0u && payload[14] == 0u));
             if (!payload_valid || !latest_snapshot_valid || latest_snapshot.armed ||
-                __atomic_load_n(&pid_diag_stage, __ATOMIC_ACQUIRE) == 1u ||
+                __atomic_load_n(&pid_diag_stage, __ATOMIC_ACQUIRE) < 3u &&
+                __atomic_load_n(&pid_diag_stage, __ATOMIC_RELAXED) != 0u ||
                 !__atomic_compare_exchange_n(&pid_update_pending, &expected, 2u, false,
                                              __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
                 send_response(version, command, NULL, 0u, true);
