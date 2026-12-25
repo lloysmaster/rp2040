@@ -87,6 +87,18 @@ static inline bool fc_rate_config_values_valid(float base_rate_dps,
 #define FC_ANTI_GRAVITY_DECAY_MIN_MS         10u
 #define FC_ANTI_GRAVITY_DECAY_MAX_MS       1000u
 
+static inline bool fc_anti_gravity_config_valid(uint16_t throttle_delta,
+                                                 uint16_t boost_milli,
+                                                 uint16_t decay_ms)
+{
+    return throttle_delta >= FC_ANTI_GRAVITY_THROTTLE_DELTA_MIN &&
+           throttle_delta <= FC_ANTI_GRAVITY_THROTTLE_DELTA_MAX &&
+           boost_milli >= FC_ANTI_GRAVITY_BOOST_MIN_MILLI &&
+           boost_milli <= FC_ANTI_GRAVITY_BOOST_MAX_MILLI &&
+           decay_ms >= FC_ANTI_GRAVITY_DECAY_MIN_MS &&
+           decay_ms <= FC_ANTI_GRAVITY_DECAY_MAX_MS;
+}
+
 /* Engineering PID limits shared by the CRSF setter and controller. */
 #define FC_PID_KP_MAX                       250.0f
 #define FC_PID_KI_MAX                       150.0f
