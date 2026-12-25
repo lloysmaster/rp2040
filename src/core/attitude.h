@@ -27,6 +27,10 @@ typedef struct {
 #define PID_STATUS_BAD_AXIS   3
 bool attitude_set_rate_config(const rates_config_t *config);
 void attitude_get_rate_config(rates_config_t *config);
+bool attitude_set_anti_gravity_config(bool enabled, uint16_t throttle_delta,
+                                      uint16_t boost_milli, uint16_t decay_ms);
+void attitude_get_anti_gravity_config(bool *enabled, uint16_t *throttle_delta,
+                                      uint16_t *boost_milli, uint16_t *decay_ms);
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff);
 bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff);
 bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
