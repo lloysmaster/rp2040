@@ -1,10 +1,12 @@
 #ifndef CONFIG_CONFIG_H
 #define CONFIG_CONFIG_H
 
+#include "parameter_limits.h"
+
 // ===========================================================================
 // CONFIGURACION UNICA DEL CONTROLADOR DE VUELO
 //
-// Todo lo ajustable esta en este archivo. Los registros y constantes de
+// Los valores de configuracion estan aqui y sus limites compartidos en
 // protocolo (MPU6500, CRSF, DShot) siguen en sus drivers: no son ajustes.
 //
 //   1. Reloj y bucle de control      7. PID y feedforward
@@ -348,21 +350,13 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 // Limites por eje: salida total, termino I y termino FF
 #define ROLL_MAX_OUTPUT   500.0f
 #define ROLL_MAX_I        200.0f
-#define ROLL_MAX_FF       200.0f
 
 #define PITCH_MAX_OUTPUT  500.0f
 #define PITCH_MAX_I       200.0f
-#define PITCH_MAX_FF      200.0f
 
 #define YAW_MAX_OUTPUT    300.0f
 #define YAW_MAX_I         100.0f
-#define YAW_MAX_FF        120.0f
 
-// Maximos aceptados al cambiar PID por radio
-#define PID_KP_MAX  250.0f
-#define PID_KI_MAX  150.0f
-#define PID_KD_MAX  90.0f
-#define PID_KFF_MAX 5.0f
 
 // Proteccion en tierra: por debajo de este valor CRSF no se acumula el termino I.
 // Se conserva independiente de I-term Relax y se puede desactivar con 0.
