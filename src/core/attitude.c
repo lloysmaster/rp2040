@@ -10,6 +10,7 @@
 #include "control/dynamic_sdft.h"
 #include "hal/esc/dshot.h"
 #include "config/config.h"
+#include "config/parameter_limits.h"
 
 // El filtro RPM necesita la telemetría eRPM: solo existe con DShot bidireccional.
 #if DSHOT_BIDIRECTIONAL
@@ -164,12 +165,13 @@ bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
                                  uint16_t iterm_relax_rate_dhz) {
     if (ff_gain_milli == NULL || ff_limit == NULL ||
         (iterm_relax_mask & 0xF8u) != 0u ||
-        iterm_relax_rate_dhz < 1u || iterm_relax_rate_dhz > 1000u) {
+        iterm_relax_rate_dhz < FC_PID_ITERM_RELAX_RATE_MIN_DHZ ||
+         iterm_relax_rate_dhz > FC_PID_ITERM_RELAX_RATE_MAX_DHZ) {
         return false;
     }
     const float axis_limit[3] = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
-        if (ff_gain_milli[axis] > (uint16_t)(PID_KFF_MAX * 1000.0f) ||
+        if (ff_gain_milli[axis] > (uint16_t)FC_PID_FF_GAIN_MAX_MILLI ||
             ff_limit[axis] == 0u || ff_limit[axis] > (uint16_t)axis_limit[axis]) {
             return false;
         }
