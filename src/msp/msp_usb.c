@@ -1749,9 +1749,8 @@ static void on_msp_request(void *context,
         }
         case MSP_CMD_SET_PID: {
             uint32_t expected = 0u;
-            if (payload == NULL || payload_len != 15u ||
-                payload[9] != 0u || payload[10] != 0u || payload[11] != 0u ||
-                payload[12] != 0u || payload[13] != 0u || payload[14] != 0u ||
+            /* MSP_SET_PID is exactly 9 bytes: P/I/D for Roll, Pitch, Yaw. */
+            if (payload == NULL || payload_len != 9u ||
                 !latest_snapshot_valid || latest_snapshot.armed ||
                 !__atomic_compare_exchange_n(&pid_update_pending, &expected, 2u, false,
                                              __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
