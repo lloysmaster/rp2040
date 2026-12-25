@@ -100,18 +100,18 @@ static uint32_t s_frame_fail[DSHOT_MOTOR_COUNT];    /* no se pudo recuperar el r
  * Bidirectional DShot: el CRC de TX va complementado.
  * DShot normal: CRC estandar (sin complementar).
  */
-static uint16_t dshot_build_frame)(uint16_t value, bool telemetry)
+static uint16_t dshot_build_frame(uint16_t value, bool telemetry)
 {
     const uint16_t packet =
-        (uint16_t)(((value & 0x07FFu) << 1) | (telemetry ? 1u : 0u));
+        (uint16_t(((value & 0x07FFu) << 1) | (telemetry ? 1u : 0u));
 
     uint16_t crc =
-        (uint16_t)((packet ^ (packet >> 4) ^ (packet >> 8)) & 0x0Fu);
+        (uint16_t((packet ^ (packet >> 4) ^ (packet >> 8)) & 0x0Fu);
 
 #if DSHOT_BIDIRECTIONAL
-    crc = (uint16_t)(~crc) & 0x0Fu;
+    crc = (uint16_t(~crc) & 0x0Fu;
 #endif
-    return (uint16_t)((packet << 4) | crc);
+    return (uint16_t((packet << 4) | crc);
 }
 
 #if DSHOT_BIDIRECTIONAL
@@ -123,7 +123,7 @@ static uint16_t dshot_build_frame)(uint16_t value, bool telemetry)
  * de reloj del ESC no se acumula. Devuelve la palabra: bit 20 = primera celda
  * (siempre 0 = linea baja).
  */
-static bool dshot_samples_to_levels)(const uint32_t w[DSHOT_RX_WORDS],
+static bool dshot_samples_to_levels(const uint32_t w[DSHOT_RX_WORDS],
                                     uint32_t *levels)
 {
     const unsigned total = DSHOT_RX_WORDS * 32u;
@@ -202,13 +202,13 @@ static bool dshot_samples_to_levels)(const uint32_t w[DSHOT_RX_WORDS],
  * queda con la ultima. Una respuesta incompleta queda en el FIFO y se descarta
  * al reiniciar la SM.
  */
-static uint8_t dshot_drain_rx)(uint8_t motor)
+static uint8_t dshot_drain_rx(uint8_t motor)
 {
     const uint sm = (uint)s_sm[motor];
     uint8_t drained_words = 0u;
 
     while (pio_sm_get_rx_fifo_level(s_pio, sm) >= DSHOT_RX_WORDS) {
-        drained_words = (uint8_t)(drained_words + DSHOT_RX_WORDS);
+        drained_words = (uint8_t(drained_words + DSHOT_RX_WORDS);
         uint32_t w[DSHOT_RX_WORDS];
         for (unsigned i = 0; i < DSHOT_RX_WORDS; ++i) {
             w[i] = pio_sm_get(s_pio, sm);
@@ -239,7 +239,7 @@ static uint8_t dshot_drain_rx)(uint8_t motor)
         const uint8_t index = s_rx_capture_index[motor];
         s_rx_capture[motor][index] = raw;
         s_rx_capture_index[motor] =
-            (uint8_t)((index + 1u) % DSHOT_RX_CAPTURE_COUNT);
+            (uint8_t((index + 1u) % DSHOT_RX_CAPTURE_COUNT);
 #endif
     }
     return drained_words;
@@ -254,7 +254,7 @@ static uint8_t dshot_drain_rx)(uint8_t motor)
  * Unidireccional: la SM queda en bucle esperando (pull block); basta con
  * encolar la trama.
  */
-static bool dshot_send_frame_to_sm)(uint8_t motor, uint16_t frame)
+static bool dshot_send_frame_to_sm(uint8_t motor, uint16_t frame)
 {
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT || s_sm[motor] < 0) {
         return false;
@@ -316,7 +316,7 @@ void dshot_service(void)
 
     const uint32_t now = time_us_32();
     if (s_sequence_repeats != 0u &&
-        (int32_t)(now - s_sequence_next_us) < 0) {
+        (int32_t(now - s_sequence_next_us) < 0) {
         return;
     }
 
@@ -485,7 +485,7 @@ void dshot_deinit(void)
     s_sequence_next_us = 0u;
 }
 
-bool dshot_send_raw_packet)(uint8_t motor, uint16_t packet_value, bool telemetry)
+bool dshot_send_raw_packet(uint8_t motor, uint16_t packet_value, bool telemetry)
 {
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT ||
         packet_value > 0x07FFu) {
@@ -502,7 +502,7 @@ bool dshot_send_raw_packet)(uint8_t motor, uint16_t packet_value, bool telemetry
     return dshot_send_frame_to_sm(motor, frame);
 }
 
-bool dshot_set_throttle)(uint8_t motor, uint16_t throttle)
+bool dshot_set_throttle(uint8_t motor, uint16_t throttle)
 {
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT) {
         return false;
@@ -729,21 +729,21 @@ static bool gcr_decode(uint32_t raw, bool toggle_is_one, uint16_t *data)
         if (nibble < 0) {
             return false;
         }
-        value = (uint16_t)((value << 4) | (uint16_t)nibble);
+        value = (uint16_t((value << 4) | (uint16_t)nibble);
     }
 
     /* CRC: XOR de los cuatro nibbles debe dar 0xF. */
-    uint16_t crc_check = (uint16_t)(value ^ (value >> 8));
-    crc_check ^= (uint16_t)(crc_check >> 4);
+    uint16_t crc_check = (uint16_t(value ^ (value >> 8));
+    crc_check ^= (uint16_t(crc_check >> 4);
     if ((crc_check & 0x0Fu) != 0x0Fu) {
         return false;
     }
 
-    *data = (uint16_t)(value >> 4);
+    *data = (uint16_t(value >> 4);
     return true;
 }
 
-static bool dshot_decode_erpm_word)(
+static bool dshot_decode_erpm_word(
     uint8_t motor,
     uint32_t raw,
     uint32_t *erpm)
@@ -807,7 +807,7 @@ static bool dshot_decode_erpm_word)(
     return true;
 }
 
-bool dshot_get_erpm)(uint8_t motor, uint32_t *erpm)
+bool dshot_get_erpm(uint8_t motor, uint32_t *erpm)
 {
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT || erpm == NULL) {
         return false;
@@ -850,7 +850,7 @@ bool dshot_get_erpm)(uint8_t motor, uint32_t *erpm)
     return true;
 }
 
-bool dshot_get_rpm)(uint8_t motor, uint32_t *rpm)
+bool dshot_get_rpm(uint8_t motor, uint32_t *rpm)
 {
     if (rpm == NULL) {
         return false;
@@ -867,14 +867,14 @@ bool dshot_get_rpm)(uint8_t motor, uint32_t *rpm)
 
 #else /* !DSHOT_BIDIRECTIONAL: sin telemetria */
 
-bool dshot_get_erpm)(uint8_t motor, uint32_t *erpm)
+bool dshot_get_erpm(uint8_t motor, uint32_t *erpm)
 {
     (void)motor;
     (void)erpm;
     return false;
 }
 
-bool dshot_get_rpm)(uint8_t motor, uint32_t *rpm)
+bool dshot_get_rpm(uint8_t motor, uint32_t *rpm)
 {
     (void)motor;
     (void)rpm;
