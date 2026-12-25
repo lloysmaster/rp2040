@@ -6,8 +6,8 @@ This document describes the current configuration contract on
 ## Source of truth
 
 - `src/config/parameter_limits.h`: shared engineering and wire-format limits.
-- `src/control/rates.c`: canonical physical validation through
-  `rates_config_is_valid()`; `rates_set_config()` uses the same validator.
+- `src/control/rates.c`: canonical physical validation through the shared inline
+  `fc_rate_config_values_valid()` contract; `rates_set_config()` uses it too.
 - `src/core/attitude.c`: validates PID and private PID-tuning values before
   changing runtime controller state.
 - `src/msp/msp_usb.c`: validates the MSP frame and disarmed state before
