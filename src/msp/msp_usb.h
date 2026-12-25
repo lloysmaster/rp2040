@@ -73,6 +73,8 @@ void msp_usb_set_passthrough_state(msp_usb_passthrough_state_t state);
 /* Core 0 producer, Core 1 consumer. A full queue drops snapshots, never blocks Core 0. */
 void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
 bool msp_usb_take_pid_update(uint8_t values[9]);
+/* Core 0 publishes the result of the last consumed MSP_SET_PID request. */
+void msp_usb_publish_pid_diag(const uint8_t result[3], const uint8_t readback[9]);
 /* MSP_SET_RC_TUNING mailbox: first five Betaflight rate fields, Core 1 -> Core 0. */
 bool msp_usb_take_rate_update(uint8_t values[5]);
 /* Private MSPv2 PID tuning payload, schema v1 (16 bytes). */
