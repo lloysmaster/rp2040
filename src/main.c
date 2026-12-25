@@ -497,9 +497,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 const uint8_t i = msp_pid_update[axis * 3u + 1u];
                 const uint8_t d = msp_pid_update[axis * 3u + 2u];
                 (void)attitude_set_pid(axis,
-                    ((float)p / 255.0f) * PID_KP_MAX,
-                    ((float)i / 255.0f) * PID_KI_MAX,
-                    ((float)d / 255.0f) * 1.0f,
+                    ((float)p / 255.0f) * FC_PID_KP_MAX,
+                    ((float)i / 255.0f) * FC_PID_KI_MAX,
+                    ((float)d / 255.0f) * FC_MSP_PID_D_MAX,
                     kff);
             }
         }
@@ -1525,8 +1525,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         for (uint8_t axis = 0; axis < 3u; ++axis) {
             float kp = 0.0f, ki = 0.0f, kd = 0.0f;
             (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
-            const float p_scaled = (kp / PID_KP_MAX) * 255.0f;
-            const float i_scaled = (ki / PID_KI_MAX) * 255.0f;
+            const float p_scaled = (kp / FC_PID_KP_MAX) * 255.0f;
+            const float i_scaled = (ki / FC_PID_KI_MAX) * 255.0f;
             const float d_scaled = (kd / 1.0f) * 255.0f;
             msp_snapshot.pid_legacy[axis * 3u] =
                 (uint8_t)(p_scaled < 0.0f ? 0.0f : (p_scaled > 255.0f ? 255.0f : p_scaled + 0.5f));
