@@ -487,57 +487,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
 #endif
         dshot_service();
 
-        // 0. Cambios PID recibidos por MSP: solo Core 0 toca los controladores.
-        // La petición se consume incluso armado, pero se descarta por seguridad.
-        uint8_t msp_pid_update[9];
-        if (msp_usb_take_pid_update(msp_pid_update) && !esc_armed) {
-            for (uint8_t axis = 0; axis < 3u; ++axis) {
-                float kff = 0.0f;
-                (void)attitude_get_pid(axis, NULL, NULL, NULL, &kff);
-                const uint8_t p = msp_pid_update[axis * 3u];
-                const uint8_t i = msp_pid_update[axis * 3u + 1u];
-                const uint8_t d = msp_pid_update[axis * 3u + 2u];
-                (void)attitude_set_pid(axis,
-                    fc_msp_pid_decode_u8(p, FC_MSP_PID_P_MAX),
-                    fc_msp_pid_decode_u8(i, FC_MSP_PID_I_MAX),
-                    fc_msp_pid_decode_u8(d, FC_MSP_PID_D_MAX),
-                    kff);
-            }
-        }
-
-        // FF e I-term Relax llegan por mailbox desde Core 1. Core 0
-        // aplica el bloque completo en la frontera del bucle y solo desarmado.
-        uint8_t msp_pid_tuning[16];
-        if (msp_usb_take_pid_tuning(msp_pid_tuning) && !esc_armed) {
-            uint16_t ff_gain_milli[3], ff_limit[3];
-            for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                const uint8_t offset = (uint8_t)(4u + axis * 4u);
-                ff_gain_milli[axis] = (uint16_t)(msp_pid_tuning[offset] |
-                    ((uint16_t)msp_pid_tuning[offset + 1u] << 8));
-                ff_limit[axis] = (uint16_t)(msp_pid_tuning[offset + 2u] |
-                    ((uint16_t)msp_pid_tuning[offset + 3u] << 8));
-            }
-            const uint16_t relax_rate = (uint16_t)(msp_pid_tuning[2] |
-                ((uint16_t)msp_pid_tuning[3] << 8));
-            (void)attitude_set_msp_pid_tuning(ff_gain_milli, ff_limit,
-                                               msp_pid_tuning[1], relax_rate);
-        }
-
-        // Rates recibidos por MSP: aplicar en Core 0 y conservar el base rate
-        // propio del controlador. La validación final se repite aquí.
-        uint8_t msp_rate_update[5];
-        if (msp_usb_take_rate_update(msp_rate_update) && !esc_armed) {
-            rates_config_t rate_config;
-            attitude_get_rate_config(&rate_config);
-            rate_config.rc_rate = (float)msp_rate_update[0] / 100.0f;
-            rate_config.expo = (float)msp_rate_update[1] / 100.0f;
-            for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                rate_config.super_rate[axis] =
-                    (float)msp_rate_update[2u + axis] / 100.0f;
-            }
-            (void)attitude_set_rate_config(&rate_config);
-        }
-
         // 1. Procesar datos del receptor Crossfire (No bloqueante)
         const crsf_data_t* rc_data = crsf_get_data();
         if (crsf_update()) {
@@ -738,6 +687,56 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                     throttle_delta, boost_milli, decay_ms);
             }
         }
+        /*
+         * Runtime configuration is consumed only after control dispatch.
+         * Updates become active on the next iteration and cannot delay the
+         * IMU sample currently waiting for the control path.
+         */
+        uint8_t msp_pid_update[9];
+        if (msp_usb_take_pid_update(msp_pid_update) && !esc_armed) {
+            for (uint8_t axis = 0; axis < 3u; ++axis) {
+                float kff = 0.0f;
+                (void)attitude_get_pid(axis, NULL, NULL, NULL, &kff);
+                const uint8_t p = msp_pid_update[axis * 3u];
+                const uint8_t i = msp_pid_update[axis * 3u + 1u];
+                const uint8_t d = msp_pid_update[axis * 3u + 2u];
+                (void)attitude_set_pid(axis,
+                    fc_msp_pid_decode_u8(p, FC_MSP_PID_P_MAX),
+                    fc_msp_pid_decode_u8(i, FC_MSP_PID_I_MAX),
+                    fc_msp_pid_decode_u8(d, FC_MSP_PID_D_MAX),
+                    kff);
+            }
+        }
+
+        uint8_t msp_pid_tuning[16];
+        if (msp_usb_take_pid_tuning(msp_pid_tuning) && !esc_armed) {
+            uint16_t ff_gain_milli[3], ff_limit[3];
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                const uint8_t offset = (uint8_t)(4u + axis * 4u);
+                ff_gain_milli[axis] = (uint16_t)(msp_pid_tuning[offset] |
+                    ((uint16_t)msp_pid_tuning[offset + 1u] << 8));
+                ff_limit[axis] = (uint16_t)(msp_pid_tuning[offset + 2u] |
+                    ((uint16_t)msp_pid_tuning[offset + 3u] << 8));
+            }
+            const uint16_t relax_rate = (uint16_t)(msp_pid_tuning[2] |
+                ((uint16_t)msp_pid_tuning[3] << 8));
+            (void)attitude_set_msp_pid_tuning(ff_gain_milli, ff_limit,
+                                               msp_pid_tuning[1], relax_rate);
+        }
+
+        uint8_t msp_rate_update[5];
+        if (msp_usb_take_rate_update(msp_rate_update) && !esc_armed) {
+            rates_config_t rate_config;
+            attitude_get_rate_config(&rate_config);
+            rate_config.rc_rate = (float)msp_rate_update[0] / 100.0f;
+            rate_config.expo = (float)msp_rate_update[1] / 100.0f;
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                rate_config.super_rate[axis] =
+                    (float)msp_rate_update[2u + axis] / 100.0f;
+            }
+            (void)attitude_set_rate_config(&rate_config);
+        }
+
 
 #if IMU_DIAG_LOOP_ENABLED
         const uint32_t fifo_diag_now_us = time_us_32();
