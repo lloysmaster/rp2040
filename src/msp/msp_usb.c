@@ -1401,13 +1401,16 @@ static void on_msp_request(void *context,
              * milli, decay U16 ms. Three axis records: FF gain U16 milli,
              * FF cap U16, I-term-relax enabled U8, threshold U16 in 0.1 rad/s,
              * current I gain multiplier U16 milli. */
-            uint8_t status[33] = {1u, 0u};
+            uint8_t status[35] = {1u, 0u};
             if (latest_snapshot_valid) {
                 status[1] = latest_snapshot.anti_gravity_enabled ? 1u : 0u;
                 status[2] = (uint8_t)latest_snapshot.anti_gravity_config_boost_milli;
                 status[3] = (uint8_t)(latest_snapshot.anti_gravity_config_boost_milli >> 8);
                 status[4] = (uint8_t)latest_snapshot.anti_gravity_decay_ms;
                 status[5] = (uint8_t)(latest_snapshot.anti_gravity_decay_ms >> 8);
+                /* Appended to schema v1 for backward-compatible AG threshold readback. */
+                status[33] = (uint8_t)latest_snapshot.anti_gravity_throttle_delta;
+                status[34] = (uint8_t)(latest_snapshot.anti_gravity_throttle_delta >> 8);
                 for (uint8_t axis = 0u; axis < 3u; ++axis) {
                     const uint8_t offset = (uint8_t)(6u + axis * 9u);
                     const uint16_t values[4] = {
