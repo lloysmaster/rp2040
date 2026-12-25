@@ -33,6 +33,10 @@ This document describes the current configuration contract on
 | FF cap, yaw | 1..120 | Private MSPv2 U16; `FC_YAW_MAX_FF` |
 | I-term Relax axis mask | bits 0..2 only | Private MSPv2 U8 |
 | I-term Relax threshold | 0.1..100.0 rad/s | Private MSPv2 U16 in 0.1 rad/s |
+| Anti-Gravity enabled | 0 or 1 | Private RP2040 MSPv2 setter |
+| Anti-Gravity throttle delta | 1..500 CRSF PWM units | Private MSPv2 U16 |
+| Anti-Gravity I boost | 1.000..5.000 | Private MSPv2 U16 in thousandths |
+| Anti-Gravity decay | 10..1000 ms | Private MSPv2 U16 |
 
 The MSPv1 conversion is centralized in `config/pid_parameter_mapping.h` and
 used in both directions: `SET_PID` U8 to logical float, and `MSP_PID` logical
@@ -59,6 +63,26 @@ set of engineering limits.
 6. Readback must report the active runtime values, not merely compile-time
    defaults or the last received payload.
 
+## Anti-Gravity MSPv2 extension
+
+`MSP2_CMD_RP2040_SET_ANTI_GRAVITY` (`0x3014`) is a private RP2040
+MSPv2 command. Its exact 8-byte schema v1 payload is:
+
+| Offset | Type | Meaning |
+|---:|---|---|
+| 0 | U8 | Schema, must be 1 |
+| 1 | U8 | Enabled, 0 or 1 |
+| 2..3 | U16 LE | Throttle delta in CRSF PWM units |
+| 4..5 | U16 LE | I-term boost in thousandths |
+| 6..7 | U16 LE | Decay duration in milliseconds |
+
+The whole payload is validated before mailbox publication. Core 0 applies it
+only while disarmed, resets the Anti-Gravity transient envelope, and owns all
+runtime state. `MSP2_CMD_RP2040_PID_STATUS` retains its schema-v1 fields and
+appends the active throttle delta as U16 LE at offsets 33..34. The setter does
+not write Flash; the active values are lost on reset until persistence is
+implemented.
+
 ## Fixed-point migration contract
 
 The limits above describe logical engineering units and protocol units, not
@@ -79,7 +103,7 @@ Changing Q format must not silently change Betaflight-visible limits.
 
 - Flash/EEPROM persistence and save acknowledgement.
 - Full Betaflight profile management.
-- Runtime writes for filter configuration or unsupported Betaflight fields.
+- Runtime writes for gyro/PID filter configuration or unsupported Betaflight fields.
 - A promise that all Betaflight Configurator pages are writable.
 
 Unsupported writes must continue to return MSP errors rather than success.
