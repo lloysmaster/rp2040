@@ -10,6 +10,8 @@
 #include "tusb.h"
 #include "msp/msp_protocol.h"
 #include "config/config.h"
+#include "config/parameter_limits.h"
+#include "control/rates.h"
 #include "diag/prearm.h"
 
 #define MSP_CMD_API_VERSION  1u
@@ -1655,21 +1657,27 @@ static void on_msp_request(void *context,
             bool valid = version == MSP_PROTOCOL_V1 && payload != NULL &&
                          payload_len == 23u && latest_snapshot_valid &&
                          !latest_snapshot.armed &&
-                         payload[0] >= 1u && payload[0] <= 200u &&
-                         payload[1] <= 100u &&
-                         payload[2] <= 95u && payload[3] <= 95u &&
-                         payload[4] <= 95u;
-            if (valid && latest_snapshot.rc_base_rate_dps != 0u) {
-                const float rc_rate = (float)payload[0] / 100.0f;
-                for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                    const float super_rate = (float)payload[2u + axis] / 100.0f;
-                    const float max_rate =
-                        ((float)latest_snapshot.rc_base_rate_dps * rc_rate) /
-                        (1.0f - super_rate);
-                    if (max_rate >= (0.85f * GYRO_FULL_SCALE_DPS)) valid = false;
-                }
-            } else {
-                valid = false;
+                         payload[0] >= FC_MSP_RC_RATE_MIN &&
+                         payload[0] <= FC_MSP_RC_RATE_MAX &&
+                         payload[1] >= FC_MSP_RC_EXPO_MIN &&
+                         payload[1] <= FC_MSP_RC_EXPO_MAX &&
+                         payload[2] <= FC_MSP_RC_SUPER_MAX &&
+                         payload[3] <= FC_MSP_RC_SUPER_MAX &&
+                         payload[4] <= FC_MSP_RC_SUPER_MAX;
+            if (valid) {
+                /* One canonical physical validator is shared with rates_set_config().
+                 * This prevents MSP and the runtime from accepting different ranges. */
+                const rates_config_t candidate = {
+                    .base_rate_dps = (float)latest_snapshot.rc_base_rate_dps,
+                    .rc_rate = (float)payload[0] / 100.0f,
+                    .expo = (float)payload[1] / 100.0f,
+                    .super_rate = {
+                        (float)payload[2] / 100.0f,
+                        (float)payload[3] / 100.0f,
+                        (float)payload[4] / 100.0f
+                    }
+                };
+                valid = rates_config_is_valid(&candidate);
             }
             if (!valid ||
                 !__atomic_compare_exchange_n(&rate_update_pending, &expected, 2u,
