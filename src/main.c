@@ -98,7 +98,7 @@ static uint16_t msp_motor_output[4];
 static uint32_t msp_motor_rpm[4];
 static uint16_t msp_motor_rpm_age[4];
 
-static void __no_inline_not_in_flash_func(msp_dshot_set_throttle)(uint8_t motor, uint16_t throttle)
+static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
 {
     if (motor >= 4u) return;
 #if IMU_DIAG_LOOP_ENABLED
@@ -134,7 +134,7 @@ static uint16_t msp_motor_test_to_dshot(uint16_t external)
         ((((uint32_t)(external - 1001u) * span) + 499u) / 999u));
 }
 
-static int16_t __no_inline_not_in_flash_func(msp_clamp_i16)(int64_t value)
+static int16_t msp_clamp_i16(int64_t value)
 {
     if (value > INT16_MAX) return INT16_MAX;
     if (value < INT16_MIN) return INT16_MIN;
@@ -142,7 +142,7 @@ static int16_t __no_inline_not_in_flash_func(msp_clamp_i16)(int64_t value)
 }
 
 /* MSP_RAW_IMU legacy units: accelerometer 512 LSB/g, gyro degrees/s. */
-static void __no_inline_not_in_flash_func(msp_convert_raw_imu)(const q16_16 accel[3],
+static void msp_convert_raw_imu(const q16_16 accel[3],
                                 const q16_16 gyro[3],
                                 int16_t output[9])
 {
@@ -154,7 +154,7 @@ static void __no_inline_not_in_flash_func(msp_convert_raw_imu)(const q16_16 acce
     }
 }
 
-int __no_inline_not_in_flash_func(main)(void) {
+int main(void) {
 #if ARMING_RUNTIME_DIAGNOSTIC
     ARM_DIAG_LOG("[BOOT] main entered; runtime arming diagnostics enabled\r\n");
 #endif
@@ -669,72 +669,74 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
 #endif
         }
 
-        /*
-         * Consume the low-rate MSP configuration mailbox after control dispatch.
-         * A newly received setting takes effect on the next control iteration;
-         * USB/configuration work must never delay the IMU sample just acquired.
-         */
-        uint8_t msp_anti_gravity_update[8];
-        if (msp_usb_take_anti_gravity_update(msp_anti_gravity_update)) {
-            if (!esc_armed) {
-                const uint16_t throttle_delta = (uint16_t)(msp_anti_gravity_update[2] |
-                    ((uint16_t)msp_anti_gravity_update[3] << 8));
-                const uint16_t boost_milli = (uint16_t)(msp_anti_gravity_update[4] |
-                    ((uint16_t)msp_anti_gravity_update[5] << 8));
-                const uint16_t decay_ms = (uint16_t)(msp_anti_gravity_update[6] |
-                    ((uint16_t)msp_anti_gravity_update[7] << 8));
-                (void)attitude_set_anti_gravity_config(msp_anti_gravity_update[1] != 0u,
-                    throttle_delta, boost_milli, decay_ms);
+        if (!control_ran && !esc_armed) {
+            /*
+             * Consume the low-rate MSP configuration mailbox after control dispatch.
+             * A newly received setting takes effect on the next control iteration;
+             * USB/configuration work must never delay the IMU sample just acquired.
+             */
+            uint8_t msp_anti_gravity_update[8];
+            if (msp_usb_take_anti_gravity_update(msp_anti_gravity_update)) {
+                if (!esc_armed) {
+                    const uint16_t throttle_delta = (uint16_t)(msp_anti_gravity_update[2] |
+                        ((uint16_t)msp_anti_gravity_update[3] << 8));
+                    const uint16_t boost_milli = (uint16_t)(msp_anti_gravity_update[4] |
+                        ((uint16_t)msp_anti_gravity_update[5] << 8));
+                    const uint16_t decay_ms = (uint16_t)(msp_anti_gravity_update[6] |
+                        ((uint16_t)msp_anti_gravity_update[7] << 8));
+                    (void)attitude_set_anti_gravity_config(msp_anti_gravity_update[1] != 0u,
+                        throttle_delta, boost_milli, decay_ms);
+                }
             }
-        }
-        /*
-         * Runtime configuration is consumed only after control dispatch.
-         * Updates become active on the next iteration and cannot delay the
-         * IMU sample currently waiting for the control path.
-         */
-        uint8_t msp_pid_update[9];
-        if (msp_usb_take_pid_update(msp_pid_update) && !esc_armed) {
-            for (uint8_t axis = 0; axis < 3u; ++axis) {
-                float kff = 0.0f;
-                (void)attitude_get_pid(axis, NULL, NULL, NULL, &kff);
-                const uint8_t p = msp_pid_update[axis * 3u];
-                const uint8_t i = msp_pid_update[axis * 3u + 1u];
-                const uint8_t d = msp_pid_update[axis * 3u + 2u];
-                (void)attitude_set_pid(axis,
-                    fc_msp_pid_decode_u8(p, FC_MSP_PID_P_MAX),
-                    fc_msp_pid_decode_u8(i, FC_MSP_PID_I_MAX),
-                    fc_msp_pid_decode_u8(d, FC_MSP_PID_D_MAX),
-                    kff);
+            /*
+             * Runtime configuration is consumed only after control dispatch.
+             * Updates become active on the next iteration and cannot delay the
+             * IMU sample currently waiting for the control path.
+             */
+            uint8_t msp_pid_update[9];
+            if (msp_usb_take_pid_update(msp_pid_update) && !esc_armed) {
+                for (uint8_t axis = 0; axis < 3u; ++axis) {
+                    float kff = 0.0f;
+                    (void)attitude_get_pid(axis, NULL, NULL, NULL, &kff);
+                    const uint8_t p = msp_pid_update[axis * 3u];
+                    const uint8_t i = msp_pid_update[axis * 3u + 1u];
+                    const uint8_t d = msp_pid_update[axis * 3u + 2u];
+                    (void)attitude_set_pid(axis,
+                        fc_msp_pid_decode_u8(p, FC_MSP_PID_P_MAX),
+                        fc_msp_pid_decode_u8(i, FC_MSP_PID_I_MAX),
+                        fc_msp_pid_decode_u8(d, FC_MSP_PID_D_MAX),
+                        kff);
+                }
             }
-        }
-
-        uint8_t msp_pid_tuning[16];
-        if (msp_usb_take_pid_tuning(msp_pid_tuning) && !esc_armed) {
-            uint16_t ff_gain_milli[3], ff_limit[3];
-            for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                const uint8_t offset = (uint8_t)(4u + axis * 4u);
-                ff_gain_milli[axis] = (uint16_t)(msp_pid_tuning[offset] |
-                    ((uint16_t)msp_pid_tuning[offset + 1u] << 8));
-                ff_limit[axis] = (uint16_t)(msp_pid_tuning[offset + 2u] |
-                    ((uint16_t)msp_pid_tuning[offset + 3u] << 8));
+    
+            uint8_t msp_pid_tuning[16];
+            if (msp_usb_take_pid_tuning(msp_pid_tuning) && !esc_armed) {
+                uint16_t ff_gain_milli[3], ff_limit[3];
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint8_t offset = (uint8_t)(4u + axis * 4u);
+                    ff_gain_milli[axis] = (uint16_t)(msp_pid_tuning[offset] |
+                        ((uint16_t)msp_pid_tuning[offset + 1u] << 8));
+                    ff_limit[axis] = (uint16_t)(msp_pid_tuning[offset + 2u] |
+                        ((uint16_t)msp_pid_tuning[offset + 3u] << 8));
+                }
+                const uint16_t relax_rate = (uint16_t)(msp_pid_tuning[2] |
+                    ((uint16_t)msp_pid_tuning[3] << 8));
+                (void)attitude_set_msp_pid_tuning(ff_gain_milli, ff_limit,
+                                                   msp_pid_tuning[1], relax_rate);
             }
-            const uint16_t relax_rate = (uint16_t)(msp_pid_tuning[2] |
-                ((uint16_t)msp_pid_tuning[3] << 8));
-            (void)attitude_set_msp_pid_tuning(ff_gain_milli, ff_limit,
-                                               msp_pid_tuning[1], relax_rate);
-        }
-
-        uint8_t msp_rate_update[5];
-        if (msp_usb_take_rate_update(msp_rate_update) && !esc_armed) {
-            rates_config_t rate_config;
-            attitude_get_rate_config(&rate_config);
-            rate_config.rc_rate = (float)msp_rate_update[0] / 100.0f;
-            rate_config.expo = (float)msp_rate_update[1] / 100.0f;
-            for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                rate_config.super_rate[axis] =
-                    (float)msp_rate_update[2u + axis] / 100.0f;
+    
+            uint8_t msp_rate_update[5];
+            if (msp_usb_take_rate_update(msp_rate_update) && !esc_armed) {
+                rates_config_t rate_config;
+                attitude_get_rate_config(&rate_config);
+                rate_config.rc_rate = (float)msp_rate_update[0] / 100.0f;
+                rate_config.expo = (float)msp_rate_update[1] / 100.0f;
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    rate_config.super_rate[axis] =
+                        (float)msp_rate_update[2u + axis] / 100.0f;
+                }
+                (void)attitude_set_rate_config(&rate_config);
             }
-            (void)attitude_set_rate_config(&rate_config);
         }
 
 
