@@ -87,7 +87,7 @@ static uint16_t motor_hz_age[RPM_FILTER_MOTORS];
 static pid_t * const axis_pid[3] = { &roll_pid, &pitch_pid, &yaw_pid };
 static float ff_gain[3] = { ATT_FF_ROLL, ATT_FF_PITCH, ATT_FF_YAW };
 // Tope de la contribución FF de cada eje
-static float ff_max[3]  = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
+static float ff_max[3]  = { FC_ROLL_MAX_FF, FC_PITCH_MAX_FF, FC_YAW_MAX_FF };
 static uint8_t runtime_iterm_relax_mask = (ITERM_RELAX_MODE == 1 ? 0x03u : (ITERM_RELAX_MODE == 2 ? 0x07u : 0u));
 static float runtime_iterm_relax_rate = ITERM_RELAX_SETPOINT_RATE_RAD_S;
 
@@ -129,10 +129,10 @@ void attitude_get_rate_config(rates_config_t *config) {
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) {
     if (axis > 2) return PID_STATUS_BAD_AXIS;
     if (!isfinite(kp) || !isfinite(ki) || !isfinite(kd) || !isfinite(kff) ||
-        kp < 0.0f || kp > PID_KP_MAX ||
-        ki < 0.0f || ki > PID_KI_MAX ||
-        kd < 0.0f || kd > PID_KD_MAX ||
-        kff < 0.0f || kff > PID_KFF_MAX) {
+        kp < 0.0f || kp > FC_PID_KP_MAX ||
+        ki < 0.0f || ki > FC_PID_KI_MAX ||
+        kd < 0.0f || kd > FC_PID_KD_MAX ||
+        kff < 0.0f || kff > FC_PID_KFF_MAX) {
         return PID_STATUS_BAD_RANGE;
     }
     ff_gain[axis] = kff;
@@ -169,7 +169,7 @@ bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
          iterm_relax_rate_dhz > FC_PID_ITERM_RELAX_RATE_MAX_DHZ) {
         return false;
     }
-    const float axis_limit[3] = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
+    const float axis_limit[3] = { FC_ROLL_MAX_FF, FC_PITCH_MAX_FF, FC_YAW_MAX_FF };
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
         if (ff_gain_milli[axis] > (uint16_t)FC_PID_FF_GAIN_MAX_MILLI ||
             ff_limit[axis] == 0u || ff_limit[axis] > (uint16_t)axis_limit[axis]) {
