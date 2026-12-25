@@ -208,7 +208,7 @@ static uint8_t dshot_drain_rx(uint8_t motor)
     uint8_t drained_words = 0u;
 
     while (pio_sm_get_rx_fifo_level(s_pio, sm) >= DSHOT_RX_WORDS) {
-        drained_words = (uint8_t(drained_words + DSHOT_RX_WORDS);
+        drained_words = (uint8_t)(drained_words + DSHOT_RX_WORDS);
         uint32_t w[DSHOT_RX_WORDS];
         for (unsigned i = 0; i < DSHOT_RX_WORDS; ++i) {
             w[i] = pio_sm_get(s_pio, sm);
@@ -239,7 +239,7 @@ static uint8_t dshot_drain_rx(uint8_t motor)
         const uint8_t index = s_rx_capture_index[motor];
         s_rx_capture[motor][index] = raw;
         s_rx_capture_index[motor] =
-            (uint8_t((index + 1u) % DSHOT_RX_CAPTURE_COUNT);
+            (uint8_t)((index + 1u) % DSHOT_RX_CAPTURE_COUNT);
 #endif
     }
     return drained_words;
@@ -729,17 +729,17 @@ static bool gcr_decode(uint32_t raw, bool toggle_is_one, uint16_t *data)
         if (nibble < 0) {
             return false;
         }
-        value = (uint16_t((value << 4) | (uint16_t)nibble);
+        value = (uint16_t)((value << 4) | (uint16_t)nibble);
     }
 
     /* CRC: XOR de los cuatro nibbles debe dar 0xF. */
-    uint16_t crc_check = (uint16_t(value ^ (value >> 8));
-    crc_check ^= (uint16_t(crc_check >> 4);
+    uint16_t crc_check = (uint16_t)(value ^ (value >> 8));
+    crc_check ^= (uint16_t)(crc_check >> 4);
     if ((crc_check & 0x0Fu) != 0x0Fu) {
         return false;
     }
 
-    *data = (uint16_t(value >> 4);
+    *data = (uint16_t)(value >> 4);
     return true;
 }
 
