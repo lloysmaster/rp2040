@@ -8,6 +8,8 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
+#include "config/pid_parameter_mapping.h"
 
 /* Se incluye el .c para alcanzar on_msp_request() y consume_snapshots(). */
 #include "src/msp/msp_usb.c"
@@ -627,8 +629,47 @@ static void test_msp_set_motor(void)
     CHECK(err, "SET_MOTOR debe rechazar FC armado");
 }
 
+static void test_msp_pid_coefficient_mapping(void)
+{
+    const float maxima[3] = {
+        FC_MSP_PID_P_MAX, FC_MSP_PID_I_MAX, FC_MSP_PID_D_MAX
+    };
+
+    for (uint8_t kind = 0u; kind < 3u; ++kind) {
+        for (uint16_t raw = 0u; raw <= 255u; ++raw) {
+            const uint8_t encoded = (uint8_t)raw;
+            const float logical = fc_msp_pid_decode_u8(encoded, maxima[kind]);
+            uint8_t round_trip = 0xA5u;
+            CHECK(fc_msp_pid_encode_u8(logical, maxima[kind], &round_trip),
+                  "PID mapping encode failed kind=%u raw=%u", kind, raw);
+            CHECK(round_trip == encoded,
+                  "PID mapping round-trip kind=%u raw=%u got=%u",
+                  kind, raw, round_trip);
+        }
+
+        uint8_t encoded = 0u;
+        CHECK(fc_msp_pid_encode_u8(0.0f, maxima[kind], &encoded) && encoded == 0u,
+              "PID mapping zero boundary kind=%u", kind);
+        CHECK(fc_msp_pid_encode_u8(maxima[kind], maxima[kind], &encoded) &&
+              encoded == 255u, "PID mapping max boundary kind=%u", kind);
+        CHECK(!fc_msp_pid_encode_u8(maxima[kind] + 0.001f,
+                                    maxima[kind], &encoded),
+              "PID mapping must reject above max kind=%u", kind);
+        CHECK(!fc_msp_pid_encode_u8(-0.001f, maxima[kind], &encoded),
+              "PID mapping must reject below zero kind=%u", kind);
+        CHECK(!fc_msp_pid_encode_u8(NAN, maxima[kind], &encoded),
+              "PID mapping must reject NaN kind=%u", kind);
+        CHECK(!fc_msp_pid_encode_u8(INFINITY, maxima[kind], &encoded),
+              "PID mapping must reject infinity kind=%u", kind);
+    }
+
+    CHECK(FC_MSP_PID_D_MAX == 1.0f && FC_PID_KD_MAX == 90.0f,
+          "MSP D wire scale must remain distinct from CRSF engineering range");
+}
+
 int main(void)
 {
+    test_msp_pid_coefficient_mapping();
     test_parser_basic();
     test_parser_resync();
     test_arming_flags();
