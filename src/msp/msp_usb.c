@@ -1665,6 +1665,87 @@ static void on_msp_request(void *context,
             send_response(version, command, NULL, 0u, false);
             break;
         }
+        case MSP_CMD_SET_PID_ADVANCED: {
+            /*
+             * Betaflight 4.5.2 / API 1.46 payload (61 bytes).
+             * Apply only fields represented by this controller:
+             * anti-gravity gain (21..22), I-term Relax mode/type (27..28),
+             * and per-axis FF gain (32,34,36). Unsupported fields must remain
+             * at their current/default values; nonzero cutoff has no equivalent
+             * because this controller's relax threshold is expressed in rad/s.
+             */
+            uint32_t pid_expected = 0u;
+            uint32_t ag_expected = 0u;
+            bool valid = version == MSP_PROTOCOL_V1 && payload != NULL &&
+                         payload_len == 61u && latest_snapshot_valid &&
+                         !latest_snapshot.armed &&
+                         payload[27] <= 2u &&
+                         (payload[27] == 0u || payload[28] == 1u) &&
+                         payload[46] == 0u;
+            const uint16_t requested_ag_boost = valid
+                ? (uint16_t)(payload[21] | ((uint16_t)payload[22] << 8)) : 0u;
+            const uint16_t ag_boost = requested_ag_boost != 0u
+                ? requested_ag_boost : latest_snapshot.anti_gravity_config_boost_milli;
+            const uint16_t relax_rate = latest_snapshot.pid_iterm_relax_rate_dhz[0];
+            uint8_t pid_tuning[16] = {0};
+            uint8_t ag_update[8] = {0};
+            pid_tuning[0] = 1u;
+            pid_tuning[1] = payload != NULL && payload[27] == 1u ? 0x03u :
+                            (payload != NULL && payload[27] == 2u ? 0x07u : 0u);
+            pid_tuning[2] = (uint8_t)relax_rate;
+            pid_tuning[3] = (uint8_t)(relax_rate >> 8);
+            ag_update[0] = 1u;
+            ag_update[1] = requested_ag_boost != 0u ? 1u : 0u;
+            ag_update[2] = (uint8_t)latest_snapshot.anti_gravity_throttle_delta;
+            ag_update[3] = (uint8_t)(latest_snapshot.anti_gravity_throttle_delta >> 8);
+            ag_update[4] = (uint8_t)ag_boost;
+            ag_update[5] = (uint8_t)(ag_boost >> 8);
+            ag_update[6] = (uint8_t)latest_snapshot.anti_gravity_decay_ms;
+            ag_update[7] = (uint8_t)(latest_snapshot.anti_gravity_decay_ms >> 8);
+            const uint16_t max_gain = (uint16_t)FC_PID_FF_GAIN_MAX_MILLI;
+            const uint16_t max_cap[3] = {
+                (uint16_t)FC_ROLL_MAX_FF, (uint16_t)FC_PITCH_MAX_FF,
+                (uint16_t)FC_YAW_MAX_FF
+            };
+            for (uint8_t axis = 0u; axis < 3u && valid; ++axis) {
+                const uint8_t source = (uint8_t)(32u + axis * 2u);
+                const uint8_t target = (uint8_t)(4u + axis * 4u);
+                const uint16_t gain = (uint16_t)(payload[source] |
+                    ((uint16_t)payload[source + 1u] << 8));
+                const uint16_t cap = latest_snapshot.pid_ff_limit[axis];
+                if (gain > max_gain || cap == 0u || cap > max_cap[axis]) {
+                    valid = false;
+                    break;
+                }
+                pid_tuning[target] = (uint8_t)gain;
+                pid_tuning[target + 1u] = (uint8_t)(gain >> 8);
+                pid_tuning[target + 2u] = (uint8_t)cap;
+                pid_tuning[target + 3u] = (uint8_t)(cap >> 8);
+            }
+            if (valid) {
+                valid = fc_anti_gravity_config_valid(
+                    latest_snapshot.anti_gravity_throttle_delta, ag_boost,
+                    latest_snapshot.anti_gravity_decay_ms);
+            }
+            if (!valid ||
+                !__atomic_compare_exchange_n(&pid_tuning_pending, &pid_expected, 2u,
+                                             false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            if (!__atomic_compare_exchange_n(&anti_gravity_update_pending, &ag_expected, 2u,
+                                             false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                __atomic_store_n(&pid_tuning_pending, 0u, __ATOMIC_RELEASE);
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(pid_tuning_mailbox, pid_tuning, sizeof(pid_tuning_mailbox));
+            memcpy(anti_gravity_update_mailbox, ag_update, sizeof(anti_gravity_update_mailbox));
+            __atomic_store_n(&pid_tuning_pending, 1u, __ATOMIC_RELEASE);
+            __atomic_store_n(&anti_gravity_update_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
         case MSP_CMD_SET_PID: {
             uint32_t expected = 0u;
             if (payload == NULL || payload_len != 15u ||
