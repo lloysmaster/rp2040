@@ -1334,7 +1334,7 @@ static void on_msp_request(void *context,
                 (uint16_t)FC_PID_FF_GAIN_MAX_MILLI
             };
             const uint16_t max_cap[3] = {
-                (uint16_t)ROLL_MAX_FF, (uint16_t)PITCH_MAX_FF, (uint16_t)YAW_MAX_FF
+                (uint16_t)FC_ROLL_MAX_FF, (uint16_t)FC_PITCH_MAX_FF, (uint16_t)FC_YAW_MAX_FF
             };
             for (uint8_t axis = 0u; axis < 3u && valid; ++axis) {
                 const uint8_t offset = (uint8_t)(4u + axis * 4u);
