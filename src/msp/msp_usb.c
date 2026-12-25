@@ -319,13 +319,23 @@ void __no_inline_not_in_flash_func(msp_usb_publish_snapshot)(const msp_snapshot_
 
     msp_snapshot_t *destination =
         &snapshot_queue[write_index % MSP_SNAPSHOT_QUEUE_SIZE];
-    const volatile uint8_t *source_bytes =
-        (const volatile uint8_t *)snapshot;
-    volatile uint8_t *destination_bytes = (volatile uint8_t *)destination;
-    for (size_t i = 0u; i < sizeof(*snapshot); ++i) {
-        destination_bytes[i] = source_bytes[i];
-    }
+    copy_snapshot_words(destination, snapshot);
     __atomic_store_n(&snapshot_write_index, write_index + 1u, __ATOMIC_RELEASE);
+}
+
+static void __no_inline_not_in_flash_func(copy_snapshot_words)(
+    msp_snapshot_t *destination, const msp_snapshot_t *source)
+    __attribute__((optimize("no-tree-loop-distribute-patterns")));
+
+static void __no_inline_not_in_flash_func(copy_snapshot_words)(
+    msp_snapshot_t *destination, const msp_snapshot_t *source)
+{
+    const uint32_t *src = (const uint32_t *)(const void *)source;
+    uint32_t *dst = (uint32_t *)(void *)destination;
+    const size_t words = sizeof(*destination) / sizeof(uint32_t);
+    for (size_t i = 0u; i < words; ++i) {
+        dst[i] = src[i];
+    }
 }
 
 static void __no_inline_not_in_flash_func(consume_snapshots)(void)
@@ -335,13 +345,7 @@ static void __no_inline_not_in_flash_func(consume_snapshots)(void)
     while (read_index != write_index) {
         const msp_snapshot_t *source =
             &snapshot_queue[read_index % MSP_SNAPSHOT_QUEUE_SIZE];
-        const volatile uint8_t *source_bytes =
-            (const volatile uint8_t *)source;
-        volatile uint8_t *destination_bytes =
-            (volatile uint8_t *)&latest_snapshot;
-        for (size_t i = 0u; i < sizeof(latest_snapshot); ++i) {
-            destination_bytes[i] = source_bytes[i];
-        }
+        copy_snapshot_words(&latest_snapshot, source);
         latest_snapshot_valid = true;
         ++read_index;
     }
