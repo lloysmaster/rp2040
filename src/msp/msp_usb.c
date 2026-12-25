@@ -1979,18 +1979,20 @@ void msp_usb_core1(void)
     }
 #endif
 }
-bool msp_usb_take_motor_test(uint16_t values[4])
+bool __no_inline_not_in_flash_func(msp_usb_take_motor_test)(uint16_t values[4])
 {
     if (values == NULL ||
         __atomic_load_n(&motor_test_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    memcpy(values, motor_test_mailbox, sizeof(motor_test_mailbox));
+    for (uint8_t i = 0u; i < 4u; ++i) {
+        values[i] = motor_test_mailbox[i];
+    }
     __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
-bool msp_usb_take_motor_direction(uint8_t *motor,
+bool __no_inline_not_in_flash_func(msp_usb_take_motor_direction)(uint8_t *motor,
                                    uint8_t *direction_command,
                                    bool *save)
 {
@@ -2049,48 +2051,54 @@ uint32_t msp_usb_get_heartbeat_us(void)
     return __atomic_load_n(&core1_heartbeat_us, __ATOMIC_ACQUIRE);
 }
 
-bool msp_usb_take_rate_update(uint8_t values[5])
+bool __no_inline_not_in_flash_func(msp_usb_take_rate_update)(uint8_t values[5])
 {
     if (values == NULL ||
         __atomic_load_n(&rate_update_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    memcpy(values, rate_update_mailbox, sizeof(rate_update_mailbox));
+    for (uint8_t i = 0u; i < 5u; ++i) {
+        values[i] = rate_update_mailbox[i];
+    }
     __atomic_store_n(&rate_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
-bool msp_usb_take_pid_tuning(uint8_t values[16])
+bool __no_inline_not_in_flash_func(msp_usb_take_pid_tuning)(uint8_t values[16])
 {
     if (values == NULL ||
         __atomic_load_n(&pid_tuning_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    memcpy(values, pid_tuning_mailbox, sizeof(pid_tuning_mailbox));
+    for (uint8_t i = 0u; i < 16u; ++i) {
+        values[i] = pid_tuning_mailbox[i];
+    }
     __atomic_store_n(&pid_tuning_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
-bool msp_usb_take_anti_gravity_update(uint8_t values[8])
+bool __no_inline_not_in_flash_func(msp_usb_take_anti_gravity_update)(uint8_t values[8])
 {
     if (values == NULL ||
         __atomic_load_n(&anti_gravity_update_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    memcpy(values, anti_gravity_update_mailbox, sizeof(anti_gravity_update_mailbox));
+    for (uint8_t i = 0u; i < 8u; ++i) {
+        values[i] = anti_gravity_update_mailbox[i];
+    }
     __atomic_store_n(&anti_gravity_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
-bool msp_usb_take_pid_update(uint8_t values[9])
+bool __no_inline_not_in_flash_func(msp_usb_take_pid_update)(uint8_t values[9])
 {
-    if (values == NULL) {
+    if (values == NULL ||
+        __atomic_load_n(&pid_update_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    if (__atomic_load_n(&pid_update_pending, __ATOMIC_ACQUIRE) != 1u) {
-        return false;
+    for (uint8_t i = 0u; i < 9u; ++i) {
+        values[i] = pid_update_mailbox[i];
     }
-    memcpy(values, pid_update_mailbox, 9u);
     __atomic_store_n(&pid_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }

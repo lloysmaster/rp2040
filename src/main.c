@@ -98,7 +98,7 @@ static uint16_t msp_motor_output[4];
 static uint32_t msp_motor_rpm[4];
 static uint16_t msp_motor_rpm_age[4];
 
-static void msp_dshot_set_throttle(uint8_t motor, uint16_t throttle)
+static void __no_inline_not_in_flash_func(msp_dshot_set_throttle)(uint8_t motor, uint16_t throttle)
 {
     if (motor >= 4u) return;
 #if IMU_DIAG_LOOP_ENABLED
@@ -134,7 +134,7 @@ static uint16_t msp_motor_test_to_dshot(uint16_t external)
         ((((uint32_t)(external - 1001u) * span) + 499u) / 999u));
 }
 
-static int16_t msp_clamp_i16(int64_t value)
+static int16_t __no_inline_not_in_flash_func(msp_clamp_i16)(int64_t value)
 {
     if (value > INT16_MAX) return INT16_MAX;
     if (value < INT16_MIN) return INT16_MIN;
@@ -142,7 +142,7 @@ static int16_t msp_clamp_i16(int64_t value)
 }
 
 /* MSP_RAW_IMU legacy units: accelerometer 512 LSB/g, gyro degrees/s. */
-static void msp_convert_raw_imu(const q16_16 accel[3],
+static void __no_inline_not_in_flash_func(msp_convert_raw_imu)(const q16_16 accel[3],
                                 const q16_16 gyro[3],
                                 int16_t output[9])
 {
@@ -154,7 +154,7 @@ static void msp_convert_raw_imu(const q16_16 accel[3],
     }
 }
 
-int main() {
+int __no_inline_not_in_flash_func(main)(void) {
 #if ARMING_RUNTIME_DIAGNOSTIC
     ARM_DIAG_LOG("[BOOT] main entered; runtime arming diagnostics enabled\r\n");
 #endif
