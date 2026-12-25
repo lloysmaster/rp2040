@@ -103,15 +103,15 @@ static uint32_t s_frame_fail[DSHOT_MOTOR_COUNT];    /* no se pudo recuperar el r
 static uint16_t dshot_build_frame(uint16_t value, bool telemetry)
 {
     const uint16_t packet =
-        (uint16_t(((value & 0x07FFu) << 1) | (telemetry ? 1u : 0u));
+        (uint16_t)(((value & 0x07FFu) << 1) | (telemetry ? 1u : 0u));
 
     uint16_t crc =
-        (uint16_t((packet ^ (packet >> 4) ^ (packet >> 8)) & 0x0Fu);
+        (uint16_t)((packet ^ (packet >> 4) ^ (packet >> 8)) & 0x0Fu);
 
 #if DSHOT_BIDIRECTIONAL
-    crc = (uint16_t(~crc) & 0x0Fu;
+    crc = (uint16_t)(~crc) & 0x0Fu;
 #endif
-    return (uint16_t((packet << 4) | crc);
+    return (uint16_t)((packet << 4) | crc);
 }
 
 #if DSHOT_BIDIRECTIONAL
