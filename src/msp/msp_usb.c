@@ -2175,6 +2175,20 @@ bool msp_usb_take_anti_gravity_update(uint8_t values[8])
     return true;
 }
 
+void msp_usb_publish_pid_diag(const uint8_t result[3], const uint8_t readback[9])
+{
+    if (result == NULL || readback == NULL) return;
+    bool all_ok = true;
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        __atomic_store_n(&pid_diag_result[axis], result[axis], __ATOMIC_RELAXED);
+        if (result[axis] != PID_STATUS_OK) all_ok = false;
+    }
+    for (uint8_t i = 0u; i < 9u; ++i)
+        __atomic_store_n(&pid_diag_readback[i], readback[i], __ATOMIC_RELAXED);
+    /* 2 = all axes accepted; 3 = at least one setter rejected its values. */
+    __atomic_store_n(&pid_diag_stage, all_ok ? 2u : 3u, __ATOMIC_RELEASE);
+}
+
 bool msp_usb_take_pid_update(uint8_t values[9])
 {
     if (values == NULL ||
