@@ -1405,7 +1405,7 @@ static void on_msp_request(void *context,
             uint8_t status[23] = {1u, 0u};
             status[1] = __atomic_load_n(&pid_diag_stage, __ATOMIC_ACQUIRE);
             if (status[1] >= 1u) memcpy(&status[2], pid_diag_request, 9u);
-            if (status[1] >= 2u) {
+            if (status[1] >= 3u) {
                 for (uint8_t axis = 0u; axis < 3u; ++axis)
                     status[11u + axis] = __atomic_load_n(&pid_diag_result[axis], __ATOMIC_RELAXED);
                 for (uint8_t i = 0u; i < 9u; ++i)
@@ -2202,6 +2202,11 @@ bool msp_usb_take_anti_gravity_update(uint8_t values[8])
     return true;
 }
 
+void msp_usb_mark_pid_diag_consumed(void)
+{
+    __atomic_store_n(&pid_diag_stage, 2u, __ATOMIC_RELEASE);
+}
+
 void msp_usb_publish_pid_diag(const uint8_t result[3], const uint8_t readback[9])
 {
     if (result == NULL || readback == NULL) return;
@@ -2212,8 +2217,8 @@ void msp_usb_publish_pid_diag(const uint8_t result[3], const uint8_t readback[9]
     }
     for (uint8_t i = 0u; i < 9u; ++i)
         __atomic_store_n(&pid_diag_readback[i], readback[i], __ATOMIC_RELAXED);
-    /* 2 = all axes accepted; 3 = at least one setter rejected its values. */
-    __atomic_store_n(&pid_diag_stage, all_ok ? 2u : 3u, __ATOMIC_RELEASE);
+    /* 3 = all axes accepted; 4 = at least one setter rejected its values. */
+    __atomic_store_n(&pid_diag_stage, all_ok ? 3u : 4u, __ATOMIC_RELEASE);
 }
 
 bool msp_usb_take_pid_update(uint8_t values[9])
