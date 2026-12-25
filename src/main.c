@@ -698,9 +698,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 for (uint8_t axis = 0; axis < 3u; ++axis) {
                     float kff = 0.0f;
                     (void)attitude_get_pid(axis, NULL, NULL, NULL, &kff);
-                    const uint8_t p = msp_pid_update[axis * 3u];
-                    const uint8_t i = msp_pid_update[axis * 3u + 1u];
-                    const uint8_t d = msp_pid_update[axis * 3u + 2u];
+                    /* MSP_SET_PID stores each coefficient by term: P[3], I[3], D[3]. */
+                    const uint8_t p = msp_pid_update[axis];
+                    const uint8_t i = msp_pid_update[3u + axis];
+                    const uint8_t d = msp_pid_update[6u + axis];
                     (void)attitude_set_pid(axis,
                         fc_msp_pid_decode_u8(p, FC_MSP_PID_P_MAX),
                         fc_msp_pid_decode_u8(i, FC_MSP_PID_I_MAX),
@@ -1547,11 +1548,11 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             float kp = 0.0f, ki = 0.0f, kd = 0.0f;
             (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
             (void)fc_msp_pid_encode_u8(kp, FC_MSP_PID_P_MAX,
-                                       &msp_snapshot.pid_legacy[axis * 3u]);
+                                       &msp_snapshot.pid_legacy[axis]);
             (void)fc_msp_pid_encode_u8(ki, FC_MSP_PID_I_MAX,
-                                       &msp_snapshot.pid_legacy[axis * 3u + 1u]);
+                                       &msp_snapshot.pid_legacy[3u + axis]);
             (void)fc_msp_pid_encode_u8(kd, FC_MSP_PID_D_MAX,
-                                       &msp_snapshot.pid_legacy[axis * 3u + 2u]);
+                                       &msp_snapshot.pid_legacy[6u + axis]);
         }
         msp_usb_publish_snapshot(&msp_snapshot);
 
