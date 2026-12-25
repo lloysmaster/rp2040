@@ -39,6 +39,7 @@ typedef struct {
     uint8_t rc_expo_percent;
     uint8_t rc_super_rate_percent[3];
     uint16_t anti_gravity_config_boost_milli;
+    uint16_t anti_gravity_throttle_delta;
     uint16_t anti_gravity_decay_ms;
     bool anti_gravity_enabled;
 } msp_snapshot_t;
@@ -76,6 +77,8 @@ bool msp_usb_take_pid_update(uint8_t values[9]);
 bool msp_usb_take_rate_update(uint8_t values[5]);
 /* Private MSPv2 PID tuning payload, schema v1 (16 bytes). */
 bool msp_usb_take_pid_tuning(uint8_t values[16]);
+/* Private MSPv2 Anti-Gravity config mailbox, schema v1 (8 bytes). */
+bool msp_usb_take_anti_gravity_update(uint8_t values[8]);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
 /* ESC command mailbox: legacy private CLI bridge and standard MSP2_SEND_DSHOT_COMMAND; motor 0..3 or 255=all. */
