@@ -310,34 +310,6 @@ static void send_response(msp_protocol_version_t version,
     }
 }
 
-static void __no_inline_not_in_flash_func(copy_snapshot_words)(
-    msp_snapshot_t *destination, const msp_snapshot_t *source)
-    __attribute__((optimize("no-tree-loop-distribute-patterns")));
-
-void __no_inline_not_in_flash_func(msp_usb_publish_snapshot)(const msp_snapshot_t *snapshot)
-{
-    if (snapshot == NULL) return;
-    const uint32_t write_index = __atomic_load_n(&snapshot_write_index, __ATOMIC_RELAXED);
-    const uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_ACQUIRE);
-    if ((uint32_t)(write_index - read_index) >= MSP_SNAPSHOT_QUEUE_SIZE) return;
-
-    msp_snapshot_t *destination =
-        &snapshot_queue[write_index % MSP_SNAPSHOT_QUEUE_SIZE];
-    copy_snapshot_words(destination, snapshot);
-    __atomic_store_n(&snapshot_write_index, write_index + 1u, __ATOMIC_RELEASE);
-}
-
-static void __no_inline_not_in_flash_func(copy_snapshot_words)(
-    msp_snapshot_t *destination, const msp_snapshot_t *source)
-{
-    const uint32_t *src = (const uint32_t *)(const void *)source;
-    uint32_t *dst = (uint32_t *)(void *)destination;
-    const size_t words = sizeof(*destination) / sizeof(uint32_t);
-    for (size_t i = 0u; i < words; ++i) {
-        dst[i] = src[i];
-    }
-}
-
 static void __no_inline_not_in_flash_func(consume_snapshots)(void)
 {
     uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_RELAXED);
@@ -345,7 +317,7 @@ static void __no_inline_not_in_flash_func(consume_snapshots)(void)
     while (read_index != write_index) {
         const msp_snapshot_t *source =
             &snapshot_queue[read_index % MSP_SNAPSHOT_QUEUE_SIZE];
-        copy_snapshot_words(&latest_snapshot, source);
+        latest_snapshot = *source;
         latest_snapshot_valid = true;
         ++read_index;
     }
