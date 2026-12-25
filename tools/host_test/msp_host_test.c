@@ -205,6 +205,19 @@ static void test_parser_basic(void)
     CHECK(host_tx_len == 0u && parser.frames_oversize >= 1u, "oversize no contado");
 }
 
+static void test_anti_gravity_limits(void)
+{
+    CHECK(fc_anti_gravity_config_valid(30u, 2000u, 100u), "default Anti-Gravity limits");
+    CHECK(fc_anti_gravity_config_valid(1u, 1000u, 10u), "Anti-Gravity lower boundaries");
+    CHECK(fc_anti_gravity_config_valid(500u, 5000u, 1000u), "Anti-Gravity upper boundaries");
+    CHECK(!fc_anti_gravity_config_valid(0u, 2000u, 100u), "Anti-Gravity zero threshold");
+    CHECK(!fc_anti_gravity_config_valid(501u, 2000u, 100u), "Anti-Gravity threshold above max");
+    CHECK(!fc_anti_gravity_config_valid(30u, 999u, 100u), "Anti-Gravity boost below min");
+    CHECK(!fc_anti_gravity_config_valid(30u, 5001u, 100u), "Anti-Gravity boost above max");
+    CHECK(!fc_anti_gravity_config_valid(30u, 2000u, 9u), "Anti-Gravity decay below min");
+    CHECK(!fc_anti_gravity_config_valid(30u, 2000u, 1001u), "Anti-Gravity decay above max");
+}
+
 static void test_anti_gravity_setter(void)
 {
     uint8_t payload[8] = {1u, 0u, 45u, 0u, 0xD0u, 0x07u, 150u, 0u};
@@ -697,6 +710,7 @@ int main(void)
     test_msp_pid_coefficient_mapping();
     test_parser_basic();
     test_parser_resync();
+    test_anti_gravity_limits();
     test_anti_gravity_setter();
     test_arming_flags();
     test_prearm_equivalence();
