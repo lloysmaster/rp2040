@@ -1,6 +1,9 @@
 #ifndef CONFIG_PARAMETER_LIMITS_H
 #define CONFIG_PARAMETER_LIMITS_H
 
+#include <math.h>
+#include <stdbool.h>
+
 /*
  * Canonical logical limits for runtime-configurable flight parameters.
  *
@@ -22,6 +25,45 @@
 #define FC_RATE_SUPER_MIN                     0.0f
 #define FC_RATE_SUPER_MAX                     0.95f
 #define FC_RATE_GYRO_HEADROOM_FRACTION        0.85f
+
+/* Shared physical validator. Kept inline so the MSP host harness can compile
+ * msp_usb.c without linking the flight-control rates implementation. */
+static inline bool fc_rate_config_values_valid(float base_rate_dps,
+                                                float rc_rate,
+                                                float expo,
+                                                const float super_rate[3],
+                                                float gyro_full_scale_dps)
+{
+    if (super_rate == NULL ||
+        !isfinite(base_rate_dps) || !isfinite(rc_rate) ||
+        !isfinite(expo) || !isfinite(super_rate[0]) ||
+        !isfinite(super_rate[1]) || !isfinite(super_rate[2]) ||
+        !isfinite(gyro_full_scale_dps) || gyro_full_scale_dps <= 0.0f) {
+        return false;
+    }
+
+    if (base_rate_dps < FC_RATE_BASE_DPS_MIN ||
+        base_rate_dps > FC_RATE_BASE_DPS_MAX ||
+        rc_rate < FC_RATE_RC_MULTIPLIER_MIN ||
+        rc_rate > FC_RATE_RC_MULTIPLIER_MAX ||
+        expo < FC_RATE_EXPO_MIN || expo > FC_RATE_EXPO_MAX) {
+        return false;
+    }
+
+    for (unsigned axis = 0u; axis < 3u; ++axis) {
+        if (super_rate[axis] < FC_RATE_SUPER_MIN ||
+            super_rate[axis] > FC_RATE_SUPER_MAX) {
+            return false;
+        }
+        const float max_dps = base_rate_dps * rc_rate /
+                              (1.0f - super_rate[axis]);
+        if (!isfinite(max_dps) ||
+            max_dps >= FC_RATE_GYRO_HEADROOM_FRACTION * gyro_full_scale_dps) {
+            return false;
+        }
+    }
+    return true;
+}
 
 /* Betaflight MSPv1 RC_TUNING wire representation: percentages in U8. */
 #define FC_MSP_RC_RATE_MIN                    1u
