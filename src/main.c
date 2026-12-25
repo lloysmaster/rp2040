@@ -523,19 +523,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                                                msp_pid_tuning[1], relax_rate);
         }
 
-        // Anti-Gravity: Core 1 valida el paquete y Core 0 aplica la configuración completa.
-        uint8_t msp_anti_gravity_update[8];
-        if (msp_usb_take_anti_gravity_update(msp_anti_gravity_update) && !esc_armed) {
-            const uint16_t throttle_delta = (uint16_t)(msp_anti_gravity_update[2] |
-                ((uint16_t)msp_anti_gravity_update[3] << 8));
-            const uint16_t boost_milli = (uint16_t)(msp_anti_gravity_update[4] |
-                ((uint16_t)msp_anti_gravity_update[5] << 8));
-            const uint16_t decay_ms = (uint16_t)(msp_anti_gravity_update[6] |
-                ((uint16_t)msp_anti_gravity_update[7] << 8));
-            (void)attitude_set_anti_gravity_config(msp_anti_gravity_update[1] != 0u,
-                throttle_delta, boost_milli, decay_ms);
-        }
-
         // Rates recibidos por MSP: aplicar en Core 0 y conservar el base rate
         // propio del controlador. La validación final se repite aquí.
         uint8_t msp_rate_update[5];
@@ -731,6 +718,25 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                     fifo_diag_max_control_residual_us = residual_us;
             }
 #endif
+        }
+
+        /*
+         * Consume the low-rate MSP configuration mailbox after control dispatch.
+         * A newly received setting takes effect on the next control iteration;
+         * USB/configuration work must never delay the IMU sample just acquired.
+         */
+        uint8_t msp_anti_gravity_update[8];
+        if (msp_usb_take_anti_gravity_update(msp_anti_gravity_update)) {
+            if (!esc_armed) {
+                const uint16_t throttle_delta = (uint16_t)(msp_anti_gravity_update[2] |
+                    ((uint16_t)msp_anti_gravity_update[3] << 8));
+                const uint16_t boost_milli = (uint16_t)(msp_anti_gravity_update[4] |
+                    ((uint16_t)msp_anti_gravity_update[5] << 8));
+                const uint16_t decay_ms = (uint16_t)(msp_anti_gravity_update[6] |
+                    ((uint16_t)msp_anti_gravity_update[7] << 8));
+                (void)attitude_set_anti_gravity_config(msp_anti_gravity_update[1] != 0u,
+                    throttle_delta, boost_milli, decay_ms);
+            }
         }
 
 #if IMU_DIAG_LOOP_ENABLED
