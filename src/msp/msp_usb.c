@@ -1330,8 +1330,8 @@ static void on_msp_request(void *context,
                 threshold > FC_PID_ITERM_RELAX_RATE_MAX_DHZ) valid = false;
             const uint16_t max_gain[3] = {
                 (uint16_t)FC_PID_FF_GAIN_MAX_MILLI,
-                (uint16_t)(PID_KFF_MAX * 1000.0f),
-                (uint16_t)(PID_KFF_MAX * 1000.0f)
+                (uint16_t)FC_PID_FF_GAIN_MAX_MILLI,
+                (uint16_t)FC_PID_FF_GAIN_MAX_MILLI
             };
             const uint16_t max_cap[3] = {
                 (uint16_t)ROLL_MAX_FF, (uint16_t)PITCH_MAX_FF, (uint16_t)YAW_MAX_FF
