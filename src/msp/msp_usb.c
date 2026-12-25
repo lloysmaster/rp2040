@@ -1374,12 +1374,7 @@ static void on_msp_request(void *context,
             const bool valid = version == MSP_PROTOCOL_V2 && payload != NULL &&
                 payload_len == 8u && payload[0] == 1u && payload[1] <= 1u &&
                 latest_snapshot_valid && !latest_snapshot.armed &&
-                delta >= FC_ANTI_GRAVITY_THROTTLE_DELTA_MIN &&
-                delta <= FC_ANTI_GRAVITY_THROTTLE_DELTA_MAX &&
-                boost >= FC_ANTI_GRAVITY_BOOST_MIN_MILLI &&
-                boost <= FC_ANTI_GRAVITY_BOOST_MAX_MILLI &&
-                decay >= FC_ANTI_GRAVITY_DECAY_MIN_MS &&
-                decay <= FC_ANTI_GRAVITY_DECAY_MAX_MS;
+                fc_anti_gravity_config_valid(delta, boost, decay);
             if (!valid ||
                 !__atomic_compare_exchange_n(&anti_gravity_update_pending, &expected, 2u,
                                              false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
