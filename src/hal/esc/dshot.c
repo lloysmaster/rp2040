@@ -100,7 +100,7 @@ static uint32_t s_frame_fail[DSHOT_MOTOR_COUNT];    /* no se pudo recuperar el r
  * Bidirectional DShot: el CRC de TX va complementado.
  * DShot normal: CRC estandar (sin complementar).
  */
-static uint16_t __no_inline_not_in_flash_func(dshot_build_frame)(uint16_t value, bool telemetry)
+static uint16_t dshot_build_frame)(uint16_t value, bool telemetry)
 {
     const uint16_t packet =
         (uint16_t)(((value & 0x07FFu) << 1) | (telemetry ? 1u : 0u));
@@ -123,7 +123,7 @@ static uint16_t __no_inline_not_in_flash_func(dshot_build_frame)(uint16_t value,
  * de reloj del ESC no se acumula. Devuelve la palabra: bit 20 = primera celda
  * (siempre 0 = linea baja).
  */
-static bool __no_inline_not_in_flash_func(dshot_samples_to_levels)(const uint32_t w[DSHOT_RX_WORDS],
+static bool dshot_samples_to_levels)(const uint32_t w[DSHOT_RX_WORDS],
                                     uint32_t *levels)
 {
     const unsigned total = DSHOT_RX_WORDS * 32u;
@@ -202,7 +202,7 @@ static bool __no_inline_not_in_flash_func(dshot_samples_to_levels)(const uint32_
  * queda con la ultima. Una respuesta incompleta queda en el FIFO y se descarta
  * al reiniciar la SM.
  */
-static uint8_t __no_inline_not_in_flash_func(dshot_drain_rx)(uint8_t motor)
+static uint8_t dshot_drain_rx)(uint8_t motor)
 {
     const uint sm = (uint)s_sm[motor];
     uint8_t drained_words = 0u;
@@ -254,7 +254,7 @@ static uint8_t __no_inline_not_in_flash_func(dshot_drain_rx)(uint8_t motor)
  * Unidireccional: la SM queda en bucle esperando (pull block); basta con
  * encolar la trama.
  */
-static bool __no_inline_not_in_flash_func(dshot_send_frame_to_sm)(uint8_t motor, uint16_t frame)
+static bool dshot_send_frame_to_sm)(uint8_t motor, uint16_t frame)
 {
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT || s_sm[motor] < 0) {
         return false;
@@ -308,7 +308,7 @@ static bool __no_inline_not_in_flash_func(dshot_send_frame_to_sm)(uint8_t motor,
     return true;
 }
 
-void __no_inline_not_in_flash_func(dshot_service)(void)
+void dshot_service(void)
 {
     if (!s_initialized || s_sequence_state == DSHOT_SEQUENCE_IDLE) {
         return;
@@ -485,7 +485,7 @@ void dshot_deinit(void)
     s_sequence_next_us = 0u;
 }
 
-bool __no_inline_not_in_flash_func(dshot_send_raw_packet)(uint8_t motor, uint16_t packet_value, bool telemetry)
+bool dshot_send_raw_packet)(uint8_t motor, uint16_t packet_value, bool telemetry)
 {
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT ||
         packet_value > 0x07FFu) {
@@ -502,7 +502,7 @@ bool __no_inline_not_in_flash_func(dshot_send_raw_packet)(uint8_t motor, uint16_
     return dshot_send_frame_to_sm(motor, frame);
 }
 
-bool __no_inline_not_in_flash_func(dshot_set_throttle)(uint8_t motor, uint16_t throttle)
+bool dshot_set_throttle)(uint8_t motor, uint16_t throttle)
 {
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT) {
         return false;
@@ -743,7 +743,7 @@ static bool gcr_decode(uint32_t raw, bool toggle_is_one, uint16_t *data)
     return true;
 }
 
-static bool __no_inline_not_in_flash_func(dshot_decode_erpm_word)(
+static bool dshot_decode_erpm_word)(
     uint8_t motor,
     uint32_t raw,
     uint32_t *erpm)
@@ -807,7 +807,7 @@ static bool __no_inline_not_in_flash_func(dshot_decode_erpm_word)(
     return true;
 }
 
-bool __no_inline_not_in_flash_func(dshot_get_erpm)(uint8_t motor, uint32_t *erpm)
+bool dshot_get_erpm)(uint8_t motor, uint32_t *erpm)
 {
     if (!s_initialized || motor >= DSHOT_MOTOR_COUNT || erpm == NULL) {
         return false;
@@ -850,7 +850,7 @@ bool __no_inline_not_in_flash_func(dshot_get_erpm)(uint8_t motor, uint32_t *erpm
     return true;
 }
 
-bool __no_inline_not_in_flash_func(dshot_get_rpm)(uint8_t motor, uint32_t *rpm)
+bool dshot_get_rpm)(uint8_t motor, uint32_t *rpm)
 {
     if (rpm == NULL) {
         return false;
@@ -867,14 +867,14 @@ bool __no_inline_not_in_flash_func(dshot_get_rpm)(uint8_t motor, uint32_t *rpm)
 
 #else /* !DSHOT_BIDIRECTIONAL: sin telemetria */
 
-bool __no_inline_not_in_flash_func(dshot_get_erpm)(uint8_t motor, uint32_t *erpm)
+bool dshot_get_erpm)(uint8_t motor, uint32_t *erpm)
 {
     (void)motor;
     (void)erpm;
     return false;
 }
 
-bool __no_inline_not_in_flash_func(dshot_get_rpm)(uint8_t motor, uint32_t *rpm)
+bool dshot_get_rpm)(uint8_t motor, uint32_t *rpm)
 {
     (void)motor;
     (void)rpm;
