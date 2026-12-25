@@ -11,7 +11,6 @@
 #include "msp/msp_protocol.h"
 #include "config/config.h"
 #include "config/parameter_limits.h"
-#include "control/rates.h"
 #include "diag/prearm.h"
 
 #define MSP_CMD_API_VERSION  1u
@@ -1668,17 +1667,16 @@ static void on_msp_request(void *context,
             if (valid) {
                 /* One canonical physical validator is shared with rates_set_config().
                  * This prevents MSP and the runtime from accepting different ranges. */
-                const rates_config_t candidate = {
-                    .base_rate_dps = (float)latest_snapshot.rc_base_rate_dps,
-                    .rc_rate = (float)payload[0] / 100.0f,
-                    .expo = (float)payload[1] / 100.0f,
-                    .super_rate = {
-                        (float)payload[2] / 100.0f,
-                        (float)payload[3] / 100.0f,
-                        (float)payload[4] / 100.0f
-                    }
+                const float super_rate[3] = {
+                    (float)payload[2] / 100.0f,
+                    (float)payload[3] / 100.0f,
+                    (float)payload[4] / 100.0f
                 };
-                valid = rates_config_is_valid(&candidate);
+                valid = fc_rate_config_values_valid(
+                    (float)latest_snapshot.rc_base_rate_dps,
+                    (float)payload[0] / 100.0f,
+                    (float)payload[1] / 100.0f,
+                    super_rate, (float)GYRO_FULL_SCALE_DPS);
             }
             if (!valid ||
                 !__atomic_compare_exchange_n(&rate_update_pending, &expected, 2u,
