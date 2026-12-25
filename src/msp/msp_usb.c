@@ -41,6 +41,7 @@
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
 #define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
 #define MSP2_CMD_RP2040_PID_STATUS 0x300Cu
+#define MSP2_CMD_RP2040_PID_APPLY_DIAG 0x3015u
 #define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0x300Du
 #define MSP2_CMD_RP2040_SET_PID_TUNING 0x3013u
 #define MSP2_CMD_RP2040_SET_ANTI_GRAVITY 0x3014u
@@ -98,6 +99,11 @@ static msp_snapshot_t latest_snapshot;
 static bool latest_snapshot_valid;
 static uint8_t pid_update_mailbox[9];
 static volatile uint32_t pid_update_pending;
+/* Last MSP_SET_PID request and Core 0 application result; queried on demand. */
+static uint8_t pid_diag_request[9];
+static volatile uint8_t pid_diag_stage;
+static volatile uint8_t pid_diag_result[3];
+static volatile uint8_t pid_diag_readback[9];
 static uint8_t rate_update_mailbox[5]; /* rcRate, expo, roll/pitch/yaw superRate */
 static volatile uint32_t rate_update_pending;
 static uint8_t pid_tuning_mailbox[16];
@@ -1390,6 +1396,24 @@ static void on_msp_request(void *context,
             send_response(version, command, NULL, 0u, false);
             break;
         }
+        case MSP2_CMD_RP2040_PID_APPLY_DIAG: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Schema 1: stage U8, request[9], setter_status[3], readback[9]. */
+            uint8_t status[23] = {1u, 0u};
+            status[1] = __atomic_load_n(&pid_diag_stage, __ATOMIC_ACQUIRE);
+            if (status[1] >= 1u) memcpy(&status[2], pid_diag_request, 9u);
+            if (status[1] >= 2u) {
+                for (uint8_t axis = 0u; axis < 3u; ++axis)
+                    status[11u + axis] = __atomic_load_n(&pid_diag_result[axis], __ATOMIC_RELAXED);
+                for (uint8_t i = 0u; i < 9u; ++i)
+                    status[14u + i] = __atomic_load_n(&pid_diag_readback[i], __ATOMIC_RELAXED);
+            }
+            send_response(version, command, status, sizeof(status), false);
+            break;
+        }
         case MSP2_CMD_RP2040_PID_STATUS: {
             if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
                 send_response(version, command, NULL, 0u, true);
@@ -1767,6 +1791,8 @@ static void on_msp_request(void *context,
                 break;
             }
             memcpy(pid_update_mailbox, payload, sizeof(pid_update_mailbox));
+            memcpy(pid_diag_request, payload, sizeof(pid_diag_request));
+            __atomic_store_n(&pid_diag_stage, 1u, __ATOMIC_RELEASE);
             __atomic_store_n(&pid_update_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
             break;
