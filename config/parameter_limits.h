@@ -78,6 +78,15 @@ static inline bool fc_rate_config_values_valid(float base_rate_dps,
 #define FC_PID_ITERM_RELAX_RATE_MIN_DHZ        1u
 #define FC_PID_ITERM_RELAX_RATE_MAX_DHZ     1000u
 
+/* Runtime Anti-Gravity bounds; threshold is CRSF PWM delta, boost is milli. */
+#define FC_ANTI_GRAVITY_ENABLED_DEFAULT       1u
+#define FC_ANTI_GRAVITY_THROTTLE_DELTA_MIN    1u
+#define FC_ANTI_GRAVITY_THROTTLE_DELTA_MAX  500u
+#define FC_ANTI_GRAVITY_BOOST_MIN_MILLI    1000u
+#define FC_ANTI_GRAVITY_BOOST_MAX_MILLI    5000u
+#define FC_ANTI_GRAVITY_DECAY_MIN_MS         10u
+#define FC_ANTI_GRAVITY_DECAY_MAX_MS       1000u
+
 /* Engineering PID limits shared by the CRSF setter and controller. */
 #define FC_PID_KP_MAX                       250.0f
 #define FC_PID_KI_MAX                       150.0f
