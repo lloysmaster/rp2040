@@ -1,6 +1,6 @@
 # RP2040 Flight Controller
 
-Firmware de controlador de vuelo para quadcopters, desarrollado en C sobre **Raspberry Pi Pico (RP2040)** y Pico SDK. El proyecto implementa un controlador propio de vuelo en modo **Acro**, con adquisición de sensores por DMA, lazo de control de 2 kHz, salidas DShot bidireccionales y una interfaz MSP para inspección desde Betaflight Configurator.
+Firmware de controlador de vuelo para quadcopters, desarrollado en C sobre **Raspberry Pi Pico (RP2040)** y Pico SDK. Implementa un controlador propio en modo **Acro**, con MPU6500 adquirido por DRDY mediante SPI + DMA (sin usar el FIFO interno del sensor), control nominal a 2 kHz, cuatro salidas DShot bidireccionales y una interfaz MSP parcial para Betaflight Configurator.
 
 No es un port de Betaflight: es un firmware independiente que incorpora una capa de compatibilidad parcial con su protocolo MSP para reutilizar herramientas del ecosistema.
 
@@ -9,13 +9,27 @@ No es un port de Betaflight: es un firmware independiente que incorpora una capa
 ## Características
 
 - **Control de vuelo:** modo Acro basado en velocidad angular, con PID por eje (roll, pitch y yaw), feedforward y anti-windup.
-- **Procesamiento de sensores:** MPU6500 por SPI + DMA, DRDY y adquisición a 8 kHz; promedio/decimación para ejecutar el control a 2 kHz.
+- **Adquisición IMU sin FIFO:** el MPU6500 genera DRDY a 8 kHz; cada evento alimenta la adquisición SPI + DMA y el acumulador de muestras. El foreground consume el promedio de cuatro muestras para el control nominal a 2 kHz.
 - **Arquitectura dual-core:** Core 0 mantiene el camino crítico de vuelo; Core 1 atiende USB, TinyUSB y MSP.
 - **Receptor:** CRSF a 420 kbaud, con DMA, validación de tramas y supervisión del enlace.
 - **Motores:** cuatro salidas DShot bidireccionales generadas por PIO, con telemetría eRPM.
 - **Protecciones:** calibración de IMU, prearm, failsafe de enlace y comprobación de respuesta de ESC al armar.
 - **Telemetría:** batería y estado de vuelo por CRSF; datos de sensores, RC, actitud y motores mediante MSP.
 - **Configuración:** parámetros de hardware, control y filtros centralizados en `config/config.h`.
+
+## Arquitectura actual de adquisición y control
+
+La ruta activa **no utiliza el FIFO hardware del MPU6500**. El pin DRDY señala cada nueva muestra (8 kHz); la rutina de adquisición lee los registros de acelerómetro y giroscopio por SPI con DMA y acumula las muestras crudas. El bucle principal toma una instantánea coherente del contador DRDY y del acumulador bajo una sección crítica breve. Cuando hay al menos `LOOP_DECIMATION` muestras pendientes (4 con la configuración actual), consume el promedio y ejecuta una iteración de control. El acelerómetro se promedia junto con el gyro; el procesamiento posterior usa representación Q16.16.
+
+El periodo efectivo del control se calcula con las marcas temporales de las muestras, no se fuerza a partir de un temporizador fijo. Si la atención del foreground se retrasa, el grupo puede contener más de cuatro muestras y el promedio se normaliza por la cantidad realmente acumulada; no se rellena el grupo reutilizando muestras antiguas. La frecuencia de 2 kHz es nominal, no una garantía de ejecución exacta bajo cualquier carga.
+
+Los nombres históricos de algunas variables y diagnósticos (`fifo_*`, `IMU_FIFO_DIAGNOSTIC`) permanecen por compatibilidad con la instrumentación anterior: **no indican que el FIFO del MPU6500 esté habilitado ni que se esté leyendo**. Los diagnósticos actuales observan la latencia de servicio DRDY, el tamaño de los grupos, el intervalo entre controles y el tiempo consumido por las distintas etapas.
+
+## Arquitectura de ejecución
+
+- **Core 0:** adquisición IMU/DRDY, calibración, estimador de actitud, filtros, PID, mixer, CRSF, DShot, seguridad/failsafe y generación de snapshots.
+- **Core 1:** propietario de TinyUSB y servicio USB CDC/MSP. Las peticiones de configuración cruzan hacia Core 0 mediante mailboxes; el núcleo de vuelo valida y aplica los cambios en sus propias estructuras.
+- **Telemetría MSP:** Core 0 publica snapshots coherentes para que Core 1 responda sin leer directamente estructuras mutables del control ni bloquear el lazo por tráfico USB.
 
 ## Demostraciones
 
