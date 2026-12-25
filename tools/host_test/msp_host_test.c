@@ -208,14 +208,11 @@ static void test_parser_basic(void)
 static void test_anti_gravity_setter(void)
 {
     uint8_t payload[8] = {1u, 0u, 45u, 0u, 0xD0u, 0x07u, 150u, 0u};
-    uint8_t reply_len = 0u;
-    bool error = false;
     uint8_t mailbox[8] = {0u};
 
     msp_parser_init(&parser);
     publish(false, 0u);
     CHECK(request_v2(0x3014u, payload, sizeof(payload)), "Anti-Gravity setter sin respuesta");
-    (void)reply_v1(0u, &reply_len, &error); /* response framing is checked below as MSPv2 */
     CHECK(host_tx[2] == '>' && host_tx[6] == 0u && host_tx[7] == 0u,
           "Anti-Gravity setter ACK");
     CHECK(msp_usb_take_anti_gravity_update(mailbox), "Anti-Gravity mailbox vacio");
