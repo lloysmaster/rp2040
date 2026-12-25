@@ -42,6 +42,7 @@
 #define MSP2_CMD_RP2040_PID_STATUS 0x300Cu
 #define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0x300Du
 #define MSP2_CMD_RP2040_SET_PID_TUNING 0x3013u
+#define MSP2_CMD_RP2040_SET_ANTI_GRAVITY 0x3014u
 #define MSP2_CMD_CLI_COMMAND 0x3012u
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
 #define MSP2_CMD_SEND_DSHOT_COMMAND 0x3003u
@@ -100,6 +101,8 @@ static uint8_t rate_update_mailbox[5]; /* rcRate, expo, roll/pitch/yaw superRate
 static volatile uint32_t rate_update_pending;
 static uint8_t pid_tuning_mailbox[16];
 static volatile uint32_t pid_tuning_pending;
+static uint8_t anti_gravity_update_mailbox[8];
+static volatile uint32_t anti_gravity_update_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
 static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
@@ -1356,6 +1359,38 @@ static void on_msp_request(void *context,
             send_response(version, command, NULL, 0u, false);
             break;
         }
+        case MSP2_CMD_RP2040_SET_ANTI_GRAVITY: {
+            /* Private RP2040 MSPv2 schema v1 (8 bytes):
+             * schema U8, enabled U8, throttle delta U16 PWM, boost U16 milli,
+             * decay U16 ms. Entire block is validated before it enters Core-0 mailbox.
+             */
+            uint32_t expected = 0u;
+            const uint16_t delta = (payload_len == 8u && payload != NULL)
+                ? (uint16_t)(payload[2] | ((uint16_t)payload[3] << 8)) : 0u;
+            const uint16_t boost = (payload_len == 8u && payload != NULL)
+                ? (uint16_t)(payload[4] | ((uint16_t)payload[5] << 8)) : 0u;
+            const uint16_t decay = (payload_len == 8u && payload != NULL)
+                ? (uint16_t)(payload[6] | ((uint16_t)payload[7] << 8)) : 0u;
+            const bool valid = version == MSP_PROTOCOL_V2 && payload != NULL &&
+                payload_len == 8u && payload[0] == 1u && payload[1] <= 1u &&
+                latest_snapshot_valid && !latest_snapshot.armed &&
+                delta >= FC_ANTI_GRAVITY_THROTTLE_DELTA_MIN &&
+                delta <= FC_ANTI_GRAVITY_THROTTLE_DELTA_MAX &&
+                boost >= FC_ANTI_GRAVITY_BOOST_MIN_MILLI &&
+                boost <= FC_ANTI_GRAVITY_BOOST_MAX_MILLI &&
+                decay >= FC_ANTI_GRAVITY_DECAY_MIN_MS &&
+                decay <= FC_ANTI_GRAVITY_DECAY_MAX_MS;
+            if (!valid ||
+                !__atomic_compare_exchange_n(&anti_gravity_update_pending, &expected, 2u,
+                                             false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(anti_gravity_update_mailbox, payload, sizeof(anti_gravity_update_mailbox));
+            __atomic_store_n(&anti_gravity_update_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
         case MSP2_CMD_RP2040_PID_STATUS: {
             if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
                 send_response(version, command, NULL, 0u, true);
@@ -2035,6 +2070,17 @@ bool msp_usb_take_pid_tuning(uint8_t values[16])
     }
     memcpy(values, pid_tuning_mailbox, sizeof(pid_tuning_mailbox));
     __atomic_store_n(&pid_tuning_pending, 0u, __ATOMIC_RELEASE);
+    return true;
+}
+
+bool msp_usb_take_anti_gravity_update(uint8_t values[8])
+{
+    if (values == NULL ||
+        __atomic_load_n(&anti_gravity_update_pending, __ATOMIC_ACQUIRE) != 1u) {
+        return false;
+    }
+    memcpy(values, anti_gravity_update_mailbox, sizeof(anti_gravity_update_mailbox));
+    __atomic_store_n(&anti_gravity_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
