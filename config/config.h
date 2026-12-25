@@ -6,8 +6,8 @@
 // ===========================================================================
 // CONFIGURACION UNICA DEL CONTROLADOR DE VUELO
 //
-// Los valores de configuracion estan aqui y sus limites compartidos en
-// protocolo (MPU6500, CRSF, DShot) siguen en sus drivers: no son ajustes.
+// Los valores de vuelo estan aqui; los limites compartidos estan en
+// parameter_limits.h. Registros y constantes de protocolo siguen en sus drivers.
 //
 //   1. Reloj y bucle de control      7. PID y feedforward
 //   2. Pines y perifericos           8. Mixer
