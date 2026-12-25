@@ -129,7 +129,7 @@ static volatile uint32_t diag_usb_read_index;
 static uint32_t imu_fifo_diag_mailbox[389];
 static volatile uint32_t imu_fifo_diag_mailbox_state;
 
-bool __no_inline_not_in_flash_func(msp_usb_diag_publish_imu_fifo)(const uint32_t values[389])
+bool msp_usb_diag_publish_imu_fifo(const uint32_t values[389])
 {
     if (values == NULL) return false;
     uint32_t expected = 0u;
@@ -137,11 +137,7 @@ bool __no_inline_not_in_flash_func(msp_usb_diag_publish_imu_fifo)(const uint32_t
                                      false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
         return false;
     }
-    const volatile uint32_t *source = values;
-    volatile uint32_t *destination = imu_fifo_diag_mailbox;
-    for (uint16_t i = 0u; i < 389u; ++i) {
-        destination[i] = source[i];
-    }
+    memcpy(imu_fifo_diag_mailbox, values, sizeof(imu_fifo_diag_mailbox));
     __atomic_store_n(&imu_fifo_diag_mailbox_state, 1u, __ATOMIC_RELEASE);
     return true;
 }
@@ -310,7 +306,7 @@ static void send_response(msp_protocol_version_t version,
     }
 }
 
-static void __no_inline_not_in_flash_func(consume_snapshots)(void)
+static void consume_snapshots(void)
 {
     uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_RELAXED);
     const uint32_t write_index = __atomic_load_n(&snapshot_write_index, __ATOMIC_ACQUIRE);
@@ -1975,21 +1971,18 @@ void msp_usb_core1(void)
     }
 #endif
 }
-bool __no_inline_not_in_flash_func(msp_usb_take_motor_test)(uint16_t values[4])
+bool msp_usb_take_motor_test(uint16_t values[4])
 {
     if (values == NULL ||
         __atomic_load_n(&motor_test_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    const volatile uint16_t *source = motor_test_mailbox;
-    for (uint8_t i = 0u; i < 4u; ++i) {
-        values[i] = source[i];
-    }
+    memcpy(values, motor_test_mailbox, sizeof(motor_test_mailbox));
     __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
-bool __no_inline_not_in_flash_func(msp_usb_take_motor_direction)(uint8_t *motor,
+bool msp_usb_take_motor_direction(uint8_t *motor,
                                    uint8_t *direction_command,
                                    bool *save)
 {
@@ -2048,58 +2041,46 @@ uint32_t msp_usb_get_heartbeat_us(void)
     return __atomic_load_n(&core1_heartbeat_us, __ATOMIC_ACQUIRE);
 }
 
-bool __no_inline_not_in_flash_func(msp_usb_take_rate_update)(uint8_t values[5])
+bool msp_usb_take_rate_update(uint8_t values[5])
 {
     if (values == NULL ||
         __atomic_load_n(&rate_update_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    const volatile uint8_t *source = rate_update_mailbox;
-    for (uint8_t i = 0u; i < 5u; ++i) {
-        values[i] = source[i];
-    }
+    memcpy(values, rate_update_mailbox, sizeof(rate_update_mailbox));
     __atomic_store_n(&rate_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
-bool __no_inline_not_in_flash_func(msp_usb_take_pid_tuning)(uint8_t values[16])
+bool msp_usb_take_pid_tuning(uint8_t values[16])
 {
     if (values == NULL ||
         __atomic_load_n(&pid_tuning_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    const volatile uint8_t *source = pid_tuning_mailbox;
-    for (uint8_t i = 0u; i < 16u; ++i) {
-        values[i] = source[i];
-    }
+    memcpy(values, pid_tuning_mailbox, sizeof(pid_tuning_mailbox));
     __atomic_store_n(&pid_tuning_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
-bool __no_inline_not_in_flash_func(msp_usb_take_anti_gravity_update)(uint8_t values[8])
+bool msp_usb_take_anti_gravity_update(uint8_t values[8])
 {
     if (values == NULL ||
         __atomic_load_n(&anti_gravity_update_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    const volatile uint8_t *source = anti_gravity_update_mailbox;
-    for (uint8_t i = 0u; i < 8u; ++i) {
-        values[i] = source[i];
-    }
+    memcpy(values, anti_gravity_update_mailbox, sizeof(anti_gravity_update_mailbox));
     __atomic_store_n(&anti_gravity_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
-bool __no_inline_not_in_flash_func(msp_usb_take_pid_update)(uint8_t values[9])
+bool msp_usb_take_pid_update(uint8_t values[9])
 {
     if (values == NULL ||
         __atomic_load_n(&pid_update_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    const volatile uint8_t *source = pid_update_mailbox;
-    for (uint8_t i = 0u; i < 9u; ++i) {
-        values[i] = source[i];
-    }
+    memcpy(values, pid_update_mailbox, 9u);
     __atomic_store_n(&pid_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
