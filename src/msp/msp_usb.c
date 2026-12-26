@@ -1477,7 +1477,7 @@ static void on_msp_request(void *context,
                 break;
             }
             /* The descriptive name is authoritative; no Betaflight MCU enum exists for RP2040. */
-            static const uint8_t mcu_info[] = { 0u, 6u, 'R', 'P', '2', '0', '4', '0' };
+            static const uint8_t mcu_info[] = { 254u, 6u, 'R', 'P', '2', '0', '4', '0' };
             send_response(version, command, mcu_info, sizeof(mcu_info), false);
             break;
         }
