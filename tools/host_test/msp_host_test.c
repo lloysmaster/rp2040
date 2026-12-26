@@ -88,6 +88,18 @@ static void publish(bool armed, uint32_t block)
     s.armed = armed;
     s.arming_block_flags = block;
     s.imu_healthy = true;
+    s.anti_gravity_enabled = true;
+    s.anti_gravity_throttle_delta = 30u;
+    s.anti_gravity_config_boost_milli = 2000u;
+    s.anti_gravity_decay_ms = 100u;
+    s.pid_ff_gain_milli[0] = 250u;
+    s.pid_ff_gain_milli[1] = 250u;
+    s.pid_ff_gain_milli[2] = 120u;
+    s.pid_ff_limit[0] = 200u;
+    s.pid_ff_limit[1] = 200u;
+    s.pid_ff_limit[2] = 120u;
+    s.pid_iterm_relax_mask = 0x03u;
+    s.pid_iterm_relax_rate_dhz[0] = 50u;
     msp_usb_publish_snapshot(&s);
     consume_snapshots();
 }
@@ -324,15 +336,25 @@ static void test_anti_gravity_limits(void)
 static void test_anti_gravity_setter(void)
 {
     uint8_t payload[8] = {1u, 0u, 45u, 0u, 0xD0u, 0x07u, 150u, 0u};
-    uint8_t mailbox[8] = {0u};
+    uint8_t mailbox[MSP_TUNING_CONFIG_SIZE] = {0u};
 
     msp_parser_init(&parser);
     publish(false, 0u);
     CHECK(request_v2(0x3014u, payload, sizeof(payload)), "Anti-Gravity setter sin respuesta");
     CHECK(host_tx[2] == '>' && host_tx[6] == 0u && host_tx[7] == 0u,
           "Anti-Gravity setter ACK");
-    CHECK(msp_usb_take_anti_gravity_update(mailbox), "Anti-Gravity mailbox vacio");
-    CHECK(memcmp(mailbox, payload, sizeof(payload)) == 0, "Anti-Gravity mailbox payload");
+    CHECK(msp_usb_take_tuning_config(mailbox), "Anti-Gravity mailbox vacio");
+    CHECK(mailbox[0] == 1u && mailbox[1] == 0x03u &&
+          mailbox[2] == 50u && mailbox[3] == 0u,
+          "Anti-Gravity debe preservar I-term Relax");
+    CHECK(mailbox[4] == 250u && mailbox[5] == 0u &&
+          mailbox[8] == 250u && mailbox[9] == 0u &&
+          mailbox[12] == 120u && mailbox[13] == 0u,
+          "Anti-Gravity debe preservar FF por eje");
+    CHECK(mailbox[16] == 0u && mailbox[17] == 45u && mailbox[18] == 0u &&
+          mailbox[19] == 0xD0u && mailbox[20] == 0x07u &&
+          mailbox[21] == 150u && mailbox[22] == 0u,
+          "Anti-Gravity mailbox debe contener el bloque completo");
 
     payload[2] = 0u; payload[3] = 0u; /* threshold below minimum */
     CHECK(request_v2(0x3014u, payload, sizeof(payload)), "invalid Anti-Gravity should reply");
@@ -568,8 +590,7 @@ static void test_msp_set_pid_advanced(void)
 {
     uint8_t len; bool err;
     uint8_t payload[61] = {0u};
-    uint8_t pid_tuning[16] = {0u};
-    uint8_t anti_gravity[8] = {0u};
+    uint8_t tuning_config[MSP_TUNING_CONFIG_SIZE] = {0u};
     msp_parser_init(&parser);
 
     msp_snapshot_t snapshot;
@@ -596,22 +617,22 @@ static void test_msp_set_pid_advanced(void)
           "SET_PID_ADVANCED sin respuesta");
     (void)reply_v1(95u, &len, &err);
     CHECK(!err && len == 0u, "SET_PID_ADVANCED debe aceptar configuración válida");
-    CHECK(msp_usb_take_pid_tuning(pid_tuning),
-          "SET_PID_ADVANCED no publicó PID tuning");
-    CHECK(msp_usb_take_anti_gravity_update(anti_gravity),
-          "SET_PID_ADVANCED no publicó Anti-Gravity");
-    CHECK(pid_tuning[0] == 1u && pid_tuning[1] == 0x07u &&
-          pid_tuning[2] == 50u && pid_tuning[3] == 0u,
+    CHECK(msp_usb_take_tuning_config(tuning_config),
+          "SET_PID_ADVANCED no publicó configuración completa");
+    CHECK(tuning_config[0] == 1u && tuning_config[1] == 0x07u &&
+          tuning_config[2] == 50u && tuning_config[3] == 0u,
           "SET_PID_ADVANCED I-term Relax schema/mask/threshold");
-    CHECK(pid_tuning[4] == 0x5Eu && pid_tuning[5] == 0x01u &&
-          pid_tuning[8] == 0x90u && pid_tuning[9] == 0x01u &&
-          pid_tuning[12] == 120u && pid_tuning[13] == 0u,
+    CHECK(tuning_config[4] == 0x5Eu && tuning_config[5] == 0x01u &&
+          tuning_config[8] == 0x90u && tuning_config[9] == 0x01u &&
+          tuning_config[12] == 120u && tuning_config[13] == 0u,
           "SET_PID_ADVANCED FF por eje");
-    CHECK(anti_gravity[0] == 1u && anti_gravity[1] == 1u &&
-          anti_gravity[2] == 30u && anti_gravity[3] == 0u &&
-          anti_gravity[4] == 0xC4u && anti_gravity[5] == 0x09u &&
-          anti_gravity[6] == 100u && anti_gravity[7] == 0u,
+    CHECK(tuning_config[16] == 1u && tuning_config[17] == 30u &&
+          tuning_config[18] == 0u && tuning_config[19] == 0xC4u &&
+          tuning_config[20] == 0x09u && tuning_config[21] == 100u &&
+          tuning_config[22] == 0u,
           "SET_PID_ADVANCED Anti-Gravity completo");
+    CHECK(!msp_usb_take_tuning_config(tuning_config),
+          "SET_PID_ADVANCED debe consumir una sola configuración");
 
     payload[27] = 3u; /* unsupported I-term Relax mode */
     CHECK(request_v1(95u, payload, sizeof(payload)),
@@ -762,7 +783,7 @@ static void test_msp2_pid_tuning_setter(void)
         250u, 0u, 200u, 0u,       /* pitch */
         120u, 0u, 120u, 0u        /* yaw */
     };
-    uint8_t values[16] = {0};
+    uint8_t values[MSP_TUNING_CONFIG_SIZE] = {0};
     msp_parser_init(&parser);
     publish(false, 0u);
 
@@ -774,10 +795,14 @@ static void test_msp2_pid_tuning_setter(void)
           "RP2040_SET_PID_TUNING ACK framing");
     CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u) == host_tx[8],
           "RP2040_SET_PID_TUNING ACK CRC");
-    CHECK(msp_usb_take_pid_tuning(values), "PID tuning mailbox no publicado");
-    CHECK(memcmp(values, payload, sizeof(payload)) == 0,
-          "PID tuning mailbox no coincide con el payload");
-    CHECK(!msp_usb_take_pid_tuning(values), "PID tuning mailbox no se consumió");
+    CHECK(msp_usb_take_tuning_config(values), "PID tuning mailbox no publicado");
+    CHECK(values[0] == 1u && memcmp(&values[1], &payload[1], 15u) == 0,
+          "PID tuning fields no coinciden con el payload");
+    CHECK(values[16] == 1u && values[17] == 30u && values[18] == 0u &&
+          values[19] == 0xD0u && values[20] == 0x07u &&
+          values[21] == 100u && values[22] == 0u,
+          "PID tuning debe preservar Anti-Gravity activo");
+    CHECK(!msp_usb_take_tuning_config(values), "tuning mailbox no se consumió");
 
     payload[0] = 2u; /* schema desconocido */
     CHECK(request_v2(0x3013u, payload, sizeof(payload)),
