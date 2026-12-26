@@ -9,6 +9,7 @@
 #include "math/fixed_point.h"
 #include "core/attitude.h"
 #include "control/mixer.h"
+#include "control/pid.h"
 #include "hal/esc/dshot.h"
 #include "hal/gps/gps.h"
 #include "hal/battery/battery.h"
