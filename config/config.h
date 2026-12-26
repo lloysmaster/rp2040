@@ -40,7 +40,7 @@
 _Static_assert(MPU_SAMPLE_HZ % LOOP_FREQ_HZ == 0,
                "LOOP_FREQ_HZ debe dividir a MPU_SAMPLE_HZ");
 
-#define LOOP_MAX_DT_S    0.05f    // un dt mayor se reemplaza por el nominal
+#define LOOP_MAX_DT_S    0.002f   // >4 periodos nominales: omitir control y rearmar derivadas
 #define DRDY_WAIT_US     2000     // espera maxima por muestra antes de dar otra vuelta
 #define IMU_TIMEOUT_US   10000u   // sin datos del IMU durante este tiempo = failsafe
 
