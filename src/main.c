@@ -481,6 +481,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 group = 0u;
                 control_due = true;
                 imu_control_pending = true;
+            } else {
+                /* Do not carry a stale D/FF history across a long IMU gap. */
+                attitude_reset_derivative_state();
             }
         }
 
