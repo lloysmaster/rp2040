@@ -259,6 +259,49 @@ static result_t run_scenario(const scenario_t *s)
     return r;
 }
 
+static unsigned safety_tests_passed = 0u;
+static unsigned safety_tests_failed = 0u;
+
+#define SAFETY_CHECK(condition, label) do { \
+    if (condition) { printf("  PASS: %s\\n", label); ++safety_tests_passed; } \
+    else { printf("  FAIL: %s\\n", label); ++safety_tests_failed; } \
+} while (0)
+
+static void run_safety_unit_tests(void)
+{
+    fc_pid_t pid;
+    const float dt = 0.0005f;
+    puts("PID safety unit checks (production src/control/pid.c):");
+    pid_init(&pid, 0.0f, 10.0f, 0.0f, 500.0f, 200.0f);
+    pid_set_mixer_saturation(&pid, 1);
+    (void)pid_update_fixed(&pid, 1.0f, 0.0f, 0, dt, 2000.0f);
+    SAFETY_CHECK(fabsf(pid.integral) < 1.0e-9f, "positive saturation blocks positive I");
+    (void)pid_update_fixed(&pid, -1.0f, 0.0f, 0, dt, 2000.0f);
+    SAFETY_CHECK(pid.integral < 0.0f, "opposing error unwinds positive saturation");
+    pid_reset(&pid);
+    pid_set_mixer_saturation(&pid, -1);
+    (void)pid_update_fixed(&pid, -1.0f, 0.0f, 0, dt, 2000.0f);
+    SAFETY_CHECK(fabsf(pid.integral) < 1.0e-9f, "negative saturation blocks negative I");
+    (void)pid_update_fixed(&pid, 1.0f, 0.0f, 0, dt, 2000.0f);
+    SAFETY_CHECK(pid.integral > 0.0f, "opposing error unwinds negative saturation");
+    pid_reset(&pid);
+    for (unsigned i = 0; i < 10000u; ++i) (void)pid_update_fixed(&pid, 1.0f, 0.0f, 0, dt, 2000.0f);
+    SAFETY_CHECK(fabsf(pid.ki * pid.integral - 200.0f) < 0.01f, "I contribution respects configured +200 cap");
+    pid.d_prev = 12345; pid.d_primed = true; pid.d_lpf[0].y = 111; pid.d_lpf[1].y = 222;
+    pid.ff_filtered = 12.0f; pid.ff_primed = true;
+    pid_reset_derivative_state(&pid);
+    SAFETY_CHECK(!pid.d_primed && pid.d_prev == 0 && pid.d_lpf[0].y == 0 && pid.d_lpf[1].y == 0, "timing-gap reset clears D history");
+    SAFETY_CHECK(!pid.ff_primed && fabsf(pid.ff_filtered) < 1.0e-9f, "timing-gap reset clears FF history");
+    SAFETY_CHECK(fabsf(pid_limit_d_scale_hz(0.0005f) - 2000.0f) < 0.1f, "500 us retains nominal 2 kHz D scale");
+    SAFETY_CHECK(fabsf(pid_limit_d_scale_hz(0.00025f) - 4000.0f) < 0.1f, "250 us reaches 4 kHz D scale cap");
+    SAFETY_CHECK(fabsf(pid_limit_d_scale_hz(0.0001f) - 4000.0f) < 0.1f, "short dt cannot amplify D beyond 4 kHz");
+    SAFETY_CHECK(pid_limit_d_scale_hz(0.0f) == 0.0f && pid_limit_d_scale_hz(-dt) == 0.0f, "invalid dt yields zero D scale");
+    const float before = pid.integral;
+    const float out = pid_update_fixed(&pid, 1.0f, 0.0f, 0, 0.0f, 2000.0f);
+    SAFETY_CHECK(out == 0.0f && pid.integral == before, "PID rejects zero dt without changing I");
+    printf("Safety checks: %u passed, %u failed\\n\\n", safety_tests_passed, safety_tests_failed);
+}
+
 static const scenario_t scenarios[] = {
     {
         "P only / quiet", {150,150,180}, {0,0,0}, {0,0,0}, {0,0,0},
@@ -296,6 +339,8 @@ static const scenario_t scenarios[] = {
 
 int main(void)
 {
+    run_safety_unit_tests();
+    if (safety_tests_failed != 0u) return 1;
     printf("RP2040 flight-controller PID host benchmark\n");
     printf("Production source: src/control/pid.c (compiled unchanged)\n");
     printf("Loop: %u Hz, nominal dt=%.9f s (+/-5 us synthetic jitter), axes=%u, samples/scenario=%u\n",
