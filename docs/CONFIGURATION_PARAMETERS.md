@@ -34,7 +34,9 @@ on Core 0. `MSP_SET_PID_ADVANCED`, `0x3013` and `0x3014` each publish one comple
 23-byte advanced-tuning candidate. The command-specific handler preserves
 fields not represented by that command from the active snapshot. Core 0 takes
 one mailbox and commits the complete block through one validated runtime
-configuration update; concurrent advanced writes are rejected while it is busy.
+configuration update. The mailbox remains reserved until Core 1 receives a
+snapshot matching every applied advanced field, so the next setter cannot
+merge against stale values.
 
 ## Parameter ranges and units
 
