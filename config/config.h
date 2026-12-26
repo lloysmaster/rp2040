@@ -365,8 +365,9 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 #define THROTTLE_I_RESET 250u
 #endif
 
-// Airmode: 1 = conserva autoridad PID a throttle minimo elevando el conjunto
-// de motores cuando hace falta; 0 = permite recortar las correcciones al minimo.
+// Politica I-term de Airmode: 1 = enclava la habilitacion de I al superar
+// el umbral de throttle; 0 = resetea I cuando el throttle vuelve a minimo.
+// Esto no implementa compensacion colectiva del mixer (motor-idle lift).
 #ifndef AIRMODE_ENABLED
 #define AIRMODE_ENABLED 1
 #endif
