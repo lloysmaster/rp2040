@@ -612,6 +612,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                     fifo_age_max_us = oldest_sample_age_est_us;
                 ++fifo_age_group_count;
 #endif
+                attitude_set_armed(esc_armed);
                 attitude_update(rc_data, gyro_data, &last_attitude_cmd, dt_s);
 #if IMU_DIAG_ATTITUDE_ENABLED
                 attitude_get_loop_timing(&loop_diag_attitude_timing);
