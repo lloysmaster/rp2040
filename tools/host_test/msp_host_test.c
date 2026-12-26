@@ -343,6 +343,9 @@ static void test_anti_gravity_setter(void)
     CHECK(request_v2(0x3014u, payload, sizeof(payload)), "Anti-Gravity setter sin respuesta");
     CHECK(host_tx[2] == '>' && host_tx[6] == 0u && host_tx[7] == 0u,
           "Anti-Gravity setter ACK");
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)),
+          "Anti-Gravity mailbox ocupado sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar otra escritura mientras el mailbox está en vuelo");
     CHECK(msp_usb_take_tuning_config(mailbox), "Anti-Gravity mailbox vacio");
     CHECK(mailbox[0] == 1u && mailbox[1] == 0x03u &&
           mailbox[2] == 50u && mailbox[3] == 0u,
