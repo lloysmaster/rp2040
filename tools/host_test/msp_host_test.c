@@ -831,6 +831,55 @@ static void test_pid_tuning_read_commands(void)
     CHECK(err && len == 0u, "SIMPLIFIED_TUNING debe rechazar payload");
 }
 
+static void test_msp_set_filter_config_standard(void)
+{
+    uint8_t payload[49] = {0};
+    uint8_t values[MSP_FILTER_CONFIG_SIZE] = {0};
+    payload[0] = (uint8_t)GYRO_PT1_CUTOFF_HZ;
+    payload[1] = 110u; /* D-term cutoff */
+    payload[17] = 2u;
+    payload[18] = 3u;
+    payload[20] = (uint8_t)GYRO_PT1_CUTOFF_HZ;
+    payload[21] = (uint8_t)((uint16_t)GYRO_PT1_CUTOFF_HZ >> 8);
+    payload[22] = (uint8_t)GYRO_LPF2_CUTOFF_HZ;
+    payload[23] = (uint8_t)((uint16_t)GYRO_LPF2_CUTOFF_HZ >> 8);
+    payload[24] = 0u;
+    payload[25] = 1u;
+#if DYNAMIC_NOTCH_ENABLED
+    payload[39] = 0x58u; payload[40] = 0x02u; /* Q=6.00 */
+    payload[41] = 140u;
+    payload[45] = 144u; payload[46] = 1u; /* 400 Hz */
+    payload[48] = 1u;
+#endif
+#if DSHOT_BIDIRECTIONAL
+    payload[43] = RPM_FILTER_HARMONICS;
+    payload[44] = (uint8_t)RPM_FILTER_MIN_HZ;
+#endif
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    CHECK(request_v1(93u, payload, sizeof(payload)),
+          "MSP_SET_FILTER_CONFIG sin respuesta");
+    CHECK(host_tx[2] == '>', "MSP_SET_FILTER_CONFIG ACK");
+    CHECK(msp_usb_take_filter_config(values),
+          "MSP_SET_FILTER_CONFIG no publicó mailbox");
+    CHECK(values[0] == 1u && values[5] == 110u &&
+          values[7] == (DYNAMIC_NOTCH_ENABLED ? 0x58u : (uint8_t)(DYNAMIC_NOTCH_Q * 100.0f)) &&
+          values[8] == (DYNAMIC_NOTCH_ENABLED ? 0x02u : 0u),
+          "MSP_SET_FILTER_CONFIG mapeo de campos");
+    msp_usb_complete_filter_config(false);
+
+    payload[5] = 1u; /* unsupported static notch must not be silently ignored */
+    CHECK(request_v1(93u, payload, sizeof(payload)),
+          "MSP_SET_FILTER_CONFIG notch no soportado sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar cambios de notch estático no aplicado");
+    payload[5] = 0u;
+    latest_snapshot.armed = true;
+    CHECK(request_v1(93u, payload, sizeof(payload)),
+          "MSP_SET_FILTER_CONFIG armado sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar MSP_SET_FILTER_CONFIG armado");
+}
+
 static void test_msp2_filter_config_setter(void)
 {
     uint8_t payload[MSP_FILTER_CONFIG_SIZE] = {
@@ -1127,6 +1176,7 @@ int main(void)
     test_pid_tuning_read_commands();
     test_msp2_pid_tuning_setter();
     test_msp2_filter_config_setter();
+    test_msp_set_filter_config_standard();
     test_msp_set_pid_advanced();
     test_msp_set_motor();
     if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
