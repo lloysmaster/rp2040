@@ -105,6 +105,12 @@ static void publish(bool armed, uint32_t block)
     s.pid_ff_limit[2] = 120u;
     s.pid_iterm_relax_mask = 0x03u;
     s.pid_iterm_relax_rate_dhz[0] = 50u;
+    s.gyro_lpf1_hz = GYRO_PT1_CUTOFF_HZ;
+    s.gyro_lpf2_hz = GYRO_LPF2_CUTOFF_HZ;
+    s.dterm_lpf_hz = PID_D_FILTER_CUTOFF_HZ;
+    s.dynamic_notch_q_x100 = (uint16_t)(DYNAMIC_NOTCH_Q * 100.0f);
+    s.dynamic_notch_min_hz = DYNAMIC_NOTCH_MIN_HZ;
+    s.dynamic_notch_max_hz = DYNAMIC_NOTCH_MAX_HZ;
     msp_usb_publish_snapshot(&s);
     consume_snapshots();
 }
@@ -848,7 +854,27 @@ static void test_msp2_filter_config_setter(void)
           "SET_FILTER_CONFIG no publicó mailbox");
     CHECK(memcmp(values, payload, sizeof(payload)) == 0,
           "SET_FILTER_CONFIG mailbox no coincide");
-    msp_usb_complete_filter_config(false);
+    msp_usb_complete_filter_config(true);
+    msp_snapshot_t applied = {0};
+    applied.gyro_lpf1_hz = 120u;
+    applied.gyro_lpf2_hz = 250u;
+    applied.dterm_lpf_hz = 100u;
+    applied.dynamic_notch_q_x100 = 500u;
+    applied.dynamic_notch_min_hz = 130u;
+    applied.dynamic_notch_max_hz = 420u;
+    msp_usb_publish_snapshot(&applied);
+    consume_snapshots();
+    uint8_t read_len = 0u;
+    bool read_error = false;
+    CHECK(request_v1(92u, NULL, 0u), "FILTER_CONFIG runtime readback sin respuesta");
+    const uint8_t *readback = reply_v1(92u, &read_len, &read_error);
+    CHECK(!read_error && read_len == 49u &&
+          (uint16_t)(readback[20] | ((uint16_t)readback[21] << 8)) == 120u &&
+          (uint16_t)(readback[22] | ((uint16_t)readback[23] << 8)) == 250u &&
+          (uint16_t)(readback[39] | ((uint16_t)readback[40] << 8)) == 500u &&
+          (uint16_t)(readback[41] | ((uint16_t)readback[42] << 8)) == 130u &&
+          (uint16_t)(readback[45] | ((uint16_t)readback[46] << 8)) == 420u,
+          "FILTER_CONFIG debe devolver filtros runtime aplicados");
 
     payload[7] = 99u; payload[8] = 0u; /* Q below 1.00 */
     CHECK(request_v2(0x3016u, payload, sizeof(payload)),
