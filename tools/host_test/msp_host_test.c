@@ -124,6 +124,8 @@ static void test_parser_basic(void)
     uint8_t len; bool err;
     CHECK(request_v1(1u, NULL, 0u), "API_VERSION sin respuesta");
     const uint8_t *p = reply_v1(1u, &len, &err);
+    CHECK(!err && len == 3u && p[0] == 0u && p[1] == 1u && p[2] == 49u,
+          "API_VERSION debe anunciar 1.49");
     CHECK(!err && len == 3 && p[0] == 0 && p[1] == 1 && p[2] == 47, "API 1.47");
 
     /* La webapp oficial exige FC_VARIANT="BTFL" para habilitar la UI completa. */
@@ -206,6 +208,17 @@ static void test_parser_basic(void)
           att_payload[2] == 0xC8u && att_payload[3] == 0x01u &&
           att_payload[4] == 0x0Eu && att_payload[5] == 0x01u,
           "ATTITUDE signed values/LE incorrect");
+
+    /* API 1.49 additions: MOTOR_CONFIG KV, extended RAW_GPS and PITOT. */
+    CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG API 1.49 sin respuesta");
+    (void)reply_v1(131u, &len, &err);
+    CHECK(!err && len == 12u, "MOTOR_CONFIG API 1.49 len=%u err=%d", len, err);
+    CHECK(request_v1(106u, NULL, 0u), "RAW_GPS API 1.49 sin respuesta");
+    (void)reply_v1(106u, &len, &err);
+    CHECK(!err && len == 23u, "RAW_GPS API 1.49 len=%u err=%d", len, err);
+    CHECK(request_v1(170u, NULL, 0u), "PITOT API 1.49 sin respuesta");
+    (void)reply_v1(170u, &len, &err);
+    CHECK(!err && len == 8u, "PITOT API 1.49 len=%u err=%d", len, err);
 
     /* API 1.47 MSPv1 response extensions. */
     CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
