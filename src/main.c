@@ -621,6 +621,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 fifo_diag_stage_start_us = time_us_32();
 #endif
                 mixer_mix(&last_attitude_cmd, &last_motor_cmd);
+                attitude_set_mixer_saturation(last_motor_cmd.saturation_mask);
 #if IMU_DIAG_LOOP_ENABLED
                 {
                     const uint32_t elapsed = time_us_32() - fifo_diag_stage_start_us;
