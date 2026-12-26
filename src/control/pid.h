@@ -43,6 +43,7 @@ void pid_set_iterm_relax(pid_t *pid, bool enabled, float setpoint_rate_rad_s);
 void pid_set_i_gain_boost(pid_t *pid, float boost);
 void pid_set_mixer_saturation(pid_t *pid, int8_t direction);
 void pid_reset_derivative_state(pid_t *pid);
+float pid_limit_d_scale_hz(float dt_s);
 void pid_reset(pid_t *pid);
 
 // measurement_q evita float -> fixed; d_scale_hz = 1/dt_s se comparte entre ejes.
