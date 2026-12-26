@@ -1,6 +1,6 @@
 # PID host benchmark
 
-This target compiles the production `src/control/pid.c` unchanged and runs it with deterministic synthetic inputs. It does not initialize the MPU, CRSF, DShot, the mixer, or flight hardware.
+This target compiles the production `src/control/pid.c` and `src/control/mixer.c` unchanged and runs them with deterministic synthetic inputs. It does not initialize the MPU, CRSF, DShot peripherals, or flight hardware.
 
 ## Build on Windows with MSYS2 UCRT64
 
