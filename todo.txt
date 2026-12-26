@@ -16,7 +16,7 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Estado y progreso
 
-- 39 comandos implementados en total: 32 MSPv1 y 7 MSPv2 (incluye `MSP2_SEND_DSHOT_COMMAND(0x3003)` para dirección individual). El handler acepta las secuencias blocking observadas del Configurator `[7,12]` y `[8,12]`, además de la extensión temporal `[20]`/`[21]`; valida longitud y espera la finalización de Core 0 antes de responder. Pendiente prueba física desde Motors → Motor direction.
+- 60 comandos implementados en total: 46 MSPv1 y 14 MSPv2 (incluye `MSP2_SEND_DSHOT_COMMAND(0x3003)` para dirección individual). El handler acepta las secuencias blocking observadas del Configurator `[7,12]` y `[8,12]`, además de la extensión temporal `[20]`/`[21]`; valida longitud y espera la finalización de Core 0 antes de responder. Pendiente prueba física desde Motors → Motor direction.
 - Setters runtime: `MSP_SET_PID(202)` para P/I/D y `MSP_SET_RC_TUNING(204)` para RC rate, expo y super-rate por eje. Ambos usan mailboxes hacia Core 0 y solo se aceptan desarmado. FF, I-term Relax, Anti-Gravity, Airmode y filtros todavía requieren setters runtime.
 - `MSP_STATUS`/`MSP_STATUS_EX` exportan los motivos de inhibición de armado (7 bits de Betaflight 4.5.2, ver docs). Revisión contra el código fuente de Betaflight 4.5.2: layouts de los 38 comandos implementados revisados; corregidos `RC_TUNING` (gas neutro y límites de tasa) y el parser.
 - Pruebas de PC en `tools/host_test/` (parser, CRC, STATUS, RC_TUNING).
@@ -39,14 +39,17 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 `VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `MOTOR_TELEMETRY(139)`, `STATUS_EX(150)`,
 `ACC_TRIM(240)`, `SET_PID(202)`.
 
-### MSPv2 (7)
+### MSPv2 (14)
 `MSP2_MOTOR_OUTPUT_REORDERING(0x3001)`,
 `MSP2_SEND_DSHOT_COMMAND(0x3003)` (secuencias blocking persistentes 7/8+12 y extensión temporal 20/21),
 `MSP2_GET_TEXT(0x3006)`,
 `MSP2_SENSOR_CONFIG_ACTIVE(0x300A)`,
 `MSP2_COMMON_SERIAL_CONFIG(0x1009)`,
 `MSP2_RP2040_FILTER_STATUS(0x300B)`,
-`MSP2_RP2040_PID_STATUS(0xF00C)`.  
+`MSP2_MCU_INFO(0x300C)`, `MSP2_GYRO_SENSOR_ACTIVE(0x300D)`,
+`MSP2_RP2040_PID_STATUS(0xF00C)`, `MSP2_RP2040_SET_MOTOR_DIRECTION(0xF00D)`,
+`MSP2_CLI_COMMAND(0x3012)`, `MSP2_RP2040_SET_PID_TUNING(0x3013)`,
+`MSP2_RP2040_SET_ANTI_GRAVITY(0x3014)`, `MSP2_RP2040_PID_APPLY_DIAG(0x3015)`.  
 
 ## Pendientes: requieren implementación real fuera de MSP
 
@@ -83,7 +86,7 @@ No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capac
 - [x] `MSP_PID_ADVANCED(94)`: lectura de 61 bytes para compatibilidad de la webapp; los campos Betaflight sin equivalencia directa quedan neutros. Las implementaciones propias de Feedforward, I-term Relax y Anti-Gravity se exportan mediante MSP2 privado `0xF00C`; no se sintetiza un perfil Betaflight.
 - [x] `MSP2_COMMON_SERIAL_CONFIG(0x1009)`: lectura implementada con VCP ID 20/FUNCTION_MSP y UART0 ID 0/FUNCTION_RX_SERIAL. Los baud indexes son AUTO porque el esquema no tiene un campo de baud para RX_SERIAL; no representar 420000 como 400000. UART1/GPS no se anuncia porque no está inicializado. Respuesta de 20 bytes confirmada por USB. `MSP2_COMMON_SET_SERIAL_CONFIG` sigue sin implementar.
 - [x] `MSP2_RP2040_FILTER_STATUS(0x300B)`: extensión propia de 17 bytes, schema 1; estado, frecuencia candidata y frecuencia central del notch SDFT por eje, en décimas de Hz.
-- [x] `MSP2_RP2040_PID_STATUS(0xF00C)`: extensión propia de 33 bytes, schema 1; Feedforward, límites, I-term Relax y multiplicador I actual por eje, más configuración Anti-Gravity.
+- [x] `MSP2_RP2040_PID_STATUS(0xF00C)`: extensión propia de 44 bytes, schema 1; Feedforward, límites, I-term Relax y multiplicador I actual por eje, más configuración Anti-Gravity.
 - [x] `MSP2_GYRO_SENSOR_ACTIVE(0x300D)`: lectura API 1.47; devuelve la cantidad e identificación del gyro activo.
 - [x] `MSP_MOTOR_TELEMETRY(139)`: RPM mecánicas cacheadas por motor mediante snapshot SPSC; consulta USB confirmada (cuatro entradas, RPM cero en la prueba de reposo, `invalidPct=10000` y campos ESC extendidos en cero). Pendiente validar RPM durante giro y pérdida/recuperación de telemetría.
 - [x] `MSP_RC_DEADBAND(125)`: implementado con cinco campos en cero; el código de entrada y control no aplica deadband ni modos 3D/position-hold.
