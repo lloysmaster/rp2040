@@ -52,6 +52,7 @@
 #define MSP2_CMD_GYRO_SENSOR_ACTIVE 0x300Du
 #define MSP2_CMD_RP2040_SET_PID_TUNING 0x3013u
 #define MSP2_CMD_RP2040_SET_ANTI_GRAVITY 0x3014u
+#define MSP2_CMD_RP2040_SET_FILTER_CONFIG 0x3016u
 #define MSP2_CMD_CLI_COMMAND 0x3012u
 #define MSP2_CMD_MOTOR_OUTPUT_REORDERING 0x3001u
 #define MSP2_CMD_SEND_DSHOT_COMMAND 0x3003u
@@ -1074,32 +1075,33 @@ static void on_msp_request(void *context,
              * expose its configured band/Q/count only. Live per-axis frequency
              * and activation are provided by MSP2 0x300B.
              */
-            static const uint8_t filter_config[49] = {
-                [0] = (uint8_t)GYRO_PT1_CUTOFF_HZ, /* legacy gyro LPF1 */
-                [1] = (uint8_t)PID_D_FILTER_CUTOFF_HZ,
-                [2] = (uint8_t)((uint16_t)PID_D_FILTER_CUTOFF_HZ >> 8),
-                [17] = 2u, /* D-term: two cascaded PT1 stages (PT2 response) */
-                [18] = 3u, /* MPU6500 DLPF_CFG=7, represented as experimental */
-                [20] = (uint8_t)GYRO_PT1_CUTOFF_HZ,
-                [21] = (uint8_t)((uint16_t)GYRO_PT1_CUTOFF_HZ >> 8),
-                [22] = (uint8_t)GYRO_LPF2_CUTOFF_HZ,
-                [23] = (uint8_t)((uint16_t)GYRO_LPF2_CUTOFF_HZ >> 8),
-                [24] = 0u, /* gyro LPF1: PT1 */
-                [25] = 1u, /* gyro LPF2: biquad */
+            uint8_t filter_config[49] = {0};
+            if (latest_snapshot_valid) {
+                filter_config[0] = (uint8_t)latest_snapshot.gyro_lpf1_hz;
+                filter_config[1] = (uint8_t)latest_snapshot.dterm_lpf_hz;
+                filter_config[2] = (uint8_t)(latest_snapshot.dterm_lpf_hz >> 8);
+                filter_config[17] = 2u;
+                filter_config[18] = 3u;
+                filter_config[20] = (uint8_t)latest_snapshot.gyro_lpf1_hz;
+                filter_config[21] = (uint8_t)(latest_snapshot.gyro_lpf1_hz >> 8);
+                filter_config[22] = (uint8_t)latest_snapshot.gyro_lpf2_hz;
+                filter_config[23] = (uint8_t)(latest_snapshot.gyro_lpf2_hz >> 8);
+                filter_config[24] = 0u;
+                filter_config[25] = 1u;
 #if DYNAMIC_NOTCH_ENABLED
-                [39] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f)),
-                [40] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f) >> 8),
-                [41] = (uint8_t)DYNAMIC_NOTCH_MIN_HZ,
-                [42] = (uint8_t)(DYNAMIC_NOTCH_MIN_HZ >> 8),
-                [45] = (uint8_t)DYNAMIC_NOTCH_MAX_HZ,
-                [46] = (uint8_t)(DYNAMIC_NOTCH_MAX_HZ >> 8),
-                [48] = 1u, /* one SDFT-controlled notch per gyro axis */
+                filter_config[39] = (uint8_t)latest_snapshot.dynamic_notch_q_x100;
+                filter_config[40] = (uint8_t)(latest_snapshot.dynamic_notch_q_x100 >> 8);
+                filter_config[41] = (uint8_t)latest_snapshot.dynamic_notch_min_hz;
+                filter_config[42] = (uint8_t)(latest_snapshot.dynamic_notch_min_hz >> 8);
+                filter_config[45] = (uint8_t)latest_snapshot.dynamic_notch_max_hz;
+                filter_config[46] = (uint8_t)(latest_snapshot.dynamic_notch_max_hz >> 8);
+                filter_config[48] = 1u;
 #endif
+            }
 #if DSHOT_BIDIRECTIONAL
-                [43] = RPM_FILTER_HARMONICS,
-                [44] = (uint8_t)RPM_FILTER_MIN_HZ,
+            filter_config[43] = RPM_FILTER_HARMONICS;
+            filter_config[44] = (uint8_t)RPM_FILTER_MIN_HZ;
 #endif
-            };
             send_response(version, command, filter_config,
                           sizeof(filter_config), false);
             break;
@@ -1472,6 +1474,38 @@ static void on_msp_request(void *context,
             send_response(version, command, NULL, 0u, false);
             break;
         }
+        case MSP2_CMD_RP2040_SET_FILTER_CONFIG: {
+            /* Private schema v1, 13 bytes:
+             * schema, gyro LPF1/LPF2, D-term LPF, SDFT Q*100, min/max Hz.
+             * Core 1 validates and queues; Core 0 rebuilds coefficients once. */
+            uint32_t expected = 0u;
+            const uint16_t gyro1 = (payload_len == MSP_FILTER_CONFIG_SIZE && payload != NULL)
+                ? (uint16_t)(payload[1] | ((uint16_t)payload[2] << 8)) : 0u;
+            const uint16_t gyro2 = (payload_len == MSP_FILTER_CONFIG_SIZE && payload != NULL)
+                ? (uint16_t)(payload[3] | ((uint16_t)payload[4] << 8)) : 0u;
+            const uint16_t dterm = (payload_len == MSP_FILTER_CONFIG_SIZE && payload != NULL)
+                ? (uint16_t)(payload[5] | ((uint16_t)payload[6] << 8)) : 0u;
+            const uint16_t q_x100 = (payload_len == MSP_FILTER_CONFIG_SIZE && payload != NULL)
+                ? (uint16_t)(payload[7] | ((uint16_t)payload[8] << 8)) : 0u;
+            const uint16_t min_hz = (payload_len == MSP_FILTER_CONFIG_SIZE && payload != NULL)
+                ? (uint16_t)(payload[9] | ((uint16_t)payload[10] << 8)) : 0u;
+            const uint16_t max_hz = (payload_len == MSP_FILTER_CONFIG_SIZE && payload != NULL)
+                ? (uint16_t)(payload[11] | ((uint16_t)payload[12] << 8)) : 0u;
+            const bool valid = version == MSP_PROTOCOL_V2 &&
+                payload != NULL && payload_len == MSP_FILTER_CONFIG_SIZE &&
+                payload[0] == 1u && latest_snapshot_valid && !latest_snapshot.armed &&
+                fc_filter_config_valid(gyro1, gyro2, dterm, q_x100, min_hz, max_hz);
+            if (!valid ||
+                !__atomic_compare_exchange_n(&filter_config_pending, &expected, 2u,
+                                             false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            memcpy(filter_config_mailbox, payload, MSP_FILTER_CONFIG_SIZE);
+            __atomic_store_n(&filter_config_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
         case MSP2_CMD_RP2040_SET_ANTI_GRAVITY: {
             /* Private schema v1 (8 bytes): replace Anti-Gravity fields in a
              * complete candidate, preserving active FF and I-term Relax.
@@ -1655,32 +1689,33 @@ static void on_msp_request(void *context,
                 memcpy(&audit[41], latest_snapshot.rc_super_rate_percent, 3u);
             }
 
-            static const uint8_t filter_config[49] = {
-                [0] = (uint8_t)GYRO_PT1_CUTOFF_HZ,
-                [1] = (uint8_t)PID_D_FILTER_CUTOFF_HZ,
-                [2] = (uint8_t)((uint16_t)PID_D_FILTER_CUTOFF_HZ >> 8),
-                [17] = 2u,
-                [18] = 3u,
-                [20] = (uint8_t)GYRO_PT1_CUTOFF_HZ,
-                [21] = (uint8_t)((uint16_t)GYRO_PT1_CUTOFF_HZ >> 8),
-                [22] = (uint8_t)GYRO_LPF2_CUTOFF_HZ,
-                [23] = (uint8_t)((uint16_t)GYRO_LPF2_CUTOFF_HZ >> 8),
-                [24] = 0u,
-                [25] = 1u,
+            uint8_t filter_config[49] = {0};
+            if (latest_snapshot_valid) {
+                filter_config[0] = (uint8_t)latest_snapshot.gyro_lpf1_hz;
+                filter_config[1] = (uint8_t)latest_snapshot.dterm_lpf_hz;
+                filter_config[2] = (uint8_t)(latest_snapshot.dterm_lpf_hz >> 8);
+                filter_config[17] = 2u;
+                filter_config[18] = 3u;
+                filter_config[20] = (uint8_t)latest_snapshot.gyro_lpf1_hz;
+                filter_config[21] = (uint8_t)(latest_snapshot.gyro_lpf1_hz >> 8);
+                filter_config[22] = (uint8_t)latest_snapshot.gyro_lpf2_hz;
+                filter_config[23] = (uint8_t)(latest_snapshot.gyro_lpf2_hz >> 8);
+                filter_config[24] = 0u;
+                filter_config[25] = 1u;
 #if DYNAMIC_NOTCH_ENABLED
-                [39] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f)),
-                [40] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f) >> 8),
-                [41] = (uint8_t)DYNAMIC_NOTCH_MIN_HZ,
-                [42] = (uint8_t)(DYNAMIC_NOTCH_MIN_HZ >> 8),
-                [45] = (uint8_t)DYNAMIC_NOTCH_MAX_HZ,
-                [46] = (uint8_t)(DYNAMIC_NOTCH_MAX_HZ >> 8),
-                [48] = 1u,
+                filter_config[39] = (uint8_t)latest_snapshot.dynamic_notch_q_x100;
+                filter_config[40] = (uint8_t)(latest_snapshot.dynamic_notch_q_x100 >> 8);
+                filter_config[41] = (uint8_t)latest_snapshot.dynamic_notch_min_hz;
+                filter_config[42] = (uint8_t)(latest_snapshot.dynamic_notch_min_hz >> 8);
+                filter_config[45] = (uint8_t)latest_snapshot.dynamic_notch_max_hz;
+                filter_config[46] = (uint8_t)(latest_snapshot.dynamic_notch_max_hz >> 8);
+                filter_config[48] = 1u;
 #endif
+            }
 #if DSHOT_BIDIRECTIONAL
-                [43] = RPM_FILTER_HARMONICS,
-                [44] = (uint8_t)RPM_FILTER_MIN_HZ,
+            filter_config[43] = RPM_FILTER_HARMONICS;
+            filter_config[44] = (uint8_t)RPM_FILTER_MIN_HZ;
 #endif
-            };
             memcpy(&audit[44], filter_config, sizeof(filter_config));
 
             audit[93] = 1u;
