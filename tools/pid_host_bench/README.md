@@ -22,7 +22,7 @@ cmake --build build/pid_host_bench --config Release
 
 ## What it tests
 
-Before the benchmark scenarios, the executable runs deterministic PASS/FAIL unit checks against production `src/control/pid.c` and `src/control/mixer.c`: directional mixer-saturation anti-windup (block and unwind), configured I-term cap, D/FF history reset, nominal and capped D time scaling, and invalid-`dt` rejection. Any failed assertion makes the process exit with status 1.
+Before the benchmark scenarios, the executable runs deterministic PASS/FAIL unit checks against production `src/control/pid.c`, production `src/control/mixer.c`, and the shared saturation-mapping helper used by `attitude.c`. Checks cover all six directional mixer flags, all six axis/direction mappings, anti-windup block and unwind, configured I-term cap, D/FF history reset with I preservation, nominal and capped D time scaling, and invalid-`dt` rejection. Any failed assertion makes the process exit with status 1.\n\nRun the source-wiring audit from the repository root to verify that `main.c` forwards the mixer mask, rejects invalid IMU intervals, and resets D/FF on a timing gap, and that `attitude.c` maps all axes and preserves I during reset:\n\n```bash\npython3 tools/pid_host_bench/check_integration.py\n```
 
 - P-only and complete PID paths.
 - Quantized Q16.16 gyro measurements.
