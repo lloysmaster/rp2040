@@ -46,6 +46,7 @@
  * RP2040-private commands use a separate vendor range to avoid collisions. */
 #define MSP2_CMD_RP2040_PID_STATUS 0xF00Cu
 #define MSP2_CMD_RP2040_PID_APPLY_DIAG 0x3015u
+#define MSP2_CMD_RP2040_CONFIG_AUDIT 0xF00Eu
 #define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0xF00Du
 #define MSP2_CMD_MCU_INFO 0x300Cu
 #define MSP2_CMD_GYRO_SENSOR_ACTIVE 0x300Du
@@ -1568,6 +1569,110 @@ static void on_msp_request(void *context,
                 }
             }
             send_response(version, command, status, sizeof(status), false);
+            break;
+        }
+        case MSP2_CMD_RP2040_CONFIG_AUDIT: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * Read-only runtime audit, schema 1, 110 bytes.
+             * Every runtime field below comes from the latest Core-0 snapshot.
+             * Filter bytes intentionally use the same Betaflight-compatible
+             * representation as MSP_FILTER_CONFIG(92).
+             *
+             * Layout:
+             *  0 schema, 1 flags (bit0 snapshot valid, bit1 armed)
+             *  2..10 legacy PID P/I/D (roll/pitch/yaw; protocol quantization)
+             * 11..16 FF gains, U16 milli, roll/pitch/yaw
+             * 17..22 FF caps, U16
+             * 23 I-term Relax enabled-axis mask
+             * 24..29 I-term Relax threshold, U16 deci-rad/s per axis
+             * 30 AG enabled, 31..32 AG boost U16 milli
+             * 33..34 AG throttle delta U16, 35..36 AG decay U16 ms
+             * 37..38 base rate U16 deg/s, 39 rcRate, 40 expo,
+             * 41..43 superRate roll/pitch/yaw, all percentages
+             * 44..92 FILTER_CONFIG(92), 49 bytes
+             * 93..109 RP2040_FILTER_STATUS(0x300B), 17 bytes
+             */
+            uint8_t audit[110] = {1u, 0u};
+            if (latest_snapshot_valid) {
+                audit[1] = 0x01u | (latest_snapshot.armed ? 0x02u : 0u);
+                memcpy(&audit[2], latest_snapshot.pid_legacy, 9u);
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint16_t gain = latest_snapshot.pid_ff_gain_milli[axis];
+                    const uint16_t cap = latest_snapshot.pid_ff_limit[axis];
+                    const uint16_t relax = latest_snapshot.pid_iterm_relax_rate_dhz[axis];
+                    const uint8_t go = (uint8_t)(11u + axis * 2u);
+                    const uint8_t co = (uint8_t)(17u + axis * 2u);
+                    const uint8_t ro = (uint8_t)(24u + axis * 2u);
+                    audit[go] = (uint8_t)gain;
+                    audit[go + 1u] = (uint8_t)(gain >> 8);
+                    audit[co] = (uint8_t)cap;
+                    audit[co + 1u] = (uint8_t)(cap >> 8);
+                    audit[ro] = (uint8_t)relax;
+                    audit[ro + 1u] = (uint8_t)(relax >> 8);
+                }
+                audit[23] = latest_snapshot.pid_iterm_relax_mask;
+                audit[30] = latest_snapshot.anti_gravity_enabled ? 1u : 0u;
+                audit[31] = (uint8_t)latest_snapshot.anti_gravity_config_boost_milli;
+                audit[32] = (uint8_t)(latest_snapshot.anti_gravity_config_boost_milli >> 8);
+                audit[33] = (uint8_t)latest_snapshot.anti_gravity_throttle_delta;
+                audit[34] = (uint8_t)(latest_snapshot.anti_gravity_throttle_delta >> 8);
+                audit[35] = (uint8_t)latest_snapshot.anti_gravity_decay_ms;
+                audit[36] = (uint8_t)(latest_snapshot.anti_gravity_decay_ms >> 8);
+                audit[37] = (uint8_t)latest_snapshot.rc_base_rate_dps;
+                audit[38] = (uint8_t)(latest_snapshot.rc_base_rate_dps >> 8);
+                audit[39] = latest_snapshot.rc_rate_percent;
+                audit[40] = latest_snapshot.rc_expo_percent;
+                memcpy(&audit[41], latest_snapshot.rc_super_rate_percent, 3u);
+            }
+
+            static const uint8_t filter_config[49] = {
+                [0] = (uint8_t)GYRO_PT1_CUTOFF_HZ,
+                [1] = (uint8_t)PID_D_FILTER_CUTOFF_HZ,
+                [2] = (uint8_t)((uint16_t)PID_D_FILTER_CUTOFF_HZ >> 8),
+                [17] = 2u,
+                [18] = 3u,
+                [20] = (uint8_t)GYRO_PT1_CUTOFF_HZ,
+                [21] = (uint8_t)((uint16_t)GYRO_PT1_CUTOFF_HZ >> 8),
+                [22] = (uint8_t)GYRO_LPF2_CUTOFF_HZ,
+                [23] = (uint8_t)((uint16_t)GYRO_LPF2_CUTOFF_HZ >> 8),
+                [24] = 0u,
+                [25] = 1u,
+#if DYNAMIC_NOTCH_ENABLED
+                [39] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f)),
+                [40] = (uint8_t)((uint16_t)(DYNAMIC_NOTCH_Q * 100.0f) >> 8),
+                [41] = (uint8_t)DYNAMIC_NOTCH_MIN_HZ,
+                [42] = (uint8_t)(DYNAMIC_NOTCH_MIN_HZ >> 8),
+                [45] = (uint8_t)DYNAMIC_NOTCH_MAX_HZ,
+                [46] = (uint8_t)(DYNAMIC_NOTCH_MAX_HZ >> 8),
+                [48] = 1u,
+#endif
+#if DSHOT_BIDIRECTIONAL
+                [43] = RPM_FILTER_HARMONICS,
+                [44] = (uint8_t)RPM_FILTER_MIN_HZ,
+#endif
+            };
+            memcpy(&audit[44], filter_config, sizeof(filter_config));
+
+            audit[93] = 1u;
+            if (latest_snapshot_valid) {
+                audit[94] = latest_snapshot.dynamic_notch_active_mask;
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint8_t offset = (uint8_t)(95u + axis * 5u);
+                    const uint16_t candidate = latest_snapshot.dynamic_notch_candidate_dhz[axis];
+                    const uint16_t center = latest_snapshot.dynamic_notch_center_dhz[axis];
+                    audit[offset] = (uint8_t)((audit[94] >> axis) & 1u);
+                    audit[offset + 1u] = (uint8_t)candidate;
+                    audit[offset + 2u] = (uint8_t)(candidate >> 8);
+                    audit[offset + 3u] = (uint8_t)center;
+                    audit[offset + 4u] = (uint8_t)(center >> 8);
+                }
+            }
+            send_response(version, command, audit, sizeof(audit), false);
             break;
         }
         case MSP2_CMD_MCU_INFO: {
