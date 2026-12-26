@@ -998,12 +998,7 @@ if (runtime_anti_gravity_enabled) {
     }
 
     /* One reciprocal per control sample, shared by all three D terms. */
-    float d_scale_hz = 1.0f / dt_s;
-    /* A timestamp interval below half the nominal period must not amplify
-     * one-sample gyro differences without bound. Longer real intervals keep
-     * their measured scale; the integrator still uses the actual dt. */
-    const float d_scale_max_hz = (float)LOOP_FREQ_HZ * 2.0f;
-    if (d_scale_hz > d_scale_max_hz) d_scale_hz = d_scale_max_hz;
+    const float d_scale_hz = pid_limit_d_scale_hz(dt_s);
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_DIAG_ATTITUDE_ENABLED
     const uint32_t pid_start_us = time_us_32();
 #endif
