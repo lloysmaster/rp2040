@@ -333,6 +333,37 @@ void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot)
     __atomic_store_n(&snapshot_write_index, write_index + 1u, __ATOMIC_RELEASE);
 }
 
+static bool tuning_config_matches_snapshot(const msp_snapshot_t *snapshot)
+{
+    if (snapshot == NULL || tuning_config_mailbox[0] != 1u) return false;
+    const uint16_t relax_rate = (uint16_t)(tuning_config_mailbox[2] |
+        ((uint16_t)tuning_config_mailbox[3] << 8));
+    if (snapshot->pid_iterm_relax_mask != tuning_config_mailbox[1] ||
+        snapshot->pid_iterm_relax_rate_dhz[0] != relax_rate ||
+        snapshot->anti_gravity_enabled != (tuning_config_mailbox[16] != 0u) ||
+        snapshot->anti_gravity_throttle_delta !=
+            (uint16_t)(tuning_config_mailbox[17] |
+            ((uint16_t)tuning_config_mailbox[18] << 8)) ||
+        snapshot->anti_gravity_config_boost_milli !=
+            (uint16_t)(tuning_config_mailbox[19] |
+            ((uint16_t)tuning_config_mailbox[20] << 8)) ||
+        snapshot->anti_gravity_decay_ms !=
+            (uint16_t)(tuning_config_mailbox[21] |
+            ((uint16_t)tuning_config_mailbox[22] << 8))) {
+        return false;
+    }
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        const uint8_t offset = (uint8_t)(4u + axis * 4u);
+        const uint16_t gain = (uint16_t)(tuning_config_mailbox[offset] |
+            ((uint16_t)tuning_config_mailbox[offset + 1u] << 8));
+        const uint16_t cap = (uint16_t)(tuning_config_mailbox[offset + 2u] |
+            ((uint16_t)tuning_config_mailbox[offset + 3u] << 8));
+        if (snapshot->pid_ff_gain_milli[axis] != gain ||
+            snapshot->pid_ff_limit[axis] != cap) return false;
+    }
+    return true;
+}
+
 static void consume_snapshots(void)
 {
     uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_RELAXED);
@@ -342,6 +373,10 @@ static void consume_snapshots(void)
             &snapshot_queue[read_index % MSP_SNAPSHOT_QUEUE_SIZE];
         latest_snapshot = *source;
         latest_snapshot_valid = true;
+        if (__atomic_load_n(&tuning_config_pending, __ATOMIC_ACQUIRE) == 4u &&
+            tuning_config_matches_snapshot(&latest_snapshot)) {
+            __atomic_store_n(&tuning_config_pending, 0u, __ATOMIC_RELEASE);
+        }
         ++read_index;
     }
     __atomic_store_n(&snapshot_read_index, read_index, __ATOMIC_RELEASE);
@@ -2299,10 +2334,14 @@ bool msp_usb_take_tuning_config(uint8_t values[MSP_TUNING_CONFIG_SIZE])
     return true;
 }
 
-void msp_usb_complete_tuning_config(void)
+void msp_usb_complete_tuning_config(bool applied)
 {
-    /* Keep the slot reserved until Core 1 has received the post-apply snapshot. */
-    __atomic_store_n(&tuning_config_pending, 0u, __ATOMIC_RELEASE);
+    if (!applied) {
+        __atomic_store_n(&tuning_config_pending, 0u, __ATOMIC_RELEASE);
+        return;
+    }
+    /* Core 1 releases the slot only after a snapshot matches this full candidate. */
+    __atomic_store_n(&tuning_config_pending, 4u, __ATOMIC_RELEASE);
 }
 
 void msp_usb_mark_pid_diag_consumed(void)
