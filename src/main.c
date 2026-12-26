@@ -448,7 +448,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         if (pending >= LOOP_DECIMATION) {
             dt_s = (float)(sample_us - last_control_sample_us) * 1.0e-6f;
             last_control_sample_us = sample_us;
-            if (dt_s > 0.0f && dt_s <= LOOP_MAX_DT_S) {
+            if (pid_is_dt_acceptable(dt_s)) {
                 msp_convert_raw_imu(accel_data, gyro_data, msp_raw_imu);
 #if IMU_DIAG_LOOP_ENABLED
                 loop_diag_flags |= 1u;
