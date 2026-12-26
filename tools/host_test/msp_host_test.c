@@ -989,9 +989,53 @@ static void test_msp_pid_coefficient_mapping(void)
           "MSP D wire scale must remain aligned with internal 0.001 resolution");
 }
 
+
+static void test_msp2_runtime_config_audit(void)
+{
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    latest_snapshot.pid_legacy[0] = 150u;
+    latest_snapshot.pid_legacy[1] = 95u;
+    latest_snapshot.pid_legacy[2] = 40u;
+    latest_snapshot.pid_ff_gain_milli[0] = 250u;
+    latest_snapshot.pid_ff_limit[0] = 200u;
+    latest_snapshot.pid_iterm_relax_rate_dhz[0] = 50u;
+    latest_snapshot.pid_iterm_relax_mask = 0x03u;
+    latest_snapshot.rc_base_rate_dps = 200u;
+    latest_snapshot.rc_rate_percent = 100u;
+    latest_snapshot.rc_expo_percent = 20u;
+    latest_snapshot.rc_super_rate_percent[0] = 70u;
+    latest_snapshot.dynamic_notch_active_mask = 0x05u;
+    latest_snapshot.dynamic_notch_candidate_dhz[0] = 1734u;
+    latest_snapshot.dynamic_notch_center_dhz[0] = 1700u;
+
+    CHECK(request_v2(0xF00Eu, NULL, 0u), "CONFIG_AUDIT sin respuesta");
+    CHECK(host_tx[2] == '>', "CONFIG_AUDIT debe responder sin error");
+    CHECK(host_tx[6] == 110u && host_tx[7] == 0u,
+          "CONFIG_AUDIT debe tener 110 bytes, len=%u", host_tx[6]);
+    const uint8_t *p = &host_tx[8];
+    CHECK(p[0] == 1u && (p[1] & 1u) != 0u && (p[1] & 2u) == 0u,
+          "CONFIG_AUDIT schema/flags");
+    CHECK(p[2] == 150u && p[3] == 95u && p[4] == 40u,
+          "CONFIG_AUDIT PID legacy");
+    CHECK(p[11] == 250u && p[12] == 0u && p[17] == 200u,
+          "CONFIG_AUDIT FF gain/cap");
+    CHECK(p[23] == 0x03u && p[24] == 50u,
+          "CONFIG_AUDIT I-term Relax");
+    CHECK(p[37] == 200u && p[39] == 100u && p[40] == 20u &&
+          p[41] == 70u, "CONFIG_AUDIT rates");
+    CHECK(p[44 + 24] == 0u && p[44 + 25] == 1u,
+          "CONFIG_AUDIT gyro filter types");
+    CHECK(p[93] == 1u && p[94] == 0x05u &&
+          p[95] == 1u && p[96] == (uint8_t)1734u &&
+          p[97] == (uint8_t)(1734u >> 8),
+          "CONFIG_AUDIT dynamic notch status");
+}
+
 int main(void)
 {
     test_msp_pid_coefficient_mapping();
+    test_msp2_runtime_config_audit();
     test_parser_basic();
     test_parser_resync();
     test_anti_gravity_limits();
