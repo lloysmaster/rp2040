@@ -13,6 +13,7 @@ void __not_in_flash_func(mixer_mix)(const attitude_cmd_t *attitude, mixer_output
     if (attitude == 0 || output == 0) {
         return;
     }
+    output->saturation_mask = 0u;
 
     if (!attitude->enabled) {
         for (int i = 0; i < 4; ++i) {
@@ -46,8 +47,16 @@ void __not_in_flash_func(mixer_mix)(const attitude_cmd_t *attitude, mixer_output
     }
     int32_t rp_range = rp_max - rp_min;
 
-    // Si roll/pitch solos ya no caben, se escalan y yaw queda en 0
+    uint8_t saturation_mask = 0u;
+
+    // Si roll/pitch solos ya no caben, se escalan y yaw queda en 0.
+    // Reportar qué sentido de cada eje perdió autoridad para el anti-windup.
     if (rp_range > avail) {
+        if (roll > 0) saturation_mask |= MIXER_SAT_ROLL_POS;
+        else if (roll < 0) saturation_mask |= MIXER_SAT_ROLL_NEG;
+        if (pitch > 0) saturation_mask |= MIXER_SAT_PITCH_POS;
+        else if (pitch < 0) saturation_mask |= MIXER_SAT_PITCH_NEG;
+
         for (int i = 0; i < 4; ++i) {
             rp[i] = (rp[i] * avail) / rp_range;
         }
@@ -57,7 +66,12 @@ void __not_in_flash_func(mixer_mix)(const attitude_cmd_t *attitude, mixer_output
     // --- 2) Yaw (prioridad baja): solo usa el margen que sobra ---
     // Cada motor suma ±yaw, así que el rango total crece como máximo 2*|yaw|.
     int32_t yaw_limit = (avail - rp_range) / 2;
+    const int32_t requested_yaw = yaw;
     yaw = clamp_i32(yaw, -yaw_limit, yaw_limit);
+    if (yaw != requested_yaw) {
+        if (requested_yaw > 0) saturation_mask |= MIXER_SAT_YAW_POS;
+        else if (requested_yaw < 0) saturation_mask |= MIXER_SAT_YAW_NEG;
+    }
 
     const int32_t yaw_a = MIXER_YAW_CW_DIAGONAL_M1_M4 ? yaw : -yaw;
 
@@ -91,4 +105,5 @@ void __not_in_flash_func(mixer_mix)(const attitude_cmd_t *attitude, mixer_output
     for (int i = 0; i < 4; ++i) {
         output->motor[i] = clamp_i32(output->motor[i] - offset, min_thr, max_thr);
     }
+    output->saturation_mask = saturation_mask;
 }
