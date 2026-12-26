@@ -30,6 +30,8 @@
 #define MSP_CMD_SET_PID_ADVANCED 95u
 #define MSP_CMD_ADVANCED_CONFIG 90u
 #define MSP_CMD_MOTOR_CONFIG 131u
+#define MSP_CMD_RAW_GPS 106u
+#define MSP_CMD_PITOT 170u
 #define MSP_CMD_SIMPLIFIED_TUNING 140u
 #define MSP_CMD_RC_DEADBAND 125u
 #define MSP_CMD_SENSOR_ALIGNMENT 126u
@@ -579,7 +581,7 @@ static void on_msp_request(void *context,
 {
     (void)context;
 
-    static const uint8_t api_version[3] = { 0u, 1u, 47u };
+    static const uint8_t api_version[3] = { 0u, 1u, 49u };
     /* La webapp oficial solo habilita la interfaz completa para el identificador BTFL.
      * Esto declara compatibilidad MSP/UI; no implica implementar todo Betaflight. */
     static const uint8_t fc_variant[4] = { 'B', 'T', 'F', 'L' };
@@ -923,22 +925,43 @@ static void on_msp_request(void *context,
             }
 
             /*
-             * Betaflight 4.5.2 / API 1.46 MOTOR_CONFIG: 10 bytes.
-             * The first three values are the legacy PWM compatibility range
-             * used by MSP's external 1000..2000 scale; DShot does not consume
-             * them. Actual DShot limits remain DSHOT_MIN_THROTTLE/MAX_THROTTLE.
+             * Betaflight API 1.49 MOTOR_CONFIG: 12 bytes.
+             * The first three values are the legacy PWM compatibility range;
+             * the final U16 is motor KV (unknown on this generic RP2040 target).
              */
-            const uint8_t motor_config[10] = {
-                0xE8u, 0x03u, /* minthrottle 1000: legacy PWM compatibility */
-                0xD0u, 0x07u, /* maxthrottle 2000: legacy PWM compatibility */
-                0xE8u, 0x03u, /* mincommand 1000: legacy PWM compatibility */
+            const uint8_t motor_config[12] = {
+                0xE8u, 0x03u, /* minthrottle 1000 */
+                0xD0u, 0x07u, /* maxthrottle 2000 */
+                0xE8u, 0x03u, /* mincommand 1000 */
                 4u,
                 (uint8_t)DSHOT_MOTOR_POLE_COUNT,
                 (uint8_t)(DSHOT_BIDIRECTIONAL ? 1u : 0u),
-                0u /* no ESC sensor */
+                0u, /* no ESC sensor */
+                0u, 0u /* motor KV unavailable */
             };
             send_response(version, command, motor_config,
                           sizeof(motor_config), false);
+            break;
+        }
+        case MSP_CMD_RAW_GPS: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* No GPS is fitted. API 1.49 extends the legacy reply to 23 bytes:
+             * PDOP, HDOP, VDOP and satellites-in-view are all unavailable/zero. */
+            const uint8_t raw_gps[23] = {0};
+            send_response(version, command, raw_gps, sizeof(raw_gps), false);
+            break;
+        }
+        case MSP_CMD_PITOT: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* API 1.49 MSP_PITOT: airspeed and differential pressure as U32. */
+            const uint8_t pitot[8] = {0};
+            send_response(version, command, pitot, sizeof(pitot), false);
             break;
         }
         case MSP_CMD_SIMPLIFIED_TUNING: {
