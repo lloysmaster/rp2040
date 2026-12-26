@@ -22,7 +22,7 @@ cmake --build build/pid_host_bench --config Release
 
 ## What it tests
 
-Before the benchmark scenarios, the executable runs deterministic PASS/FAIL unit checks against production `src/control/pid.c`: directional mixer-saturation anti-windup (block and unwind), configured I-term cap, D/FF history reset, nominal and capped D time scaling, and invalid-`dt` rejection. Any failed assertion makes the process exit with status 1.
+Before the benchmark scenarios, the executable runs deterministic PASS/FAIL unit checks against production `src/control/pid.c` and `src/control/mixer.c`: directional mixer-saturation anti-windup (block and unwind), configured I-term cap, D/FF history reset, nominal and capped D time scaling, and invalid-`dt` rejection. Any failed assertion makes the process exit with status 1.
 
 - P-only and complete PID paths.
 - Quantized Q16.16 gyro measurements.
