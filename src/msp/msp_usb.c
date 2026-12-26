@@ -1191,8 +1191,8 @@ static void on_msp_request(void *context,
              */
             static const uint8_t serial_config[] = {
                 2u,
-                20u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
-                0u,  64u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u
+                20u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+                0u,  0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u
             };
             send_response(version, command, serial_config,
                           sizeof(serial_config), false);
