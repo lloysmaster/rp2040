@@ -820,8 +820,6 @@ static void test_pid_tuning_read_commands(void)
 
 static void test_msp2_pid_tuning_setter(void)
 {
-    uint8_t len;
-    bool err;
     uint8_t payload[16] = {
         1u, 0x03u, 50u, 0u,       /* schema, relax R/P, 5.0 rad/s */
         250u, 0u, 200u, 0u,       /* roll FF gain 0.25, cap 200 */
@@ -951,40 +949,37 @@ static void test_msp_set_motor(void)
 
 static void test_msp_pid_coefficient_mapping(void)
 {
-    const float maxima[3] = {
-        FC_MSP_PID_P_MAX, FC_MSP_PID_I_MAX, FC_MSP_PID_D_MAX
-    };
-
-    for (uint8_t kind = 0u; kind < 3u; ++kind) {
-        for (uint16_t raw = 0u; raw <= 255u; ++raw) {
-            const uint8_t encoded = (uint8_t)raw;
-            const float logical = fc_msp_pid_decode_u8(encoded, maxima[kind]);
-            uint8_t round_trip = 0xA5u;
-            CHECK(fc_msp_pid_encode_u8(logical, maxima[kind], &round_trip),
-                  "PID mapping encode failed kind=%u raw=%u", kind, raw);
-            CHECK(round_trip == encoded,
-                  "PID mapping round-trip kind=%u raw=%u got=%u",
-                  kind, raw, round_trip);
-        }
-
-        uint8_t encoded = 0u;
-        CHECK(fc_msp_pid_encode_u8(0.0f, maxima[kind], &encoded) && encoded == 0u,
-              "PID mapping zero boundary kind=%u", kind);
-        CHECK(fc_msp_pid_encode_u8(maxima[kind], maxima[kind], &encoded) &&
-              encoded == 255u, "PID mapping max boundary kind=%u", kind);
-        CHECK(!fc_msp_pid_encode_u8(maxima[kind] + 0.001f,
-                                    maxima[kind], &encoded),
-              "PID mapping must reject above max kind=%u", kind);
-        CHECK(!fc_msp_pid_encode_u8(-0.001f, maxima[kind], &encoded),
-              "PID mapping must reject below zero kind=%u", kind);
-        CHECK(!fc_msp_pid_encode_u8(NAN, maxima[kind], &encoded),
-              "PID mapping must reject NaN kind=%u", kind);
-        CHECK(!fc_msp_pid_encode_u8(INFINITY, maxima[kind], &encoded),
-              "PID mapping must reject infinity kind=%u", kind);
+    /* MSPv1 wire mapping: P/I direct integer units; D in thousandths. */
+    for (uint16_t raw = 0u; raw <= 255u; ++raw) {
+        const uint8_t encoded = (uint8_t)raw;
+        const float pi = fc_msp_pid_decode_pi_u8(encoded);
+        const float d = fc_msp_pid_decode_d_u8(encoded);
+        CHECK(fc_msp_pid_encode_pi_u8(pi) == encoded,
+              "P/I mapping round-trip raw=%u", raw);
+        CHECK(fc_msp_pid_encode_d_u8(d) == encoded,
+              "D mapping round-trip raw=%u", raw);
     }
 
-    CHECK(FC_MSP_PID_D_MAX == 1.0f && FC_PID_KD_MAX == 90.0f,
-          "MSP D wire scale must remain distinct from CRSF engineering range");
+    CHECK(fc_msp_pid_encode_pi_u8(0.0f) == 0u &&
+          fc_msp_pid_encode_pi_u8(255.0f) == 255u,
+          "P/I mapping boundaries");
+    CHECK(fc_msp_pid_encode_pi_u8(255.1f) == 255u,
+          "P/I display must saturate above U8");
+    CHECK(fc_msp_pid_encode_pi_u8(NAN) == 0u &&
+          fc_msp_pid_encode_pi_u8(INFINITY) == 0u,
+          "P/I non-finite values must encode as zero");
+
+    CHECK(fc_msp_pid_encode_d_u8(0.0f) == 0u &&
+          fc_msp_pid_encode_d_u8(0.255f) == 255u,
+          "D mapping boundaries");
+    CHECK(fc_msp_pid_encode_d_u8(0.256f) == 255u,
+          "D display must saturate above U8");
+    CHECK(fc_msp_pid_encode_d_u8(NAN) == 0u &&
+          fc_msp_pid_encode_d_u8(INFINITY) == 0u,
+          "D non-finite values must encode as zero");
+
+    CHECK(FC_MSP_PID_D_SCALE == 1000.0f && FC_PID_D_STEP == 0.001f,
+          "MSP D wire scale must remain aligned with internal 0.001 resolution");
 }
 
 int main(void)
