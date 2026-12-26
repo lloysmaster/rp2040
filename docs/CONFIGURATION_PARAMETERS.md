@@ -14,7 +14,8 @@ I-term Relax and Anti-Gravity. It does not describe Flash persistence.
 - `config/parameter_limits.h` defines shared engineering and wire limits.
 - `config/pid_parameter_mapping.h` converts the MSPv1 PID U8 fields.
 - `src/msp/msp_usb.c` validates the protocol payload and disarmed state, then
-  publishes Core-1-to-Core-0 mailboxes.
+  publishes Core-1-to-Core-0 mailboxes. Advanced FF/I-term Relax/Anti-Gravity
+  commands share one complete 23-byte mailbox, preventing split updates.
 - `src/main.c` consumes those mailboxes on Core 0 after control dispatch.
   Core 1 never mutates the live flight-control state.
 
@@ -29,10 +30,11 @@ I-term Relax and Anti-Gravity. It does not describe Flash persistence.
 | Anti-Gravity | Private MSPv2 `0x3014` | Enable, throttle-change threshold, I-term boost and decay duration. |
 
 All setters require disarmed state. PID, Rates and advanced tuning are applied
-on Core 0. `MSP_SET_PID_ADVANCED` publishes both advanced-tuning mailboxes;
-Core 0 now consumes both and commits their combined values through one
-validated runtime configuration update. The private setters update only their
-own fields while preserving the other active advanced-tuning values.
+on Core 0. `MSP_SET_PID_ADVANCED`, `0x3013` and `0x3014` each publish one complete
+23-byte advanced-tuning candidate. The command-specific handler preserves
+fields not represented by that command from the active snapshot. Core 0 takes
+one mailbox and commits the complete block through one validated runtime
+configuration update; concurrent advanced writes are rejected while it is busy.
 
 ## Parameter ranges and units
 
@@ -89,9 +91,10 @@ against gyro full-scale headroom.
 | 4..5 | U16 LE | I-term boost in thousandths |
 | 6..7 | U16 LE | Decay duration in milliseconds |
 
-The whole payload is validated before mailbox publication. Core 0 revalidates
-the combined active advanced-tuning configuration before applying it. The
-Anti-Gravity transient envelope is reset when its configuration is committed.
+The whole payload is expanded to a complete 23-byte advanced-tuning candidate
+and validated before mailbox publication. Core 0 revalidates the entire block
+before applying it. The Anti-Gravity transient envelope is reset when the
+configuration is committed.
 `MSP2_CMD_RP2040_PID_STATUS (0xF00C)` reports the active values, including the
 Anti-Gravity threshold. These setters do not write Flash; values are lost on
 reset until persistence is implemented.
