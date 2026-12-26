@@ -400,6 +400,8 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         bool control_ran = false;
         bool tuning_config_taken = false;
         bool tuning_config_applied = false;
+        bool filter_config_taken = false;
+        bool filter_config_applied = false;
 #if IMU_DIAG_LOOP_ENABLED
         attitude_loop_timing_t loop_diag_attitude_timing = {0};
         attitude_estimator_timing_t loop_diag_estimator_timing = {0};
@@ -746,6 +748,29 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 }
             }
     
+            uint8_t msp_filter_update[MSP_FILTER_CONFIG_SIZE];
+            if (msp_usb_take_filter_config(msp_filter_update)) {
+                filter_config_taken = true;
+                msp_snapshot_pending = true;
+                if (!esc_armed) {
+                    attitude_filter_config_t filters = {
+                        .gyro_lpf1_hz = (uint16_t)(msp_filter_update[1] |
+                            ((uint16_t)msp_filter_update[2] << 8)),
+                        .gyro_lpf2_hz = (uint16_t)(msp_filter_update[3] |
+                            ((uint16_t)msp_filter_update[4] << 8)),
+                        .dterm_lpf_hz = (uint16_t)(msp_filter_update[5] |
+                            ((uint16_t)msp_filter_update[6] << 8)),
+                        .dynamic_notch_q_x100 = (uint16_t)(msp_filter_update[7] |
+                            ((uint16_t)msp_filter_update[8] << 8)),
+                        .dynamic_notch_min_hz = (uint16_t)(msp_filter_update[9] |
+                            ((uint16_t)msp_filter_update[10] << 8)),
+                        .dynamic_notch_max_hz = (uint16_t)(msp_filter_update[11] |
+                            ((uint16_t)msp_filter_update[12] << 8))
+                    };
+                    filter_config_applied = attitude_set_filter_config(&filters);
+                }
+            }
+
             uint8_t msp_rate_update[5];
             if (msp_usb_take_rate_update(msp_rate_update) && !esc_armed) {
                 rates_config_t rate_config;
@@ -1539,6 +1564,15 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 &msp_snapshot.dynamic_notch_center_dhz[axis], &active);
             if (active) msp_snapshot.dynamic_notch_active_mask |= (uint8_t)(1u << axis);
         }
+        attitude_filter_config_t active_filters;
+        if (attitude_get_filter_config(&active_filters)) {
+            msp_snapshot.gyro_lpf1_hz = active_filters.gyro_lpf1_hz;
+            msp_snapshot.gyro_lpf2_hz = active_filters.gyro_lpf2_hz;
+            msp_snapshot.dterm_lpf_hz = active_filters.dterm_lpf_hz;
+            msp_snapshot.dynamic_notch_q_x100 = active_filters.dynamic_notch_q_x100;
+            msp_snapshot.dynamic_notch_min_hz = active_filters.dynamic_notch_min_hz;
+            msp_snapshot.dynamic_notch_max_hz = active_filters.dynamic_notch_max_hz;
+        }
         rates_config_t active_rates;
         attitude_get_rate_config(&active_rates);
         msp_snapshot.rc_base_rate_dps =
@@ -1574,6 +1608,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         }
         msp_usb_publish_snapshot(&msp_snapshot);
         if (tuning_config_taken) msp_usb_complete_tuning_config(tuning_config_applied);
+        if (filter_config_taken) msp_usb_complete_filter_config(filter_config_applied);
 
         if (!esc_armed) {
             const uint32_t status_now = time_us_32();
