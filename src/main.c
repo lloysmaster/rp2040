@@ -399,6 +399,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
 #endif
         bool control_ran = false;
         bool tuning_config_taken = false;
+        bool tuning_config_applied = false;
 #if IMU_DIAG_LOOP_ENABLED
         attitude_loop_timing_t loop_diag_attitude_timing = {0};
         attitude_estimator_timing_t loop_diag_estimator_timing = {0};
@@ -714,6 +715,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             uint8_t msp_tuning_update[MSP_TUNING_CONFIG_SIZE];
             if (msp_usb_take_tuning_config(msp_tuning_update)) {
                 tuning_config_taken = true;
+                msp_snapshot_pending = true;
                 if (!esc_armed) {
                     attitude_msp_tuning_config_t tuning = {0};
                     tuning.iterm_relax_mask = msp_tuning_update[1];
@@ -740,7 +742,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                         (uint16_t)(msp_tuning_update[21] |
                         ((uint16_t)msp_tuning_update[22] << 8));
                     /* One complete candidate: Core 0 validates and applies it once. */
-                    (void)attitude_set_msp_tuning_config(&tuning);
+                    tuning_config_applied = attitude_set_msp_tuning_config(&tuning);
                 }
             }
     
@@ -1571,7 +1573,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             msp_snapshot.pid_legacy[offset + 2u] = fc_msp_pid_encode_d_u8(kd);
         }
         msp_usb_publish_snapshot(&msp_snapshot);
-        if (tuning_config_taken) msp_usb_complete_tuning_config();
+        if (tuning_config_taken) msp_usb_complete_tuning_config(tuning_config_applied);
 
         if (!esc_armed) {
             const uint32_t status_now = time_us_32();
