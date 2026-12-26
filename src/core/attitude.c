@@ -719,6 +719,8 @@ void attitude_set_motor_hz(uint8_t motor, bool valid, float mech_hz) {
 }
 
 void attitude_init(void) {
+    runtime_armed = false;
+    iterm_throttle_state.throttle_raised = false;
     rates_init(RC_BASE_RATE_DPS, RC_RATE, RC_EXPO, RC_SUPER_RATE);
     pid_init(&roll_pid, ROLL_KP, ROLL_KI, ROLL_KD, ROLL_MAX_OUTPUT, ROLL_MAX_I);
     pid_init(&pitch_pid, PITCH_KP, PITCH_KI, PITCH_KD, PITCH_MAX_OUTPUT, PITCH_MAX_I);
