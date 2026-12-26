@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #define MSP_SNAPSHOT_CHANNELS 16u
+#define MSP_TUNING_CONFIG_SIZE 23u
 typedef struct {
     uint16_t rc_channels[MSP_SNAPSHOT_CHANNELS];
     uint16_t motor_output[4]; /* Core 0 DShot values, copied into the MSP snapshot. */
@@ -78,10 +79,8 @@ void msp_usb_mark_pid_diag_consumed(void);
 void msp_usb_publish_pid_diag(const uint8_t result[3], const uint8_t readback[9]);
 /* MSP_SET_RC_TUNING mailbox: first five Betaflight rate fields, Core 1 -> Core 0. */
 bool msp_usb_take_rate_update(uint8_t values[5]);
-/* Private MSPv2 PID tuning payload, schema v1 (16 bytes). */
-bool msp_usb_take_pid_tuning(uint8_t values[16]);
-/* Private MSPv2 Anti-Gravity config mailbox, schema v1 (8 bytes). */
-bool msp_usb_take_anti_gravity_update(uint8_t values[8]);
+/* Unified advanced tuning mailbox: FF, I-term Relax and Anti-Gravity (23 bytes). */
+bool msp_usb_take_tuning_config(uint8_t values[MSP_TUNING_CONFIG_SIZE]);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
 /* ESC command mailbox: legacy private CLI bridge and standard MSP2_SEND_DSHOT_COMMAND; motor 0..3 or 255=all. */
