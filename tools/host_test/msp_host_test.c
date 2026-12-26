@@ -320,6 +320,49 @@ static void test_parser_basic(void)
     CHECK(host_tx_len == 0u && parser.frames_oversize >= 1u, "oversize no contado");
 }
 
+static void test_tuning_mailbox_completion(void)
+{
+    uint8_t payload[8] = {1u, 0u, 45u, 0u, 0xD0u, 0x07u, 150u, 0u};
+    uint8_t values[MSP_TUNING_CONFIG_SIZE] = {0u};
+    uint8_t len; bool err;
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)),
+          "tuning completion first setter sin respuesta");
+    CHECK(host_tx[2] == '>', "tuning completion first setter rechazado");
+    CHECK(msp_usb_take_tuning_config(values), "tuning completion mailbox vacío");
+    msp_usb_complete_tuning_config(true);
+
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)),
+          "tuning completion setter ocupado sin respuesta");
+    CHECK(host_tx[2] == '!', "mailbox debe esperar snapshot aplicado");
+
+    msp_snapshot_t applied;
+    memset(&applied, 0, sizeof(applied));
+    applied.anti_gravity_enabled = false;
+    applied.anti_gravity_throttle_delta = 45u;
+    applied.anti_gravity_config_boost_milli = 2000u;
+    applied.anti_gravity_decay_ms = 150u;
+    applied.pid_ff_gain_milli[0] = 250u;
+    applied.pid_ff_gain_milli[1] = 250u;
+    applied.pid_ff_gain_milli[2] = 120u;
+    applied.pid_ff_limit[0] = 200u;
+    applied.pid_ff_limit[1] = 200u;
+    applied.pid_ff_limit[2] = 120u;
+    applied.pid_iterm_relax_mask = 0x03u;
+    applied.pid_iterm_relax_rate_dhz[0] = 50u;
+    msp_usb_publish_snapshot(&applied);
+    consume_snapshots();
+
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)),
+          "tuning completion setter después del snapshot sin respuesta");
+    (void)reply_v1(202u, &len, &err); /* overwritten below; only inspect MSPv2 status */
+    CHECK(host_tx[2] == '>', "mailbox debe liberarse con snapshot coincidente");
+    CHECK(msp_usb_take_tuning_config(values), "tuning mailbox no se reabrió");
+    msp_usb_complete_tuning_config(false);
+}
+
 static void test_anti_gravity_limits(void)
 {
     CHECK(fc_anti_gravity_config_valid(30u, 2000u, 100u), "default Anti-Gravity limits");
@@ -358,7 +401,7 @@ static void test_anti_gravity_setter(void)
           mailbox[19] == 0xD0u && mailbox[20] == 0x07u &&
           mailbox[21] == 150u && mailbox[22] == 0u,
           "Anti-Gravity mailbox debe contener el bloque completo");
-    msp_usb_complete_tuning_config();
+    msp_usb_complete_tuning_config(false);
 
     payload[2] = 0u; payload[3] = 0u; /* threshold below minimum */
     CHECK(request_v2(0x3014u, payload, sizeof(payload)), "invalid Anti-Gravity should reply");
@@ -953,6 +996,7 @@ int main(void)
     test_parser_basic();
     test_parser_resync();
     test_anti_gravity_limits();
+    test_tuning_mailbox_completion();
     test_anti_gravity_setter();
     test_arming_flags();
     test_prearm_equivalence();
