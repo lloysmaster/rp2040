@@ -4,6 +4,7 @@
 #include "pico/time.h"
 #include "attitude.h"
 #include "control/pid.h"
+#include "control/pid_saturation.h"
 #include "control/rates.h"
 #include "control/mixer.h"
 #include "control/gyro_filter.h"
@@ -130,12 +131,12 @@ static float __not_in_flash_func(q16_to_float)(q16_16 value) {
 }
 
 void attitude_set_mixer_saturation(uint8_t saturation_mask) {
-    const int8_t roll_dir = (saturation_mask & MIXER_SAT_ROLL_POS) ? 1 :
-                            ((saturation_mask & MIXER_SAT_ROLL_NEG) ? -1 : 0);
-    const int8_t pitch_dir = (saturation_mask & MIXER_SAT_PITCH_POS) ? 1 :
-                             ((saturation_mask & MIXER_SAT_PITCH_NEG) ? -1 : 0);
-    const int8_t yaw_dir = (saturation_mask & MIXER_SAT_YAW_POS) ? 1 :
-                           ((saturation_mask & MIXER_SAT_YAW_NEG) ? -1 : 0);
+    const int8_t roll_dir = pid_saturation_direction(
+        saturation_mask, MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG);
+    const int8_t pitch_dir = pid_saturation_direction(
+        saturation_mask, MIXER_SAT_PITCH_POS, MIXER_SAT_PITCH_NEG);
+    const int8_t yaw_dir = pid_saturation_direction(
+        saturation_mask, MIXER_SAT_YAW_POS, MIXER_SAT_YAW_NEG);
     pid_set_mixer_saturation(&roll_pid, roll_dir);
     pid_set_mixer_saturation(&pitch_pid, pitch_dir);
     pid_set_mixer_saturation(&yaw_pid, yaw_dir);
