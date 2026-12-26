@@ -159,8 +159,13 @@ static void test_parser_basic(void)
     msp_usb_publish_snapshot(&gyro_snap);
     consume_snapshots();
     CHECK(request_v2(0x300Du, NULL, 0u), "MSP2_GYRO_SENSOR_ACTIVE sin respuesta");
-    CHECK(host_tx[6] == 2u && host_tx[8] == 1u && host_tx[9] == 7u,
+    CHECK(host_tx[6] == 2u && host_tx[8] == 1u && host_tx[9] == 5u,
           "MSP2_GYRO_SENSOR_ACTIVE MPU6500");
+    CHECK(request_v2(0x300Au, NULL, 0u), "MSP2_SENSOR_CONFIG_ACTIVE snapshot sin respuesta");
+    CHECK(host_tx[6] == 6u && host_tx[8] == 5u && host_tx[9] == 4u &&
+          host_tx[10] == 0xFFu && host_tx[11] == 0xFFu &&
+          host_tx[12] == 0xFFu && host_tx[13] == 0xFFu,
+          "MSP2_SENSOR_CONFIG_ACTIVE MPU6500 enum values");
 
     /* API 1.47 MSPv1 response extensions. */
     CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
