@@ -355,6 +355,7 @@ static void test_anti_gravity_setter(void)
           mailbox[19] == 0xD0u && mailbox[20] == 0x07u &&
           mailbox[21] == 150u && mailbox[22] == 0u,
           "Anti-Gravity mailbox debe contener el bloque completo");
+    msp_usb_complete_tuning_config();
 
     payload[2] = 0u; payload[3] = 0u; /* threshold below minimum */
     CHECK(request_v2(0x3014u, payload, sizeof(payload)), "invalid Anti-Gravity should reply");
@@ -633,6 +634,7 @@ static void test_msp_set_pid_advanced(void)
           "SET_PID_ADVANCED Anti-Gravity completo");
     CHECK(!msp_usb_take_tuning_config(tuning_config),
           "SET_PID_ADVANCED debe consumir una sola configuración");
+    msp_usb_complete_tuning_config();
 
     payload[27] = 3u; /* unsupported I-term Relax mode */
     CHECK(request_v1(95u, payload, sizeof(payload)),
@@ -803,6 +805,7 @@ static void test_msp2_pid_tuning_setter(void)
           values[21] == 100u && values[22] == 0u,
           "PID tuning debe preservar Anti-Gravity activo");
     CHECK(!msp_usb_take_tuning_config(values), "tuning mailbox no se consumió");
+    msp_usb_complete_tuning_config();
 
     payload[0] = 2u; /* schema desconocido */
     CHECK(request_v2(0x3013u, payload, sizeof(payload)),
