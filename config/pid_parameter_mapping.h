@@ -1,38 +1,41 @@
 #ifndef CONFIG_PID_MAPPING_H
 #define CONFIG_PID_MAPPING_H
 
-#include <stdbool.h>
 #include <math.h>
 #include <stdint.h>
+#include "parameter_limits.h"
 
 /*
- * Betaflight MSPv1 SET_PID / PID coefficients are U8 values.
- * These helpers isolate protocol quantization from controller storage.
- * The caller supplies the protocol-specific logical maximum (P, I or D).
+ * MSPv1 has integer U8 fields. P/I are transmitted in direct logical units;
+ * D is transmitted in thousandths (0.001 -> 1).
+ *
+ * Internal P/I retain quarter-step precision and D retains 0.001 precision.
+ * MSP readback rounds to the nearest wire integer; values outside the U8
+ * representable range saturate for display without modifying the PID value.
  */
-static inline float fc_msp_pid_decode_u8(uint8_t encoded, float logical_max)
+static inline float fc_msp_pid_decode_pi_u8(uint8_t encoded)
 {
-    return ((float)encoded / 255.0f) * logical_max;
+    return (float)encoded;
 }
 
-/* Round to nearest integer (half up); reject rather than silently clamp. */
-static inline bool fc_msp_pid_encode_u8(float logical_value,
-                                        float logical_max,
-                                        uint8_t *encoded)
+static inline float fc_msp_pid_decode_d_u8(uint8_t encoded)
 {
-    if (encoded == NULL || !isfinite(logical_value) ||
-        !isfinite(logical_max) || logical_max <= 0.0f ||
-        logical_value < 0.0f || logical_value > logical_max) {
-        return false;
-    }
+    return (float)encoded / FC_MSP_PID_D_SCALE;
+}
 
-    const float scaled = (logical_value / logical_max) * 255.0f;
-    const float rounded = scaled + 0.5f;
-    if (!isfinite(rounded) || rounded < 0.5f || rounded > 255.5f) {
-        return false;
-    }
-    *encoded = (uint8_t)rounded;
-    return true;
+static inline uint8_t fc_msp_pid_encode_pi_u8(float logical_value)
+{
+    if (!isfinite(logical_value) || logical_value <= 0.0f) return 0u;
+    if (logical_value >= 255.0f) return 255u;
+    return (uint8_t)(logical_value + 0.5f);
+}
+
+static inline uint8_t fc_msp_pid_encode_d_u8(float logical_value)
+{
+    if (!isfinite(logical_value) || logical_value <= 0.0f) return 0u;
+    const float scaled = logical_value * FC_MSP_PID_D_SCALE;
+    if (scaled >= 255.0f) return 255u;
+    return (uint8_t)(scaled + 0.5f);
 }
 
 #endif
