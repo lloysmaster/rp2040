@@ -55,7 +55,7 @@
 | MSP2_RP2040_FILTER_STATUS | 0x300B | Extensión propia, 17 bytes; estado por eje del Dynamic Notch SDFT: activo, frecuencia candidata y frecuencia central en décimas de Hz |
 | MSP2_RP2040_PID_STATUS | 0xF00C | Extensión privada, 44 bytes; Feedforward por eje, límite FF, estado/umbral I-term Relax y multiplicador I actual; Anti-Gravity habilitado, ganancia configurada y decaimiento |
 | MSP2_RP2040_SET_MOTOR_DIRECTION | 0xF00D | Extensión privada heredada; reubicada para liberar el ID estándar `MSP2_GYRO_SENSOR_ACTIVE` |
-| MSP2_COMMON_SERIAL_CONFIG | 0x1009 | Lista USB VCP (MSP) y UART0 (CRSF RX); UART1/GPS no se anuncia porque no está inicializado; respuesta USB confirmada; no implementa SET_SERIAL_CONFIG |
+| MSP2_COMMON_SERIAL_CONFIG | 0x1009 | API 1.49: lista VCP (ID 20) y UART0 (ID 0), con máscaras de función en cero porque la asignación pasa a ajustes por función; no implementa asignación configurable ni SET_SERIAL_CONFIG |
 | MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
@@ -148,7 +148,7 @@ Las siguientes consultas se ejecutaron físicamente contra la placa por USB y su
 | MOTOR | 104 | Respuesta de 16 bytes y checksum correcto | Validado únicamente en reposo; no es una prueba de ESC/DShot |
 | FILTER_CONFIG | 92 | Respuesta USB recibida y estructura revisada | Solo lectura |
 | SENSOR_ALIGNMENT | 126 | Respuesta USB recibida y estructura revisada | Alineación reportada por firmware |
-| COMMON_SERIAL_CONFIG | 0x1009 | Respuesta USB recibida y estructura revisada | VCP/MSP y UART0/CRSF |
+| COMMON_SERIAL_CONFIG | 0x1009 | Respuesta API 1.49: dos puertos y máscaras U32 cero | VCP ID 20 y UART0 ID 0 |
 | BATTERY_CONFIG | 32 | 13 bytes, campos y checksum correctos | Límites 3,4–4,2 V/celda; ADC; corriente NONE |
 | CURRENT_METER_CONFIG | 40 | 1 byte, valor cero y checksum correcto | Cero sensores de corriente |
 | ANALOG | 110 | 9 bytes y checksum correctos | Lectura de tensión coherente entre los dos campos de tensión |
@@ -209,7 +209,7 @@ Con esta repetición quedan recibidas y validadas las 27 respuestas de la primer
 
 ### MSPv2 recibidos y validados
 
-- `COMMON_SERIAL_CONFIG(0x1009)`: payload de 20 bytes; dos puertos, VCP ID 20 con función MSP y UART0 ID 0 con función RX_SERIAL.
+- `COMMON_SERIAL_CONFIG(0x1009)`: payload de 21 bytes API 1.49; dos puertos, VCP ID 20 y UART0 ID 0, ambos con máscara de función U32 en cero.
 - `SENSOR_CONFIG_ACTIVE(0x300A)`: payload `07 08 FF FF FF`; gyro MPU6500, ACC MPU6500, BARO/MAG/RANGEFINDER no disponibles.
 - `MOTOR_OUTPUT_REORDERING(0x3001)`: payload `04 00 01 02 03`; cuatro salidas, orden directo 0,1,2,3.
 
