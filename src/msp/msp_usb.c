@@ -40,9 +40,13 @@
 #define MSP_CMD_SENSOR_CONFIG 96u
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
 #define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
-#define MSP2_CMD_RP2040_PID_STATUS 0x300Cu
+/* 0x300C/0x300D became standard MSP2_MCU_INFO/GYRO_SENSOR_ACTIVE in API 1.47.
+ * RP2040-private commands use a separate vendor range to avoid collisions. */
+#define MSP2_CMD_RP2040_PID_STATUS 0xF00Cu
 #define MSP2_CMD_RP2040_PID_APPLY_DIAG 0x3015u
-#define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0x300Du
+#define MSP2_CMD_RP2040_SET_MOTOR_DIRECTION 0xF00Du
+#define MSP2_CMD_MCU_INFO 0x300Cu
+#define MSP2_CMD_GYRO_SENSOR_ACTIVE 0x300Du
 #define MSP2_CMD_RP2040_SET_PID_TUNING 0x3013u
 #define MSP2_CMD_RP2040_SET_ANTI_GRAVITY 0x3014u
 #define MSP2_CMD_CLI_COMMAND 0x3012u
@@ -736,14 +740,14 @@ static void on_msp_request(void *context,
                 break;
             }
             /*
-             * Betaflight 4.5.2 / MSP API 1.46 RX_CONFIG (38 bytes).
+             * Betaflight MSP API 1.47 RX_CONFIG (39 bytes).
              * Provider 9 = SERIALRX_CRSF. mincheck is derived from the real
              * PREARM_THROTTLE_MAX after CRSF-to-PWM conversion. The 1000..2000
              * input range matches crsf_to_pwm(); maxcheck is compatibility-only
              * because this firmware does not implement Betaflight stick gestures.
              * The receiver is fixed/read-only, with no SPI, RC smoothing or ELRS UID.
              */
-            uint8_t rx_config[38] = {
+            uint8_t rx_config[39] = {
                 9u,                         /* serialrx_provider: CRSF */
                 0x6Cu, 0x07u,               /* maxcheck: 1900 (compatibility only; no stick gestures) */
                 0xDCu, 0x05u,               /* midrc: 1500 */
@@ -758,11 +762,12 @@ static void on_msp_request(void *context,
                 0u,                         /* rx_spi_rf_channel_count */
                 0u,                         /* fpvCamAngleDegrees */
                 0u,                         /* deprecated rcSmoothingChannels */
-                0u, 0u, 0u, 0u, 0u,         /* RC smoothing disabled */
+                0u, 0u, 0u, 0u, 0u,         /* API 1.47 throttle smoothing fields and derivative type */
                 0u,                         /* USB CDC HID type */
                 0u,                         /* rc_smoothing_auto_factor_rpy */
                 0u,                         /* rc_smoothing_mode */
-                0u, 0u, 0u, 0u, 0u, 0u    /* ExpressLRS UID absent */
+                0u, 0u, 0u, 0u, 0u, 0u,    /* ExpressLRS UID absent */
+                0u                          /* ExpressLRS model ID absent */
             };
             const uint16_t mincheck = crsf_to_pwm(PREARM_THROTTLE_MAX);
             rx_config[5] = (uint8_t)mincheck;
@@ -1039,11 +1044,12 @@ static void on_msp_request(void *context,
              * MPU transforms sensor axes as X'=-Y, Y'=-X, Z'=-Z.
              * This is exactly Betaflight CW270_DEG_FLIP (enum value 8).
              * Gyro and accelerometer share the transform; no magnetometer.
-             * One gyro is present/selected: GYRO_1_MASK=1, gyro_to_use=0.
-             * API 1.41+ extends the legacy three alignment bytes to seven.
+             * One gyro is present/enabled: gyro_enable_mask=1. API 1.47 adds
+             * the mask and three signed magnetometer alignment offsets.
              */
-            static const uint8_t sensor_alignment[7] = {
-                8u, 8u, 0u, 1u, 0u, 8u, 0u
+            static const uint8_t sensor_alignment[11] = {
+                8u, 8u, 0u, 1u, 1u, /* gyro enable mask: gyro 1 */
+                0u, 0u, 0u, 0u, 0u, 0u /* no magnetometer alignment offsets */
             };
             send_response(version, command, sensor_alignment,
                           sizeof(sensor_alignment), false);
@@ -1085,8 +1091,8 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_SENSOR_CONFIG: {
-            /* API 1.46: ACC, BARO, MAG and RANGEFINDER hardware selectors. */
-            static const uint8_t sensor_config[4] = { 0u, 0u, 0u, 0u };
+            /* API 1.47: ACC, BARO, MAG, RANGEFINDER and OPTICALFLOW selectors. */
+            static const uint8_t sensor_config[5] = { 0u, 0u, 0u, 0u, 0u };
             send_response(version, command, sensor_config, sizeof(sensor_config), false);
             break;
         }
@@ -1465,20 +1471,47 @@ static void on_msp_request(void *context,
             send_response(version, command, status, sizeof(status), false);
             break;
         }
+        case MSP2_CMD_MCU_INFO: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* The descriptive name is authoritative; no Betaflight MCU enum exists for RP2040. */
+            static const uint8_t mcu_info[] = { 0u, 6u, 'R', 'P', '2', '0', '4', '0' };
+            send_response(version, command, mcu_info, sizeof(mcu_info), false);
+            break;
+        }
+        case MSP2_CMD_GYRO_SENSOR_ACTIVE: {
+            if (version != MSP_PROTOCOL_V2 || payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            uint8_t gyro_active[2] = { 0u, 0u };
+            if (latest_snapshot_valid && latest_snapshot.imu_detected) {
+                switch (latest_snapshot.imu_who_am_i) {
+                    case 0x70u: gyro_active[0] = 1u; gyro_active[1] = 7u; break;
+                    case 0x71u:
+                    case 0x73u: gyro_active[0] = 1u; gyro_active[1] = 8u; break;
+                    default: break;
+                }
+            }
+            send_response(version, command, gyro_active, sizeof(gyro_active), false);
+            break;
+        }
         case MSP2_CMD_SENSOR_CONFIG_ACTIVE: {
             if (version != MSP_PROTOCOL_V2) {
                 send_response(version, command, NULL, 0u, true);
                 break;
             }
 
-            /* Betaflight 4.5.2 API 1.46 uses five active-sensor IDs:
-             * gyro, accelerometer, barometer, magnetometer, rangefinder.
+            /* Betaflight API 1.47 uses six active-sensor IDs:
+             * gyro, accelerometer, barometer, magnetometer, rangefinder, optical flow.
              * Hardware enum values match gyroHardware_e and accelerationSensor_e.
              */
-            uint8_t active[5] = {
+            uint8_t active[6] = {
                 MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE,
                 MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE,
-                MSP_SENSOR_NOT_AVAILABLE
+                MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE
             };
             if (latest_snapshot_valid && latest_snapshot.imu_detected) {
                 switch (latest_snapshot.imu_who_am_i) {
@@ -1564,7 +1597,7 @@ static void on_msp_request(void *context,
         }
         case MSP_CMD_STATUS:
         case MSP_CMD_STATUS_EX: {
-            uint8_t status[24] = {0};
+            uint8_t status[25] = {0};
             const uint16_t cycle_time = TARGET_LOOP_US;
             const uint16_t sensors = latest_snapshot_valid && latest_snapshot.imu_healthy ? (MSP_SENSOR_GYRO | MSP_SENSOR_ACC) : 0u;
             const uint32_t flags = latest_snapshot_valid && latest_snapshot.armed ? MSP_FLAG_ARMED : 0u;
@@ -1599,7 +1632,11 @@ static void on_msp_request(void *context,
             status[21] = 0u;  /* reboot required */
             status[22] = 0u;  /* CPU temperature unavailable */
             status[23] = 0u;
-            send_response(version, command, status, sizeof(status), false);
+            if (command == MSP_CMD_STATUS_EX) {
+                status[24] = 1u; /* one rate profile (API 1.47+) */
+            }
+            send_response(version, command, status,
+                          command == MSP_CMD_STATUS_EX ? 25u : 24u, false);
             break;
         }
         case MSP_CMD_RC: {
@@ -1818,7 +1855,7 @@ static void on_msp_request(void *context,
              */
             uint32_t expected = 0u;
             bool valid = version == MSP_PROTOCOL_V1 && payload != NULL &&
-                         payload_len == 23u && latest_snapshot_valid &&
+                         (payload_len == 23u || payload_len == 24u) && latest_snapshot_valid &&
                          !latest_snapshot.armed &&
                          payload[0] >= FC_MSP_RC_RATE_MIN &&
                          payload[0] <= FC_MSP_RC_RATE_MAX &&
@@ -1856,7 +1893,7 @@ static void on_msp_request(void *context,
         case MSP_CMD_RC_TUNING: {
             /* Betaflight 4.5.x legacy profile; values reflect the active
              * runtime rate configuration, not only compile-time defaults. */
-            uint8_t tuning[23] = {0};
+            uint8_t tuning[24] = {0};
             const uint8_t rc_rate = latest_snapshot_valid
                 ? latest_snapshot.rc_rate_percent
                 : (uint8_t)(RC_RATE * 100.0f + 0.5f);
@@ -1895,6 +1932,7 @@ static void on_msp_request(void *context,
             tuning[20] = (uint8_t)MSP_RATE_LIMIT_NONE;
             tuning[21] = (uint8_t)(MSP_RATE_LIMIT_NONE >> 8);
             tuning[22] = 0u;
+            tuning[23] = 0u; /* API 1.47 throttle_HOVER: unsupported, neutral */
             send_response(version, command, tuning, sizeof(tuning), false);
             break;
         }
