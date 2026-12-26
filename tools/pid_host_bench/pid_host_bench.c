@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -270,8 +271,8 @@ static unsigned safety_tests_passed = 0u;
 static unsigned safety_tests_failed = 0u;
 
 #define SAFETY_CHECK(condition, label) do { \
-    if (condition) { printf("  PASS: %s\\n", label); ++safety_tests_passed; } \
-    else { printf("  FAIL: %s\\n", label); ++safety_tests_failed; } \
+    if (condition) { printf("  PASS: %s\n", label); ++safety_tests_passed; } \
+    else { printf("  FAIL: %s\n", label); ++safety_tests_failed; } \
 } while (0)
 
 static void run_safety_unit_tests(void)
@@ -325,7 +326,7 @@ static void run_safety_unit_tests(void)
     const float before = pid.integral;
     const float out = pid_update_fixed(&pid, 1.0f, 0.0f, 0, 0.0f, 2000.0f);
     SAFETY_CHECK(out == 0.0f && pid.integral == before, "PID rejects zero dt without changing I");
-    printf("Safety checks: %u passed, %u failed\\n\\n", safety_tests_passed, safety_tests_failed);
+    printf("Safety checks: %u passed, %u failed\n\n", safety_tests_passed, safety_tests_failed);
 }
 
 static const scenario_t scenarios[] = {
