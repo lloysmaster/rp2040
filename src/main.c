@@ -710,46 +710,34 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 msp_usb_publish_pid_diag(pid_apply_result, pid_readback);
             }
     
-            uint8_t msp_pid_tuning[16];
-            uint8_t msp_anti_gravity_update[8];
-            const bool have_pid_tuning =
-                msp_usb_take_pid_tuning(msp_pid_tuning);
-            const bool have_anti_gravity_update =
-                msp_usb_take_anti_gravity_update(msp_anti_gravity_update);
-            if ((have_pid_tuning || have_anti_gravity_update) && !esc_armed) {
-                attitude_msp_tuning_config_t tuning;
-                if (attitude_get_msp_tuning_config(&tuning)) {
-                    if (have_pid_tuning) {
-                        for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                            const uint8_t offset = (uint8_t)(4u + axis * 4u);
-                            tuning.ff_gain_milli[axis] =
-                                (uint16_t)(msp_pid_tuning[offset] |
-                                ((uint16_t)msp_pid_tuning[offset + 1u] << 8));
-                            tuning.ff_limit[axis] =
-                                (uint16_t)(msp_pid_tuning[offset + 2u] |
-                                ((uint16_t)msp_pid_tuning[offset + 3u] << 8));
-                        }
-                        tuning.iterm_relax_mask = msp_pid_tuning[1];
-                        tuning.iterm_relax_rate_dhz =
-                            (uint16_t)(msp_pid_tuning[2] |
-                            ((uint16_t)msp_pid_tuning[3] << 8));
-                    }
-                    if (have_anti_gravity_update) {
-                        tuning.anti_gravity_enabled =
-                            msp_anti_gravity_update[1] != 0u;
-                        tuning.anti_gravity_throttle_delta =
-                            (uint16_t)(msp_anti_gravity_update[2] |
-                            ((uint16_t)msp_anti_gravity_update[3] << 8));
-                        tuning.anti_gravity_boost_milli =
-                            (uint16_t)(msp_anti_gravity_update[4] |
-                            ((uint16_t)msp_anti_gravity_update[5] << 8));
-                        tuning.anti_gravity_decay_ms =
-                            (uint16_t)(msp_anti_gravity_update[6] |
-                            ((uint16_t)msp_anti_gravity_update[7] << 8));
-                    }
-                    /* Both halves of MSP_SET_PID_ADVANCED are committed together. */
-                    (void)attitude_set_msp_tuning_config(&tuning);
+            uint8_t msp_tuning_update[MSP_TUNING_CONFIG_SIZE];
+            if (msp_usb_take_tuning_config(msp_tuning_update) && !esc_armed) {
+                attitude_msp_tuning_config_t tuning = {0};
+                tuning.iterm_relax_mask = msp_tuning_update[1];
+                tuning.iterm_relax_rate_dhz =
+                    (uint16_t)(msp_tuning_update[2] |
+                    ((uint16_t)msp_tuning_update[3] << 8));
+                for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                    const uint8_t offset = (uint8_t)(4u + axis * 4u);
+                    tuning.ff_gain_milli[axis] =
+                        (uint16_t)(msp_tuning_update[offset] |
+                        ((uint16_t)msp_tuning_update[offset + 1u] << 8));
+                    tuning.ff_limit[axis] =
+                        (uint16_t)(msp_tuning_update[offset + 2u] |
+                        ((uint16_t)msp_tuning_update[offset + 3u] << 8));
                 }
+                tuning.anti_gravity_enabled = msp_tuning_update[16] != 0u;
+                tuning.anti_gravity_throttle_delta =
+                    (uint16_t)(msp_tuning_update[17] |
+                    ((uint16_t)msp_tuning_update[18] << 8));
+                tuning.anti_gravity_boost_milli =
+                    (uint16_t)(msp_tuning_update[19] |
+                    ((uint16_t)msp_tuning_update[20] << 8));
+                tuning.anti_gravity_decay_ms =
+                    (uint16_t)(msp_tuning_update[21] |
+                    ((uint16_t)msp_tuning_update[22] << 8));
+                /* One complete candidate: Core 0 validates and applies it once. */
+                (void)attitude_set_msp_tuning_config(&tuning);
             }
     
             uint8_t msp_rate_update[5];
