@@ -1489,9 +1489,9 @@ static void on_msp_request(void *context,
             uint8_t gyro_active[2] = { 0u, 0u };
             if (latest_snapshot_valid && latest_snapshot.imu_detected) {
                 switch (latest_snapshot.imu_who_am_i) {
-                    case 0x70u: gyro_active[0] = 1u; gyro_active[1] = 7u; break;
+                    case 0x70u: gyro_active[0] = 1u; gyro_active[1] = 5u; break;
                     case 0x71u:
-                    case 0x73u: gyro_active[0] = 1u; gyro_active[1] = 8u; break;
+                    case 0x73u: gyro_active[0] = 1u; gyro_active[1] = 6u; break;
                     default: break;
                 }
             }
@@ -1516,13 +1516,13 @@ static void on_msp_request(void *context,
             if (latest_snapshot_valid && latest_snapshot.imu_detected) {
                 switch (latest_snapshot.imu_who_am_i) {
                     case 0x70u: /* MPU6500 */
-                        active[0] = 7u; /* GYRO_MPU6500 */
-                        active[1] = 8u; /* ACC_MPU6500 */
+                        active[0] = 5u; /* GYRO_MPU6500 */
+                        active[1] = 4u; /* ACC_MPU6500 */
                         break;
                     case 0x71u: /* MPU9250 */
                     case 0x73u: /* MPU9255, grouped as MPU9250 by Betaflight */
-                        active[0] = 8u; /* GYRO_MPU9250 */
-                        active[1] = 9u; /* ACC_MPU9250 */
+                        active[0] = 6u; /* GYRO_MPU9250 */
+                        active[1] = 5u; /* ACC_MPU9250 */
                         break;
                     default:
                         break;
