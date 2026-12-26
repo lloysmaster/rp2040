@@ -2289,13 +2289,20 @@ bool msp_usb_take_rate_update(uint8_t values[5])
 
 bool msp_usb_take_tuning_config(uint8_t values[MSP_TUNING_CONFIG_SIZE])
 {
+    uint32_t expected = 1u;
     if (values == NULL ||
-        __atomic_load_n(&tuning_config_pending, __ATOMIC_ACQUIRE) != 1u) {
+        !__atomic_compare_exchange_n(&tuning_config_pending, &expected, 3u,
+                                     false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
         return false;
     }
     memcpy(values, tuning_config_mailbox, sizeof(tuning_config_mailbox));
-    __atomic_store_n(&tuning_config_pending, 0u, __ATOMIC_RELEASE);
     return true;
+}
+
+void msp_usb_complete_tuning_config(void)
+{
+    /* Keep the slot reserved until Core 1 has received the post-apply snapshot. */
+    __atomic_store_n(&tuning_config_pending, 0u, __ATOMIC_RELEASE);
 }
 
 void msp_usb_mark_pid_diag_consumed(void)
