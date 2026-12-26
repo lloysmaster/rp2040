@@ -1,72 +1,85 @@
-# Runtime parameter limits and setter contract
+# Runtime flight-tuning configuration contract
 
-This document describes the current configuration contract on
-`feature/betaflight-msp-core1`.
+This document describes the active setter/readback contract on
+`feature/betaflight-msp-core1`. It covers PID, Rates, Feedforward,
+I-term Relax and Anti-Gravity. It does not describe Flash persistence.
 
-## Source of truth
+## Runtime ownership and source of truth
 
-- `config/parameter_limits.h`: shared engineering and wire-format limits.
-- `config/pid_parameter_mapping.h`: MSPv1 U8 coefficient conversion, including bounded decode and rounded readback encode.
-- `src/control/rates.c`: canonical physical validation through the shared inline
-  `fc_rate_config_values_valid()` contract; `rates_set_config()` uses it too.
-- `src/core/attitude.c`: validates PID and private PID-tuning values before
-  changing runtime controller state.
-- `src/msp/msp_usb.c`: validates the MSP frame and disarmed state before
-  publishing a Core 0 mailbox.
-- `src/main.c`: Core 0 consumes pending updates at the main-loop boundary.
+- `src/core/attitude.c` owns the active PID, Feedforward, I-term Relax and
+  Anti-Gravity state. Its unified `attitude_msp_tuning_config_t` setter
+  validates the complete advanced-tuning block before changing any field.
+- `src/control/rates.c` owns the active rate curve and validates the complete
+  candidate through `fc_rate_config_values_valid()`.
+- `config/parameter_limits.h` defines shared engineering and wire limits.
+- `config/pid_parameter_mapping.h` converts the MSPv1 PID U8 fields.
+- `src/msp/msp_usb.c` validates the protocol payload and disarmed state, then
+  publishes Core-1-to-Core-0 mailboxes.
+- `src/main.c` consumes those mailboxes on Core 0 after control dispatch.
+  Core 1 never mutates the live flight-control state.
 
-## Current parameter ranges
+## Supported setters
 
-| Parameter | Logical range | Wire representation / additional guard |
-|---|---:|---|
-| Base rate | 1..2000 deg/s | Internal parameter; not currently writable by MSP |
-| RC rate multiplier | 0.01..2.00 | MSPv1 U8 percentage: 1..200 |
-| RC expo | 0..1 | MSPv1 U8 percentage: 0..100 |
-| Super rate, each axis | 0..0.95 | MSPv1 U8 percentage: 0..95 |
-| Resulting maximum rate | strictly below 85% of gyro full scale | Derived from base rate, RC rate and super rate |
-| MSP P coefficient | 0..250 | U8 0..255 maps linearly to `FC_PID_KP_MAX` (250) |
-| MSP I coefficient | 0..150 | U8 0..255 maps linearly to `FC_PID_KI_MAX` (150) |
-| MSP D coefficient | 0..1.0 | U8 0..255 maps linearly to 1.0; deliberately not the CRSF D limit |
-| CRSF PID D coefficient | 0..90 | Engineering limit `FC_PID_KD_MAX`; separate from MSP wire mapping |
-| FF gain, each axis | 0..5.000 | Private MSPv2 U16 in thousandths |
-| FF cap, roll/pitch | 1..200 | Private MSPv2 U16; `FC_ROLL_MAX_FF` / `FC_PITCH_MAX_FF` |
-| FF cap, yaw | 1..120 | Private MSPv2 U16; `FC_YAW_MAX_FF` |
-| I-term Relax axis mask | bits 0..2 only | Private MSPv2 U8 |
+| Section | Command | Editable fields |
+|---|---|---|
+| PID | `MSP_SET_PID (202)` | Roll, Pitch and Yaw P/I/D. Accepts the standard five-triplet payload (15 bytes); LEVEL/MAG are retained as compatibility shadow values. A 9-byte three-axis diagnostic payload is also accepted. |
+| Rates | `MSP_SET_RC_TUNING (204)` | RC rate, expo and independent Roll/Pitch/Yaw super rates. The remaining Betaflight throttle/TPA fields are not applied by this rate model. |
+| Advanced PID | `MSP_SET_PID_ADVANCED (95)` | Per-axis FF gains, I-term Relax mode/type, and Anti-Gravity enable/boost. Unsupported fields are rejected when they request behavior this controller does not implement. |
+| FF + I-term Relax | Private MSPv2 `0x3013` | Complete per-axis FF gain/cap set plus I-term Relax axis mask and threshold. |
+| Anti-Gravity | Private MSPv2 `0x3014` | Enable, throttle-change threshold, I-term boost and decay duration. |
+
+All setters require disarmed state. PID, Rates and advanced tuning are applied
+on Core 0. `MSP_SET_PID_ADVANCED` publishes both advanced-tuning mailboxes;
+Core 0 now consumes both and commits their combined values through one
+validated runtime configuration update. The private setters update only their
+own fields while preserving the other active advanced-tuning values.
+
+## Parameter ranges and units
+
+| Parameter | Internal/logical representation | MSP representation |
+|---|---|---|
+| P and I, each axis | Non-negative float, quantized to 0.25 | Direct U8 integer, 0..255; readback rounds to nearest integer |
+| D, each axis | Non-negative float, quantized to 0.001 | U8 thousandths: 1 = 0.001; representable range 0..0.255 |
+| RC base rate | 200 deg/s compile-time default | Not writable through `MSP_SET_RC_TUNING` |
+| RC rate multiplier | 0.01..2.00 | U8 percentage: 1..200 |
+| RC expo | 0..1 | U8 percentage: 0..100 |
+| Super rate, each axis | 0..0.95 | U8 percentage: 0..95 |
+| Maximum requested rate | Below 85% of gyro full scale | Derived from base rate, RC rate and each super rate |
+| FF gain, each axis | 0..5.000 | Private MSPv2 U16 thousandths; standard advanced MSP fields |
+| FF output cap, Roll/Pitch | 1..200 | Private MSPv2 U16 |
+| FF output cap, Yaw | 1..120 | Private MSPv2 U16 |
+| I-term Relax axis mask | Bits 0..2 only | Private MSPv2 U8; standard mode maps RP or RPY |
 | I-term Relax threshold | 0.1..100.0 rad/s | Private MSPv2 U16 in 0.1 rad/s |
-| Anti-Gravity enabled | 0 or 1 | Private RP2040 MSPv2 setter |
+| Anti-Gravity enabled | Boolean | Private MSPv2 U8; standard advanced MSP uses zero/nonzero boost |
 | Anti-Gravity throttle delta | 1..500 CRSF PWM units | Private MSPv2 U16 |
-| Anti-Gravity I boost | 1.000..5.000 | Private MSPv2 U16 in thousandths |
+| Anti-Gravity I boost | 1.000..5.000 | Private MSPv2 U16 thousandths |
 | Anti-Gravity decay | 10..1000 ms | Private MSPv2 U16 |
 
-The MSPv1 conversion is centralized in `config/pid_parameter_mapping.h` and
-used in both directions: `SET_PID` U8 to logical float, and `MSP_PID` logical
-float back to U8 with round-to-nearest. The host harness checks all 256 encoded
-values round-trip for P, I and D, plus invalid logical values and both endpoints.
+P/I quarter-step precision is retained internally; Betaflight's legacy U8
+interface cannot display the fractional part. D uses thousandths so the
+minimum supported step (0.001) is visible as 1. Values outside the U8 wire
+range cannot be represented faithfully by MSP readback: P/I display saturates
+at 255, and D is limited to 0.255 through this legacy interface. This wire
+limitation does not change the active internal value.
 
-The PID coefficient mapping is intentionally distinct from the engineering
-limits used by the CRSF PID command. MSP D currently maps to 0..1.0, while the
-CRSF setter permits 0..90. This difference is explicit and must not be
-normalized accidentally during future fixed-point work. `config/config.h`
-includes `config/parameter_limits.h`, so the controller and protocol share one
-set of engineering limits.
+The PID setter intentionally has no upper engineering cap tied to the
+reference flight tune. It rejects non-finite and negative values and applies
+the configured quantization. Feedforward retains its separate 0..5.0 range.
+The rate validator additionally checks the derived maximum angular rate
+against gyro full-scale headroom.
 
-## Setter transaction rules
+## Advanced tuning payloads
 
-1. Validate protocol version, exact payload length, field encodings and
-   supported features.
-2. Validate the complete candidate configuration. Reject the whole write if
-   any field is invalid; never partially apply it.
-3. Require disarmed state for configuration changes.
-4. Publish the validated candidate to a mailbox. Core 1 must not mutate live
-   control state.
-5. Apply from Core 0 at a main-loop boundary and repeat runtime validation.
-6. Readback must report the active runtime values, not merely compile-time
-   defaults or the last received payload.
+### Private MSPv2 `0x3013` — schema v1, 16 bytes
 
-## Anti-Gravity MSPv2 extension
+| Offset | Type | Meaning |
+|---:|---|---|
+| 0 | U8 | Schema, must be 1 |
+| 1 | U8 | I-term Relax axis mask (bits 0..2) |
+| 2..3 | U16 LE | I-term Relax threshold in 0.1 rad/s |
+| 4..15 | Three records | Per axis: FF gain U16 milli, FF output cap U16 |
 
-`MSP2_CMD_RP2040_SET_ANTI_GRAVITY` (`0x3014`) is a private RP2040
-MSPv2 command. Its exact 8-byte schema v1 payload is:
+### Private MSPv2 `0x3014` — schema v1, 8 bytes
 
 | Offset | Type | Meaning |
 |---:|---|---|
@@ -76,34 +89,35 @@ MSPv2 command. Its exact 8-byte schema v1 payload is:
 | 4..5 | U16 LE | I-term boost in thousandths |
 | 6..7 | U16 LE | Decay duration in milliseconds |
 
-The whole payload is validated before mailbox publication. Core 0 applies it
-only while disarmed, resets the Anti-Gravity transient envelope, and owns all
-runtime state. `MSP2_CMD_RP2040_PID_STATUS` retains its schema-v1 fields and
-appends the active throttle delta as U16 LE at offsets 33..34. The setter does
-not write Flash; the active values are lost on reset until persistence is
-implemented.
+The whole payload is validated before mailbox publication. Core 0 revalidates
+the combined active advanced-tuning configuration before applying it. The
+Anti-Gravity transient envelope is reset when its configuration is committed.
+`MSP2_CMD_RP2040_PID_STATUS (0xF00C)` reports the active values, including the
+Anti-Gravity threshold. These setters do not write Flash; values are lost on
+reset until persistence is implemented.
 
-## Fixed-point migration contract
+## Readback contract
 
-The limits above describe logical engineering units and protocol units, not
-the current storage type. A future Q-format PID implementation must preserve
-these external ranges and add explicit conversion/representability checks at
-the boundary:
+- `MSP_PID (112)` reports the active P/I/D values through the MSP wire mapping.
+- `MSP_RC_TUNING (111)` reports the active runtime Rates values.
+- `MSP_PID_ADVANCED (94)` reports active FF, I-term Relax and Anti-Gravity
+  fields supported by the firmware.
+- Private `0xF00C` reports extended runtime tuning values and units.
 
-- validate the logical value first;
-- convert to the selected Q format with defined rounding;
-- reject values that cannot be represented without overflow;
-- keep saturation limits and accumulator headroom separate from user-facing
-  tuning limits;
-- test conversion at minimum, maximum, zero, and one LSB around each boundary.
+Readback is sourced from the active Core-0 runtime state copied into the MSP
+snapshot, not directly from the last request payload. A successful MSP setter
+response means the request passed protocol validation and was queued; it is
+not a Flash-save acknowledgement.
 
-Changing Q format must not silently change Betaflight-visible limits.
+## Validation and persistence boundary
 
-## Not implemented by this layer
+1. Validate protocol version, payload length, encodings and supported fields.
+2. Validate the complete candidate before mutating runtime state.
+3. Require disarmed state.
+4. Publish through a mailbox; Core 1 must not modify control state.
+5. Apply and revalidate on Core 0 at a main-loop boundary.
+6. Read back the active state, not only the received payload.
 
-- Flash/EEPROM persistence and save acknowledgement.
-- Full Betaflight profile management.
-- Runtime writes for gyro/PID filter configuration or unsupported Betaflight fields.
-- A promise that all Betaflight Configurator pages are writable.
-
-Unsupported writes must continue to return MSP errors rather than success.
+Flash/EEPROM persistence, save acknowledgement and profile management are
+intentionally outside this setter layer. Unsupported writes must return MSP
+errors rather than reporting success.
