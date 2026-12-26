@@ -138,19 +138,13 @@ void attitude_get_rate_config(rates_config_t *config) {
 
 bool attitude_set_anti_gravity_config(bool enabled, uint16_t throttle_delta,
                                       uint16_t boost_milli, uint16_t decay_ms) {
-    if (!fc_anti_gravity_config_valid(throttle_delta, boost_milli, decay_ms)) return false;
-
-    runtime_anti_gravity_enabled = enabled;
-    runtime_anti_gravity_throttle_delta = throttle_delta;
-    runtime_anti_gravity_boost_milli = boost_milli;
-    runtime_anti_gravity_decay_ms = decay_ms;
-    runtime_anti_gravity_decay_s = (float)decay_ms * 0.001f;
-    runtime_anti_gravity_inv_decay_s = 1.0f / runtime_anti_gravity_decay_s;
-    runtime_anti_gravity_boost_delta =
-        (float)boost_milli * 0.001f - 1.0f;
-    anti_gravity_remaining_s = 0.0f;
-    anti_gravity_last_throttle = 0xFFFFu;
-    return true;
+    attitude_msp_tuning_config_t config;
+    if (!attitude_get_msp_tuning_config(&config)) return false;
+    config.anti_gravity_enabled = enabled;
+    config.anti_gravity_throttle_delta = throttle_delta;
+    config.anti_gravity_boost_milli = boost_milli;
+    config.anti_gravity_decay_ms = decay_ms;
+    return attitude_set_msp_tuning_config(&config);
 }
 
 void attitude_get_anti_gravity_config(bool *enabled, uint16_t *throttle_delta,
@@ -201,30 +195,16 @@ bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
                                  const uint16_t ff_limit[3],
                                  uint8_t iterm_relax_mask,
                                  uint16_t iterm_relax_rate_dhz) {
-    if (ff_gain_milli == NULL || ff_limit == NULL ||
-        (iterm_relax_mask & 0xF8u) != 0u ||
-        iterm_relax_rate_dhz < FC_PID_ITERM_RELAX_RATE_MIN_DHZ ||
-         iterm_relax_rate_dhz > FC_PID_ITERM_RELAX_RATE_MAX_DHZ) {
-        return false;
-    }
-    const float axis_limit[3] = { FC_ROLL_MAX_FF, FC_PITCH_MAX_FF, FC_YAW_MAX_FF };
+    if (ff_gain_milli == NULL || ff_limit == NULL) return false;
+    attitude_msp_tuning_config_t config;
+    if (!attitude_get_msp_tuning_config(&config)) return false;
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
-        if (ff_gain_milli[axis] > (uint16_t)FC_PID_FF_GAIN_MAX_MILLI ||
-            ff_limit[axis] == 0u || ff_limit[axis] > (uint16_t)axis_limit[axis]) {
-            return false;
-        }
+        config.ff_gain_milli[axis] = ff_gain_milli[axis];
+        config.ff_limit[axis] = ff_limit[axis];
     }
-    runtime_iterm_relax_mask = iterm_relax_mask;
-    runtime_iterm_relax_rate = (float)iterm_relax_rate_dhz / 10.0f;
-    for (uint8_t axis = 0u; axis < 3u; ++axis) {
-        ff_gain[axis] = (float)ff_gain_milli[axis] / 1000.0f;
-        ff_max[axis] = (float)ff_limit[axis];
-        pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
-        pid_set_iterm_relax(axis_pid[axis],
-            (runtime_iterm_relax_mask & (uint8_t)(1u << axis)) != 0u,
-            runtime_iterm_relax_rate);
-    }
-    return true;
+    config.iterm_relax_mask = iterm_relax_mask;
+    config.iterm_relax_rate_dhz = iterm_relax_rate_dhz;
+    return attitude_set_msp_tuning_config(&config);
 }
 
 bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
@@ -254,6 +234,81 @@ bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
         *i_gain_boost_milli = (value > 65535.0f) ? UINT16_MAX :
                               (value > 0.0f ? (uint16_t)value : 0u);
     }
+    return true;
+}
+
+bool attitude_get_msp_tuning_config(attitude_msp_tuning_config_t *config) {
+    if (config == NULL) return false;
+
+    config->iterm_relax_mask = 0u;
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        bool relax_enabled = false;
+        if (!attitude_get_pid_msp_state(axis, &config->ff_gain_milli[axis],
+                                        &config->ff_limit[axis],
+                                        &relax_enabled,
+                                        axis == 0u ? &config->iterm_relax_rate_dhz : NULL,
+                                        NULL)) {
+            return false;
+        }
+        if (relax_enabled) {
+            config->iterm_relax_mask |= (uint8_t)(1u << axis);
+        }
+    }
+
+    attitude_get_anti_gravity_config(&config->anti_gravity_enabled,
+        &config->anti_gravity_throttle_delta,
+        &config->anti_gravity_boost_milli,
+        &config->anti_gravity_decay_ms);
+    return true;
+}
+
+bool attitude_set_msp_tuning_config(const attitude_msp_tuning_config_t *config) {
+    if (config == NULL ||
+        (config->iterm_relax_mask & 0xF8u) != 0u ||
+        config->iterm_relax_rate_dhz < FC_PID_ITERM_RELAX_RATE_MIN_DHZ ||
+        config->iterm_relax_rate_dhz > FC_PID_ITERM_RELAX_RATE_MAX_DHZ ||
+        !fc_anti_gravity_config_valid(config->anti_gravity_throttle_delta,
+                                      config->anti_gravity_boost_milli,
+                                      config->anti_gravity_decay_ms)) {
+        return false;
+    }
+
+    const uint16_t axis_limit[3] = {
+        (uint16_t)FC_ROLL_MAX_FF,
+        (uint16_t)FC_PITCH_MAX_FF,
+        (uint16_t)FC_YAW_MAX_FF
+    };
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        if (config->ff_gain_milli[axis] > (uint16_t)FC_PID_FF_GAIN_MAX_MILLI ||
+            config->ff_limit[axis] == 0u ||
+            config->ff_limit[axis] > axis_limit[axis]) {
+            return false;
+        }
+    }
+
+    /* Validate the complete block before mutating any active runtime field. */
+    runtime_iterm_relax_mask = config->iterm_relax_mask;
+    runtime_iterm_relax_rate = (float)config->iterm_relax_rate_dhz / 10.0f;
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        ff_gain[axis] = (float)config->ff_gain_milli[axis] / 1000.0f;
+        ff_max[axis] = (float)config->ff_limit[axis];
+        pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
+        pid_set_iterm_relax(axis_pid[axis],
+            (runtime_iterm_relax_mask & (uint8_t)(1u << axis)) != 0u,
+            runtime_iterm_relax_rate);
+    }
+
+    runtime_anti_gravity_enabled = config->anti_gravity_enabled;
+    runtime_anti_gravity_throttle_delta = config->anti_gravity_throttle_delta;
+    runtime_anti_gravity_boost_milli = config->anti_gravity_boost_milli;
+    runtime_anti_gravity_decay_ms = config->anti_gravity_decay_ms;
+    runtime_anti_gravity_decay_s =
+        (float)config->anti_gravity_decay_ms * 0.001f;
+    runtime_anti_gravity_inv_decay_s = 1.0f / runtime_anti_gravity_decay_s;
+    runtime_anti_gravity_boost_delta =
+        (float)config->anti_gravity_boost_milli * 0.001f - 1.0f;
+    anti_gravity_remaining_s = 0.0f;
+    anti_gravity_last_throttle = 0xFFFFu;
     return true;
 }
 
