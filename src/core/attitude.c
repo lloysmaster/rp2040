@@ -5,6 +5,7 @@
 #include "attitude.h"
 #include "control/pid.h"
 #include "control/pid_saturation.h"
+#include "control/iterm_throttle.h"
 #include "control/rates.h"
 #include "control/mixer.h"
 #include "control/gyro_filter.h"
@@ -25,6 +26,8 @@ static pid_t roll_pid;
 static pid_t pitch_pid;
 static pid_t yaw_pid;
 static bool attitude_ready = false;
+static bool runtime_armed = false;
+static iterm_throttle_state_t iterm_throttle_state = { false };
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
 static bool diagnostic_dynamic_notch_enabled = true;
 #endif
@@ -152,7 +155,15 @@ void attitude_reset_pids(void) {
     pid_reset(&roll_pid);
     pid_reset(&pitch_pid);
     pid_reset(&yaw_pid);
+    iterm_throttle_state.throttle_raised = false;
     // El filtro del giro no se resetea acá: sigue corriendo estando desarmado.
+}
+
+void attitude_set_armed(bool armed) {
+    runtime_armed = armed;
+    if (!armed) {
+        iterm_throttle_state.throttle_raised = false;
+    }
 }
 bool attitude_get_filter_config(attitude_filter_config_t *config)
 {
@@ -990,9 +1001,25 @@ if (runtime_anti_gravity_enabled) {
         pid_set_i_gain_boost(&pitch_pid, 1.0f);
     }
 
-    // Con el throttle abajo el dron está apoyado y no puede corregir: sin esto
-    // el término I se acumula y sale de golpe al acelerar.
-    if (rc_throttle < THROTTLE_I_RESET) {
+    /*
+     * Betaflight-style zero-throttle I-term handling:
+     * - disarmed: always reset;
+     * - Airmode: latch once throttle crosses the configured activation point;
+     * - after activation, low throttle alone does not erase I;
+     * - low throttle + centered roll/pitch sticks is treated as ground idle.
+     */
+    const uint16_t airmode_activation_threshold = (uint16_t)(
+        CRSF_CHANNEL_MIN +
+        (((uint32_t)(CRSF_CHANNEL_MAX - CRSF_CHANNEL_MIN) *
+          AIRMODE_ACTIVATION_THROTTLE_PERCENT) / 100u));
+    const bool reset_iterm = iterm_throttle_reset_required(
+        &iterm_throttle_state, runtime_armed, AIRMODE_ENABLED != 0,
+        rc_throttle, airmode_activation_threshold, THROTTLE_I_RESET,
+        rc_data->channels[RC_CHANNEL_ROLL],
+        rc_data->channels[RC_CHANNEL_PITCH],
+        CRSF_CHANNEL_MID, ITERM_GROUND_STICK_DEADBAND);
+
+    if (reset_iterm) {
         roll_pid.integral = 0.0f;
         pitch_pid.integral = 0.0f;
         yaw_pid.integral = 0.0f;
@@ -1009,6 +1036,13 @@ if (runtime_anti_gravity_enabled) {
         &pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s, d_scale_hz);
     output->yaw_output = (int32_t)pid_update_fixed(
         &yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s, d_scale_hz);
+    /* pid_update_fixed integrates its current sample; keep stored I exactly
+     * zero while the disarmed/ground-idle reset policy is active. */
+    if (reset_iterm) {
+        roll_pid.integral = 0.0f;
+        pitch_pid.integral = 0.0f;
+        yaw_pid.integral = 0.0f;
+    }
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_DIAG_ATTITUDE_ENABLED
     attitude_loop_timing.pid_us = time_us_32() - pid_start_us;
 #endif
