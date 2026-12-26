@@ -2,6 +2,7 @@
 #define PID_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "math/fixed_point.h"
 #include "control/gyro_filter.h"   // pt1_t
 
