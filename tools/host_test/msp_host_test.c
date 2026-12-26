@@ -825,6 +825,55 @@ static void test_pid_tuning_read_commands(void)
     CHECK(err && len == 0u, "SIMPLIFIED_TUNING debe rechazar payload");
 }
 
+static void test_msp2_filter_config_setter(void)
+{
+    uint8_t payload[MSP_FILTER_CONFIG_SIZE] = {
+        1u,
+        120u, 0u,  /* gyro LPF1 */
+        250u, 0u,  /* gyro LPF2 */
+        100u, 0u,  /* D-term PT2 */
+        0xF4u, 0x01u, /* SDFT Q = 5.00 */
+        130u, 0u,  /* SDFT minimum */
+        164u, 1u   /* SDFT maximum = 420 */
+    };
+    uint8_t values[MSP_FILTER_CONFIG_SIZE] = {0};
+    msp_parser_init(&parser);
+    publish(false, 0u);
+
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "RP2040_SET_FILTER_CONFIG sin respuesta");
+    CHECK(host_tx[2] == '>' && host_tx[4] == 0x16u && host_tx[5] == 0x30u,
+          "SET_FILTER_CONFIG ACK");
+    CHECK(msp_usb_take_filter_config(values),
+          "SET_FILTER_CONFIG no publicó mailbox");
+    CHECK(memcmp(values, payload, sizeof(payload)) == 0,
+          "SET_FILTER_CONFIG mailbox no coincide");
+    msp_usb_complete_filter_config(false);
+
+    payload[7] = 99u; payload[8] = 0u; /* Q below 1.00 */
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "SET_FILTER_CONFIG Q inválido sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar Q debajo del mínimo");
+
+    payload[7] = 0xF4u; payload[8] = 0x01u;
+    payload[9] = 111u; payload[10] = 0u; /* below SDFT bin 4 */
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "SET_FILTER_CONFIG banda inválida sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar frecuencia debajo del rango SDFT");
+
+    payload[9] = 130u; payload[10] = 0u;
+    payload[11] = 0xF5u; payload[12] = 1u; /* 501 Hz > max bin */
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "SET_FILTER_CONFIG max inválido sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar frecuencia sobre el rango SDFT");
+
+    payload[11] = 164u; payload[12] = 1u;
+    latest_snapshot.armed = true;
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "SET_FILTER_CONFIG armado sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar cambios de filtros armado");
+}
+
 static void test_msp2_pid_tuning_setter(void)
 {
     uint8_t payload[16] = {
@@ -1051,6 +1100,7 @@ int main(void)
     test_msp_set_pid();
     test_pid_tuning_read_commands();
     test_msp2_pid_tuning_setter();
+    test_msp2_filter_config_setter();
     test_msp_set_pid_advanced();
     test_msp_set_motor();
     if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
