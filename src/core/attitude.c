@@ -230,6 +230,8 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) 
         case 2: pid_init(&yaw_pid,   kp, ki, kd, YAW_MAX_OUTPUT, YAW_MAX_I); break;
     }
         // pid_init puso kff en 0: se vuelve a aplicar el feedforward de ese eje
+    pid_set_d_filter(axis_pid[axis], (float)runtime_dterm_lpf_hz,
+                     (float)LOOP_FREQ_HZ);
     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
 pid_set_iterm_relax(axis_pid[axis],
         (runtime_iterm_relax_mask & (uint8_t)(1u << axis)) != 0u,
