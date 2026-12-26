@@ -14,6 +14,11 @@
 /* Se incluye el .c para alcanzar on_msp_request() y consume_snapshots(). */
 #include "src/msp/msp_usb.c"
 
+/* Host-only stub: passthrough/4way hardware path is outside MSP unit tests. */
+void four_way_run(void)
+{
+}
+
 uint8_t  host_tx[4096];
 uint32_t host_tx_len;
 uint32_t tud_cdc_n_write(uint8_t itf, const void *buf, uint32_t n)
