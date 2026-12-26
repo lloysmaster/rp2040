@@ -35,6 +35,7 @@ static void pid_clear_state(pid_t *pid) {
     pid->iterm_relax_hold_s = 0.0f;
     pid->iterm_setpoint_primed = false;
     pid->i_gain_boost = 1.0f;
+    pid->mixer_saturation_direction = 0;
 }
 
 void pid_init(pid_t *pid, float kp, float ki, float kd, float max_output, float max_i_term) {
@@ -75,6 +76,13 @@ void pid_set_i_gain_boost(pid_t *pid, float boost) {
     if (!isfinite(boost) || boost < 1.0f) boost = 1.0f;
     if (boost > 10.0f) boost = 10.0f;
     pid->i_gain_boost = boost;
+}
+
+void pid_set_mixer_saturation(pid_t *pid, int8_t direction) {
+    if (pid == NULL) return;
+    if (direction > 0) direction = 1;
+    else if (direction < 0) direction = -1;
+    pid->mixer_saturation_direction = direction;
 }
 
 void pid_reset(pid_t *pid) {
@@ -121,6 +129,13 @@ float __not_in_flash_func(pid_update_fixed)(pid_t *pid, float setpoint, float me
             pid->iterm_relax_hold_s -= dt_s;
             if (pid->iterm_relax_hold_s < 0.0f) pid->iterm_relax_hold_s = 0.0f;
         }
+    }
+    /* Conditional integration: do not accumulate I in the direction that
+     * would deepen the previous mixer saturation. Integration remains
+     * enabled when the error drives the command back toward available range. */
+    if ((pid->mixer_saturation_direction > 0 && error > 0.0f) ||
+        (pid->mixer_saturation_direction < 0 && error < 0.0f)) {
+        integrate = false;
     }
     if (integrate) pid->integral += error * dt_s * pid->i_gain_boost;
     float i_term = pid->ki * pid->integral;
