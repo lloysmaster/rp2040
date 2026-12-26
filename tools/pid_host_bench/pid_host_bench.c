@@ -276,12 +276,102 @@ static unsigned safety_tests_failed = 0u;
     else { printf("  FAIL: %s\n", label); ++safety_tests_failed; } \
 } while (0)
 
+
+/*
+ * Independent mixer oracle: reconstruct delivered roll/pitch/yaw components
+ * from final motor commands. A common throttle offset cancels in projections.
+ */
+static uint8_t mixer_expected_saturation(const attitude_cmd_t *command,
+                                         const mixer_output_t *mixed)
+{
+    const int32_t rp = mixed->motor[0] + mixed->motor[1] -
+                       mixed->motor[2] - mixed->motor[3];
+    const int32_t pp = mixed->motor[0] - mixed->motor[1] +
+                       mixed->motor[2] - mixed->motor[3];
+    const int32_t yp_raw = mixed->motor[0] - mixed->motor[1] -
+                           mixed->motor[2] + mixed->motor[3];
+    const int32_t yp = MIXER_YAW_CW_DIAGONAL_M1_M4 ? yp_raw : -yp_raw;
+    const int32_t rl = 4 * command->roll_output - rp;
+    const int32_t pl = 4 * command->pitch_output - pp;
+    const int32_t yl = 4 * command->yaw_output - yp;
+    const int32_t db = 4;
+    uint8_t expected = 0u;
+
+    if (command->roll_output > 0 && rl > db) expected |= MIXER_SAT_ROLL_POS;
+    else if (command->roll_output < 0 && rl < -db) expected |= MIXER_SAT_ROLL_NEG;
+    if (command->pitch_output > 0 && pl > db) expected |= MIXER_SAT_PITCH_POS;
+    else if (command->pitch_output < 0 && pl < -db) expected |= MIXER_SAT_PITCH_NEG;
+    if (command->yaw_output > 0 && yl > db) expected |= MIXER_SAT_YAW_POS;
+    else if (command->yaw_output < 0 && yl < -db) expected |= MIXER_SAT_YAW_NEG;
+    return expected;
+}
+
+static void run_mixer_exhaustive_sweep(void)
+{
+    static const int32_t axes[] = {
+        -4096, -3072, -2048, -1024, -256, -1, 0,
+        1, 256, 1024, 2048, 3072, 4096
+    };
+    static const int32_t throttles[] = {
+        (int32_t)DSHOT_MIN_THROTTLE,
+        (int32_t)DSHOT_MIN_THROTTLE + 1,
+        (int32_t)DSHOT_MIN_THROTTLE + 200,
+        ((int32_t)DSHOT_MIN_THROTTLE + (int32_t)DSHOT_MAX_THROTTLE) / 2,
+        (int32_t)DSHOT_MAX_THROTTLE - 200,
+        (int32_t)DSHOT_MAX_THROTTLE - 1,
+        (int32_t)DSHOT_MAX_THROTTLE,
+        (int32_t)DSHOT_MAX_THROTTLE + 200
+    };
+    uint32_t cases = 0u, mismatches = 0u, expected_sat = 0u, actual_sat = 0u;
+    uint32_t zero_demand_false_flags = 0u;
+
+    for (unsigned ti = 0; ti < sizeof(throttles) / sizeof(throttles[0]); ++ti) {
+        for (unsigned ri = 0; ri < sizeof(axes) / sizeof(axes[0]); ++ri) {
+            for (unsigned pi = 0; pi < sizeof(axes) / sizeof(axes[0]); ++pi) {
+                for (unsigned yi = 0; yi < sizeof(axes) / sizeof(axes[0]); ++yi) {
+                    attitude_cmd_t cmd = { axes[ri], axes[pi], axes[yi], throttles[ti], true };
+                    mixer_output_t out = {{0}, 0};
+                    mixer_mix(&cmd, &out);
+                    const uint8_t expected = mixer_expected_saturation(&cmd, &out);
+                    ++cases;
+                    if (expected) ++expected_sat;
+                    if (out.saturation_mask) ++actual_sat;
+                    if (out.saturation_mask != expected) ++mismatches;
+
+                    if ((cmd.roll_output == 0 &&
+                         (out.saturation_mask & (MIXER_SAT_ROLL_POS | MIXER_SAT_ROLL_NEG))) ||
+                        (cmd.pitch_output == 0 &&
+                         (out.saturation_mask & (MIXER_SAT_PITCH_POS | MIXER_SAT_PITCH_NEG))) ||
+                        (cmd.yaw_output == 0 &&
+                         (out.saturation_mask & (MIXER_SAT_YAW_POS | MIXER_SAT_YAW_NEG))))
+                        ++zero_demand_false_flags;
+
+                    for (unsigned m = 0; m < 4u; ++m)
+                        if (out.motor[m] < (int32_t)DSHOT_MIN_THROTTLE ||
+                            out.motor[m] > (int32_t)DSHOT_MAX_THROTTLE)
+                            ++mismatches;
+                }
+            }
+        }
+    }
+
+    printf("Mixer sweep: %u cases; expected saturated=%u; actual saturated=%u; ",
+           cases, expected_sat, actual_sat);
+    printf("zero-demand false flags=%u; mismatches=%u\\n",
+           zero_demand_false_flags, mismatches);
+    SAFETY_CHECK(cases == 17576u && mismatches == 0u,
+                 "mixer mask matches independent delivered-axis oracle across deterministic sweep");
+    SAFETY_CHECK(zero_demand_false_flags == 0u,
+                 "zero-demand axes are never falsely marked saturated");
+}
+
 static void run_safety_unit_tests(void)
 {
     fc_pid_t pid;
     const float dt = 0.0005f;
     puts("PID safety unit checks (production src/control/pid.c):");
     puts("Mixer unit checks (production src/control/mixer.c):");
+    run_mixer_exhaustive_sweep();
     puts("Saturation mapping checks (shared production helper):");
     SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG) == 1,
                  "positive roll mask maps to +1");
