@@ -74,6 +74,40 @@ static inline bool fc_rate_config_values_valid(float base_rate_dps,
 #define FC_MSP_RC_EXPO_MAX                  100u
 #define FC_MSP_RC_SUPER_MAX                  95u
 
+/* Runtime filter limits for the RP2040 2 kHz control path.
+ * SDFT bins 4..16 at 2 kHz span 111.11..444.44 Hz; integer settings
+ * stay inside the usable bin range. */
+#define FC_FILTER_GYRO_LPF1_MIN_HZ             20u
+#define FC_FILTER_GYRO_LPF1_MAX_HZ            800u
+#define FC_FILTER_GYRO_LPF2_MIN_HZ             20u
+#define FC_FILTER_GYRO_LPF2_MAX_HZ            800u
+#define FC_FILTER_DTERM_MIN_HZ                 20u
+#define FC_FILTER_DTERM_MAX_HZ                500u
+#define FC_FILTER_DYN_Q_MIN_X100              100u
+#define FC_FILTER_DYN_Q_MAX_X100             2000u
+#define FC_FILTER_DYN_MIN_HZ                  112u
+#define FC_FILTER_DYN_MAX_HZ                  444u
+
+static inline bool fc_filter_config_valid(uint16_t gyro_lpf1_hz,
+                                          uint16_t gyro_lpf2_hz,
+                                          uint16_t dterm_lpf_hz,
+                                          uint16_t dyn_q_x100,
+                                          uint16_t dyn_min_hz,
+                                          uint16_t dyn_max_hz)
+{
+    return gyro_lpf1_hz >= FC_FILTER_GYRO_LPF1_MIN_HZ &&
+           gyro_lpf1_hz <= FC_FILTER_GYRO_LPF1_MAX_HZ &&
+           gyro_lpf2_hz >= FC_FILTER_GYRO_LPF2_MIN_HZ &&
+           gyro_lpf2_hz <= FC_FILTER_GYRO_LPF2_MAX_HZ &&
+           dterm_lpf_hz >= FC_FILTER_DTERM_MIN_HZ &&
+           dterm_lpf_hz <= FC_FILTER_DTERM_MAX_HZ &&
+           dyn_q_x100 >= FC_FILTER_DYN_Q_MIN_X100 &&
+           dyn_q_x100 <= FC_FILTER_DYN_Q_MAX_X100 &&
+           dyn_min_hz >= FC_FILTER_DYN_MIN_HZ &&
+           dyn_max_hz <= FC_FILTER_DYN_MAX_HZ &&
+           dyn_min_hz < dyn_max_hz;
+}
+
 /* RP2040 private MSPv2 PID tuning extension (schema v1). */
 #define FC_PID_FF_GAIN_MAX_MILLI            5000u
 #define FC_PID_ITERM_RELAX_RATE_MIN_DHZ        1u
