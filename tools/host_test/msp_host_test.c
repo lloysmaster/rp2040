@@ -97,7 +97,7 @@ static uint32_t status_disable_flags(uint8_t cmd, uint8_t *count_out)
     uint8_t len; bool err;
     CHECK(request_v1(cmd, NULL, 0), "sin respuesta a STATUS");
     const uint8_t *p = reply_v1(cmd, &len, &err);
-    CHECK(!err && len == 24, "STATUS len=%u err=%d", len, err);
+    CHECK(!err && len == (cmd == 150u ? 25u : 24u), "STATUS len=%u err=%d", len, err);
     *count_out = p[16];
     return (uint32_t)p[17] | ((uint32_t)p[18] << 8) | ((uint32_t)p[19] << 16) | ((uint32_t)p[20] << 24);
 }
@@ -123,7 +123,7 @@ static void test_parser_basic(void)
     uint8_t len; bool err;
     CHECK(request_v1(1u, NULL, 0u), "API_VERSION sin respuesta");
     const uint8_t *p = reply_v1(1u, &len, &err);
-    CHECK(!err && len == 3 && p[0] == 0 && p[1] == 1 && p[2] == 46, "API 1.46");
+    CHECK(!err && len == 3 && p[0] == 0 && p[1] == 1 && p[2] == 47, "API 1.47");
 
     /* La webapp oficial exige FC_VARIANT="BTFL" para habilitar la UI completa. */
     CHECK(request_v1(2u, NULL, 0u), "FC_VARIANT sin respuesta");
@@ -143,9 +143,9 @@ static void test_parser_basic(void)
     const uint16_t n2 = build_v2(f2, 0x300Au, NULL, 0u);
     host_tx_len = 0;
     msp_parser_feed(&parser, f2, n2, on_msp_request, NULL);
-    CHECK(host_tx_len == 9u + 5u, "v2 sensor config active len=%u", host_tx_len);
+    CHECK(host_tx_len == 9u + 6u, "v2 sensor config active len=%u", host_tx_len);
     CHECK(host_tx[0] == '$' && host_tx[1] == 'X' && host_tx[2] == '>', "v2 cabecera");
-    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 5u) == host_tx[13], "crc v2");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 6u) == host_tx[14], "crc v2");
 
     /* RP2040 custom MSPv2 filter telemetry: schema and little-endian axis fields. */
     msp_snapshot_t snap;
@@ -181,10 +181,10 @@ static void test_parser_basic(void)
     pid_snap.pid_i_gain_boost_milli[0] = 1500u;
     msp_usb_publish_snapshot(&pid_snap);
     consume_snapshots();
-    const uint16_t pid_ext_n = build_v2(f2, 0x300Cu, NULL, 0u);
+    const uint16_t pid_ext_n = build_v2(f2, 0xF00Cu, NULL, 0u);
     host_tx_len = 0u;
     msp_parser_feed(&parser, f2, pid_ext_n, on_msp_request, NULL);
-    CHECK(host_tx_len == 9u + 35u, "RP2040_PID_STATUS len=%u", host_tx_len);
+    CHECK(host_tx_len == 9u + 44u, "RP2040_PID_STATUS len=%u", host_tx_len);
     CHECK(host_tx[8] == 1u && host_tx[9] == 1u, "PID status schema/flags");
     CHECK(host_tx[10] == 0xD0u && host_tx[11] == 0x07u &&
           host_tx[12] == 100u, "PID anti-gravity config");
@@ -195,7 +195,7 @@ static void test_parser_basic(void)
           "PID axis 0 FF/relax/boost fields");
     CHECK(host_tx[41] == 0u && host_tx[42] == 0u,
           "PID status Anti-Gravity throttle delta");
-    CHECK(msp_crc8_dvb_s2(&host_tx[3], 40u) == host_tx[43],
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 49u) == host_tx[52],
           "RP2040_PID_STATUS CRC");
 
     /* payload sobredimensionado: se descarta sin respuesta */
@@ -301,7 +301,7 @@ static void test_rx_configuration(void)
     msp_parser_init(&parser);
     CHECK(request_v1(44u, NULL, 0u), "RX_CONFIG sin respuesta");
     const uint8_t *p = reply_v1(44u, &len, &err);
-    CHECK(!err && len == 38u, "RX_CONFIG len=%u", len);
+    CHECK(!err && len == 39u, "RX_CONFIG len=%u", len);
     CHECK(p[0] == 9u, "RX provider=%u, esperado CRSF(9)", p[0]);
     CHECK((uint16_t)(p[1] | ((uint16_t)p[2] << 8)) == 1900u, "RX maxcheck");
     CHECK((uint16_t)(p[3] | ((uint16_t)p[4] << 8)) == 1500u, "RX midrc");
@@ -374,13 +374,13 @@ static void test_rc_tuning(void)
     publish(false, 0u);
     CHECK(request_v1(111u, NULL, 0u), "RC_TUNING sin respuesta");
     const uint8_t *p = reply_v1(111u, &len, &err);
-    CHECK(!err && len == 23u, "RC_TUNING len=%u", len);
+    CHECK(!err && len == 24u, "RC_TUNING len=%u", len);
     CHECK(p[6] == 50u && p[7] == 0u, "thrMid/thrExpo = %u/%u", p[6], p[7]);
     for (int axis = 0; axis < 3; ++axis) {
         const uint16_t lim = (uint16_t)(p[16 + 2 * axis] | (p[17 + 2 * axis] << 8));
         CHECK(lim == 1998u, "rate_limit[%d]=%u", axis, lim);
     }
-    CHECK(p[22] == 0u, "rates_type");
+    CHECK(p[22] == 0u && p[23] == 0u, "rates_type/throttle_HOVER");
 }
 
 static void test_set_rc_tuning_limits(void)
