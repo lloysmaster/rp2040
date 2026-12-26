@@ -715,32 +715,32 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             if (msp_usb_take_tuning_config(msp_tuning_update)) {
                 tuning_config_taken = true;
                 if (!esc_armed) {
-                attitude_msp_tuning_config_t tuning = {0};
-                tuning.iterm_relax_mask = msp_tuning_update[1];
-                tuning.iterm_relax_rate_dhz =
-                    (uint16_t)(msp_tuning_update[2] |
-                    ((uint16_t)msp_tuning_update[3] << 8));
-                for (uint8_t axis = 0u; axis < 3u; ++axis) {
-                    const uint8_t offset = (uint8_t)(4u + axis * 4u);
-                    tuning.ff_gain_milli[axis] =
-                        (uint16_t)(msp_tuning_update[offset] |
-                        ((uint16_t)msp_tuning_update[offset + 1u] << 8));
-                    tuning.ff_limit[axis] =
-                        (uint16_t)(msp_tuning_update[offset + 2u] |
-                        ((uint16_t)msp_tuning_update[offset + 3u] << 8));
-                }
-                tuning.anti_gravity_enabled = msp_tuning_update[16] != 0u;
-                tuning.anti_gravity_throttle_delta =
-                    (uint16_t)(msp_tuning_update[17] |
-                    ((uint16_t)msp_tuning_update[18] << 8));
-                tuning.anti_gravity_boost_milli =
-                    (uint16_t)(msp_tuning_update[19] |
-                    ((uint16_t)msp_tuning_update[20] << 8));
-                tuning.anti_gravity_decay_ms =
-                    (uint16_t)(msp_tuning_update[21] |
-                    ((uint16_t)msp_tuning_update[22] << 8));
-                /* One complete candidate: Core 0 validates and applies it once. */
-                (void)attitude_set_msp_tuning_config(&tuning);
+                    attitude_msp_tuning_config_t tuning = {0};
+                    tuning.iterm_relax_mask = msp_tuning_update[1];
+                    tuning.iterm_relax_rate_dhz =
+                        (uint16_t)(msp_tuning_update[2] |
+                        ((uint16_t)msp_tuning_update[3] << 8));
+                    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                        const uint8_t offset = (uint8_t)(4u + axis * 4u);
+                        tuning.ff_gain_milli[axis] =
+                            (uint16_t)(msp_tuning_update[offset] |
+                            ((uint16_t)msp_tuning_update[offset + 1u] << 8));
+                        tuning.ff_limit[axis] =
+                            (uint16_t)(msp_tuning_update[offset + 2u] |
+                            ((uint16_t)msp_tuning_update[offset + 3u] << 8));
+                    }
+                    tuning.anti_gravity_enabled = msp_tuning_update[16] != 0u;
+                    tuning.anti_gravity_throttle_delta =
+                        (uint16_t)(msp_tuning_update[17] |
+                        ((uint16_t)msp_tuning_update[18] << 8));
+                    tuning.anti_gravity_boost_milli =
+                        (uint16_t)(msp_tuning_update[19] |
+                        ((uint16_t)msp_tuning_update[20] << 8));
+                    tuning.anti_gravity_decay_ms =
+                        (uint16_t)(msp_tuning_update[21] |
+                        ((uint16_t)msp_tuning_update[22] << 8));
+                    /* One complete candidate: Core 0 validates and applies it once. */
+                    (void)attitude_set_msp_tuning_config(&tuning);
                 }
             }
     
