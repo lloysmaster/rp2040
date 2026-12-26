@@ -764,7 +764,7 @@ static void test_pid_tuning_read_commands(void)
 
     CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG sin respuesta");
     p = reply_v1(131u, &len, &err);
-    CHECK(!err && len == 10u, "MOTOR_CONFIG len=%u", len);
+    CHECK(!err && len == 12u, "MOTOR_CONFIG len=%u", len);
     CHECK((uint16_t)(p[0] | ((uint16_t)p[1] << 8)) == 1000u,
           "MOTOR_CONFIG minthrottle legacy");
     CHECK((uint16_t)(p[2] | ((uint16_t)p[3] << 8)) == 2000u,
@@ -775,6 +775,8 @@ static void test_pid_tuning_read_commands(void)
           "MOTOR_CONFIG motor count/poles");
     CHECK(p[8] == (DSHOT_BIDIRECTIONAL ? 1u : 0u) && p[9] == 0u,
           "MOTOR_CONFIG telemetry/ESC sensor");
+    CHECK(p[10] == 0u && p[11] == 0u,
+          "MOTOR_CONFIG motor KV unavailable");
 
     CHECK(request_v1(140u, NULL, 0u), "SIMPLIFIED_TUNING sin respuesta");
     p = reply_v1(140u, &len, &err);
