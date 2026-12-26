@@ -134,7 +134,7 @@ No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el f
 
 ## Pruebas de PC
 
-`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición y presencia de sensores independiente de `imu_healthy`, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, `FILTER_CONFIG`, las lecturas `PID_ADVANCED` (F por eje e I-term Relax), `FEATURE_CONFIG` (Airmode/Anti-Gravity), `ADVANCED_CONFIG`, `MOTOR_CONFIG` API 1.49, `RAW_GPS` API 1.49, `PITOT` API 1.49, `SIMPLIFIED_TUNING` y las extensiones MSP2 `0x300B`/`0xF00C`/`0x3013`, incluyendo aceptación/rechazo del setter privado de FF/I-term Relax, y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX`, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING` y su setter `204`, `SET_PID(202)`, `SET_PID_ADVANCED(95)`, lecturas `PID_ADVANCED`, `FILTER_CONFIG`, `FEATURE_CONFIG`, `ADVANCED_CONFIG`, `MOTOR_CONFIG` API 1.49, `RAW_GPS`, `PITOT`, `SIMPLIFIED_TUNING` y extensiones MSP2 `0x300B`/`0xF00C`/`0x3013`/`0x3014`; también comprueba los límites y la composición de un único mailbox avanzado de 23 bytes para FF/I-term Relax/Anti-Gravity, además de `prearm_flags()` frente a `prearm_check()`):
 
 ```
 gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
@@ -335,7 +335,7 @@ Las respuestas de `ANALOG(110)`, `VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `
 
 ## Pruebas de PC
 
-`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX` con cada motivo de inhibición, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING`, `FILTER_CONFIG`, extensiones MSP2 `0x300B`/`0xF00C` y que `prearm_flags()` sea nulo exactamente cuando `prearm_check()` devuelve `PREARM_NONE`):
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba las consultas y setters PID/Rates/advanced tuning, los límites de FF/I-term Relax/Anti-Gravity, la composición del mailbox avanzado único de 23 bytes, CRC/resincronización y los estados de prearm.
 
 ```
 gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \\
