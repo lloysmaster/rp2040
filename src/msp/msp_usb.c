@@ -1427,8 +1427,11 @@ static void on_msp_request(void *context,
              * flags U8 (bit0 anti-gravity enabled), configured AG boost U16
              * milli, decay U16 ms. Three axis records: FF gain U16 milli,
              * FF cap U16, I-term-relax enabled U8, threshold U16 in 0.1 rad/s,
-             * current I gain multiplier U16 milli. */
-            uint8_t status[35] = {1u, 0u};
+             * current I gain multiplier U16 milli. Bytes 35..43 append the
+             * exact nine legacy MSP_PID P/I/D bytes from the published Core 0
+             * snapshot, so Configurator readback can be diagnosed independently
+             * of the floating-point PID values. */
+            uint8_t status[44] = {1u, 0u};
             if (latest_snapshot_valid) {
                 status[1] = latest_snapshot.anti_gravity_enabled ? 1u : 0u;
                 status[2] = (uint8_t)latest_snapshot.anti_gravity_config_boost_milli;
@@ -1438,6 +1441,8 @@ static void on_msp_request(void *context,
                 /* Appended to schema v1 for backward-compatible AG threshold readback. */
                 status[33] = (uint8_t)latest_snapshot.anti_gravity_throttle_delta;
                 status[34] = (uint8_t)(latest_snapshot.anti_gravity_throttle_delta >> 8);
+                memcpy(&status[35], latest_snapshot.pid_legacy,
+                       sizeof(latest_snapshot.pid_legacy));
                 for (uint8_t axis = 0u; axis < 3u; ++axis) {
                     const uint8_t offset = (uint8_t)(6u + axis * 9u);
                     const uint16_t values[4] = {
