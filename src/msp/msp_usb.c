@@ -1827,8 +1827,8 @@ static void on_msp_request(void *context,
                 ? requested_ag_boost : latest_snapshot.anti_gravity_config_boost_milli;
             const uint16_t relax_rate = latest_snapshot.pid_iterm_relax_rate_dhz[0];
             candidate[0] = 1u;
-            candidate[1] = payload[27] == 1u ? 0x03u :
-                           (payload[27] == 2u ? 0x07u : 0u);
+            candidate[1] = valid && payload[27] == 1u ? 0x03u :
+                           (valid && payload[27] == 2u ? 0x07u : 0u);
             candidate[2] = (uint8_t)relax_rate;
             candidate[3] = (uint8_t)(relax_rate >> 8);
             const uint16_t max_cap[3] = {
