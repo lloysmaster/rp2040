@@ -99,24 +99,22 @@ static inline bool fc_anti_gravity_config_valid(uint16_t throttle_delta,
            decay_ms <= FC_ANTI_GRAVITY_DECAY_MAX_MS;
 }
 
-/* Engineering PID limits shared by the CRSF setter and controller. */
-#define FC_PID_KP_MAX                       250.0f
-#define FC_PID_KI_MAX                       150.0f
-#define FC_PID_KD_MAX                        90.0f
+/* Feedforward has its own engineering range; P/I/D are not capped
+ * against the reference flight configuration. Their safety contract is
+ * finite, non-negative values plus parameter-specific quantization. */
 #define FC_PID_KFF_MAX                        5.0f
+
+/* Internal coefficient resolution. P/I use quarter steps; D uses 0.001. */
+#define FC_PID_PI_STEP                        0.25f
+#define FC_PID_D_STEP                         0.001f
 
 /* FF output caps are controller/axis-specific, not protocol maxima. */
 #define FC_ROLL_MAX_FF                      200.0f
 #define FC_PITCH_MAX_FF                     200.0f
 #define FC_YAW_MAX_FF                       120.0f
 
-/* Betaflight MSPv1 SET_PID mapping currently used by Core 0. This is
- * intentionally distinct from the CRSF engineering range for D. */
-#define FC_MSP_PID_P_MAX                    FC_PID_KP_MAX
-#define FC_MSP_PID_I_MAX                    FC_PID_KI_MAX
-#define FC_MSP_PID_D_MAX                      1.0f
-
-/* Legacy MSP_SET_PID coefficients are unsigned bytes by protocol definition. */
+/* MSPv1 exposes P/I as integer units and D as thousandths in an U8. */
+#define FC_MSP_PID_D_SCALE                  1000.0f
 #define FC_MSP_PID_COEFFICIENT_MIN             0u
 #define FC_MSP_PID_COEFFICIENT_MAX           255u
 
