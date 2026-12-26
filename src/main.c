@@ -706,9 +706,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                     const uint8_t i = msp_pid_update[offset + 1u];
                     const uint8_t d = msp_pid_update[offset + 2u];
                     pid_apply_result[axis] = attitude_set_pid(axis,
-                        fc_msp_pid_decode_u8(p, FC_MSP_PID_P_MAX),
-                        fc_msp_pid_decode_u8(i, FC_MSP_PID_I_MAX),
-                        fc_msp_pid_decode_u8(d, FC_MSP_PID_D_MAX),
+                        fc_msp_pid_decode_pi_u8(p),
+                        fc_msp_pid_decode_pi_u8(i),
+                        fc_msp_pid_decode_d_u8(d),
                         kff);
                 }
                 uint8_t pid_readback[9] = {0u};
@@ -716,9 +716,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                     float kp = 0.0f, ki = 0.0f, kd = 0.0f;
                     (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
                     const uint8_t offset = (uint8_t)(axis * 3u);
-                    (void)fc_msp_pid_encode_u8(kp, FC_MSP_PID_P_MAX, &pid_readback[offset]);
-                    (void)fc_msp_pid_encode_u8(ki, FC_MSP_PID_I_MAX, &pid_readback[offset + 1u]);
-                    (void)fc_msp_pid_encode_u8(kd, FC_MSP_PID_D_MAX, &pid_readback[offset + 2u]);
+                    pid_readback[offset] = fc_msp_pid_encode_pi_u8(kp);
+                    pid_readback[offset + 1u] = fc_msp_pid_encode_pi_u8(ki);
+                    pid_readback[offset + 2u] = fc_msp_pid_encode_d_u8(kd);
                 }
                 msp_usb_publish_pid_diag(pid_apply_result, pid_readback);
             }
@@ -1561,12 +1561,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             float kp = 0.0f, ki = 0.0f, kd = 0.0f;
             (void)attitude_get_pid(axis, &kp, &ki, &kd, NULL);
             const uint8_t offset = (uint8_t)(axis * 3u);
-            (void)fc_msp_pid_encode_u8(kp, FC_MSP_PID_P_MAX,
-                                       &msp_snapshot.pid_legacy[offset]);
-            (void)fc_msp_pid_encode_u8(ki, FC_MSP_PID_I_MAX,
-                                       &msp_snapshot.pid_legacy[offset + 1u]);
-            (void)fc_msp_pid_encode_u8(kd, FC_MSP_PID_D_MAX,
-                                       &msp_snapshot.pid_legacy[offset + 2u]);
+            msp_snapshot.pid_legacy[offset] = fc_msp_pid_encode_pi_u8(kp);
+            msp_snapshot.pid_legacy[offset + 1u] = fc_msp_pid_encode_pi_u8(ki);
+            msp_snapshot.pid_legacy[offset + 2u] = fc_msp_pid_encode_d_u8(kd);
         }
         msp_usb_publish_snapshot(&msp_snapshot);
 
