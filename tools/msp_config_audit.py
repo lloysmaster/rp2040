@@ -6,11 +6,11 @@ Install:
     python -m pip install pyserial
 
 Examples:
-    python tools/msp_config_audit.py --port COM6
-    python tools/msp_config_audit.py --port COM6 --set-v1 202:HEX_PAYLOAD
-    python tools/msp_config_audit.py --port COM6 --set-v1 204:HEX_PAYLOAD
-    python tools/msp_config_audit.py --port COM6 --set-v2 0x3013:HEX_PAYLOAD
-    python tools/msp_config_audit.py --port COM6 --set-v2 0x3014:HEX_PAYLOAD
+    python tools/msp_config_audit.py                 # autodetect RP2040 MSP port
+    python tools/msp_config_audit.py --list-ports     # list serial ports
+    python tools/msp_config_audit.py --port COM6      # select manually if needed
+    python tools/msp_config_audit.py --set-v1 202:HEX_PAYLOAD
+    python tools/msp_config_audit.py --set-v2 0x3013:HEX_PAYLOAD
 
 The setter payload is supplied as hexadecimal exactly as transmitted on MSP.
 This tool does not guess Betaflight scales or silently rewrite payloads.
@@ -23,6 +23,8 @@ import argparse
 import sys
 import time
 from dataclasses import dataclass
+
+from serial.tools import list_ports
 
 try:
     import serial
@@ -169,6 +171,50 @@ def transact(port: serial.Serial, version: int, command: int,
     return frame
 
 
+def describe_ports() -> list:
+    ports = sorted(list_ports.comports(), key=lambda item: item.device)
+    if not ports:
+        print("No se encontraron puertos serie.")
+    else:
+        print("Puertos serie detectados:")
+        for item in ports:
+            hwid = item.hwid or "sin identificadores USB"
+            description = item.description or "sin descripción"
+            print(f"  {item.device}: {description} [{hwid}]")
+    return ports
+
+
+def autodetect_port(baud: int, timeout: float) -> str:
+    """Find the unique serial port that answers the RP2040 audit MSP command."""
+    candidates = describe_ports()
+    responsive = []
+    probe_timeout = min(max(timeout, 0.25), 0.8)
+    for item in candidates:
+        try:
+            with serial.Serial(item.device, baud, timeout=0.05,
+                               write_timeout=probe_timeout) as candidate:
+                time.sleep(0.12)
+                frame = transact(candidate, 2, CMD_AUDIT, timeout=probe_timeout)
+                decode_audit(frame.payload)
+                responsive.append(item.device)
+                print(f"  MSP RP2040 detectado en {item.device}")
+        except (OSError, serial.SerialException, TimeoutError, ValueError,
+                RuntimeError) as exc:
+            print(f"  {item.device}: sin respuesta MSP compatible ({exc})")
+    if not responsive:
+        raise RuntimeError(
+            "No se encontró ningún puerto que responda al comando MSP2 "
+            "CONFIG_AUDIT (0xF00E). Verifique conexión, firmware y permisos."
+        )
+    if len(responsive) > 1:
+        raise RuntimeError(
+            "Más de un puerto respondió como RP2040 MSP: "
+            + ", ".join(responsive)
+            + ". Seleccione uno con --port."
+        )
+    return responsive[0]
+
+
 def u16(data: bytes, offset: int) -> int:
     return data[offset] | (data[offset + 1] << 8)
 
@@ -257,7 +303,8 @@ def print_audit(label: str, audit: dict) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Auditor MSP de configuración runtime/RAM RP2040")
-    parser.add_argument("--port", required=True, help="Puerto serie, por ejemplo COM6 o /dev/ttyACM0")
+    parser.add_argument("--port", default="auto", help="Puerto serie; por defecto auto (detecta por respuesta MSP), o indique COM6 /dev/ttyACM0")
+    parser.add_argument("--list-ports", action="store_true", help="Listar puertos serie y salir")
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--timeout", type=float, default=1.5)
     parser.add_argument("--settle", type=float, default=0.35,
@@ -268,10 +315,16 @@ def main() -> int:
                         metavar="CMD:HEX", help="Enviar setter MSPv2; se puede repetir")
     args = parser.parse_args()
 
-    with serial.Serial(args.port, args.baud, timeout=0.1,
+    if args.list_ports:
+        describe_ports()
+        return 0
+
+    selected_port = autodetect_port(args.baud, args.timeout) if args.port.lower() == "auto" else args.port
+
+    with serial.Serial(selected_port, args.baud, timeout=0.1,
                        write_timeout=args.timeout) as port:
         time.sleep(0.15)
-        print(f"Conectado a {args.port} @ {args.baud}")
+        print(f"Conectado a {selected_port} @ {args.baud}")
 
         before_frame = transact(port, 2, CMD_AUDIT, timeout=args.timeout)
         before = decode_audit(before_frame.payload)
