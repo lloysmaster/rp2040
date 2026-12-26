@@ -164,12 +164,15 @@ void attitude_get_anti_gravity_config(bool *enabled, uint16_t *throttle_delta,
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) {
     if (axis > 2) return PID_STATUS_BAD_AXIS;
     if (!isfinite(kp) || !isfinite(ki) || !isfinite(kd) || !isfinite(kff) ||
-        kp < 0.0f || kp > FC_PID_KP_MAX ||
-        ki < 0.0f || ki > FC_PID_KI_MAX ||
-        kd < 0.0f || kd > FC_PID_KD_MAX ||
+        kp < 0.0f || ki < 0.0f || kd < 0.0f ||
         kff < 0.0f || kff > FC_PID_KFF_MAX) {
         return PID_STATUS_BAD_RANGE;
     }
+
+    /* Quantize once at configuration time, never in the 2 kHz PID path. */
+    kp = floorf(kp / FC_PID_PI_STEP + 0.5f) * FC_PID_PI_STEP;
+    ki = floorf(ki / FC_PID_PI_STEP + 0.5f) * FC_PID_PI_STEP;
+    kd = floorf(kd / FC_PID_D_STEP + 0.5f) * FC_PID_D_STEP;
     ff_gain[axis] = kff;
     // Mismos límites que en attitude_init(); pid_init además resetea el integrador
     switch (axis) {
