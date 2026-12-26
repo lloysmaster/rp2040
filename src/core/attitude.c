@@ -129,6 +129,18 @@ static float __not_in_flash_func(q16_to_float)(q16_16 value) {
     return (float)value / 65536.0f;
 }
 
+void attitude_set_mixer_saturation(uint8_t saturation_mask) {
+    const int8_t roll_dir = (saturation_mask & MIXER_SAT_ROLL_POS) ? 1 :
+                            ((saturation_mask & MIXER_SAT_ROLL_NEG) ? -1 : 0);
+    const int8_t pitch_dir = (saturation_mask & MIXER_SAT_PITCH_POS) ? 1 :
+                             ((saturation_mask & MIXER_SAT_PITCH_NEG) ? -1 : 0);
+    const int8_t yaw_dir = (saturation_mask & MIXER_SAT_YAW_POS) ? 1 :
+                           ((saturation_mask & MIXER_SAT_YAW_NEG) ? -1 : 0);
+    pid_set_mixer_saturation(&roll_pid, roll_dir);
+    pid_set_mixer_saturation(&pitch_pid, pitch_dir);
+    pid_set_mixer_saturation(&yaw_pid, yaw_dir);
+}
+
 void attitude_reset_pids(void) {
     pid_reset(&roll_pid);
     pid_reset(&pitch_pid);
@@ -901,7 +913,7 @@ void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad) {
 void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_16 gyro[3],
                     attitude_cmd_t *output, float dt_s) {
     if (!attitude_ready || rc_data == NULL || gyro == NULL || output == NULL ||
-        dt_s <= 0.0f) {
+        !isfinite(dt_s) || dt_s <= 0.0f) {
         return;
     }
 
@@ -980,7 +992,12 @@ if (runtime_anti_gravity_enabled) {
     }
 
     /* One reciprocal per control sample, shared by all three D terms. */
-    const float d_scale_hz = 1.0f / dt_s;
+    float d_scale_hz = 1.0f / dt_s;
+    /* A timestamp interval below half the nominal period must not amplify
+     * one-sample gyro differences without bound. Longer real intervals keep
+     * their measured scale; the integrator still uses the actual dt. */
+    const float d_scale_max_hz = (float)LOOP_FREQ_HZ * 2.0f;
+    if (d_scale_hz > d_scale_max_hz) d_scale_hz = d_scale_max_hz;
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_DIAG_ATTITUDE_ENABLED
     const uint32_t pid_start_us = time_us_32();
 #endif
