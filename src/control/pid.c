@@ -85,6 +85,13 @@ void pid_set_mixer_saturation(pid_t *pid, int8_t direction) {
     pid->mixer_saturation_direction = direction;
 }
 
+float pid_limit_d_scale_hz(float dt_s) {
+    if (!isfinite(dt_s) || dt_s <= 0.0f) return 0.0f;
+    float scale_hz = 1.0f / dt_s;
+    const float max_scale_hz = (float)LOOP_FREQ_HZ * 2.0f;
+    if (scale_hz > max_scale_hz) scale_hz = max_scale_hz;
+    return scale_hz;
+}
 void pid_reset_derivative_state(pid_t *pid) {
     if (pid == NULL) return;
     pid->d_lpf[0].y = 0;
