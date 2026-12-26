@@ -1469,8 +1469,10 @@ static void on_msp_request(void *context,
                 /* Appended to schema v1 for backward-compatible AG threshold readback. */
                 status[33] = (uint8_t)latest_snapshot.anti_gravity_throttle_delta;
                 status[34] = (uint8_t)(latest_snapshot.anti_gravity_throttle_delta >> 8);
-                memcpy(&status[35], latest_snapshot.pid_legacy,
-                       sizeof(latest_snapshot.pid_legacy));
+                /* The private status schema reserves nine bytes here for
+                 * the three primary axes (roll, pitch, yaw), not all five
+                 * MSP_PID entries in the 15-byte legacy array. */
+                memcpy(&status[35], latest_snapshot.pid_legacy, 9u);
                 for (uint8_t axis = 0u; axis < 3u; ++axis) {
                     const uint8_t offset = (uint8_t)(6u + axis * 9u);
                     const uint16_t values[4] = {
