@@ -50,8 +50,11 @@
 | ACC_TRIM | 240 | Dos trims de acelerómetro (pitch, roll) en cero; no hay ajuste de trim implementado |
 | SENSOR_CONFIG | 96 | 5 bytes API 1.47; añade selector óptico (NONE) |
 | MSP2_SENSOR_CONFIG_ACTIVE | 0x300A | 6 bytes API 1.47; informa MPU6500/MPU9250 y acelerómetro según WHO_AM_I; barómetro, magnetómetro y rangefinder como no disponibles |
+| MSP2_MCU_INFO | 0x300C | Nombre de MCU `RP2040`; identificador genérico desconocido |
+| MSP2_GYRO_SENSOR_ACTIVE | 0x300D | Cantidad e ID del gyro detectado (MPU6500/MPU9250) |
 | MSP2_RP2040_FILTER_STATUS | 0x300B | Extensión propia, 17 bytes; estado por eje del Dynamic Notch SDFT: activo, frecuencia candidata y frecuencia central en décimas de Hz |
 | MSP2_RP2040_PID_STATUS | 0xF00C | Extensión privada, 44 bytes; Feedforward por eje, límite FF, estado/umbral I-term Relax y multiplicador I actual; Anti-Gravity habilitado, ganancia configurada y decaimiento |
+| MSP2_RP2040_SET_MOTOR_DIRECTION | 0xF00D | Extensión privada heredada; reubicada para liberar el ID estándar `MSP2_GYRO_SENSOR_ACTIVE` |
 | MSP2_COMMON_SERIAL_CONFIG | 0x1009 | Lista USB VCP (MSP) y UART0 (CRSF RX); UART1/GPS no se anuncia porque no está inicializado; respuesta USB confirmada; no implementa SET_SERIAL_CONFIG |
 | MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
