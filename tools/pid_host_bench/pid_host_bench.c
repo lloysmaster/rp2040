@@ -89,7 +89,7 @@ static uint32_t next_u32(void)
     return x;
 }
 
-static int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi)
+static int32_t host_clamp_i32(int32_t v, int32_t lo, int32_t hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
 }
@@ -136,7 +136,7 @@ static void make_inputs(unsigned pattern, uint32_t n, unsigned axis,
         break;
     }
 
-    m_q = clamp_i32(m_q, -1310720, 1310720); /* +/-20 rad/s */
+    m_q = host_clamp_i32(m_q, -1310720, 1310720); /* +/-20 rad/s */
     *measurement_q = (q16_16)m_q;
     *measurement = (float)m_q * (1.0f / 65536.0f);
     *setpoint = (float)sp_milli * 0.001f;
