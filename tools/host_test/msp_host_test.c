@@ -167,6 +167,46 @@ static void test_parser_basic(void)
           host_tx[12] == 0xFFu && host_tx[13] == 0xFFu,
           "MSP2_SENSOR_CONFIG_ACTIVE MPU6500 enum values");
 
+    /* MSP_STATUS sensor bits describe detected hardware, not transient health.
+     * This reproduces the case where the MPU is present but imu_healthy is false. */
+    gyro_snap.imu_healthy = false;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v1(101u, NULL, 0u), "STATUS sensor flags sin respuesta");
+    uint8_t status_len; bool status_err;
+    const uint8_t *status_payload = reply_v1(101u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 24u, "STATUS sensor flags len=%u err=%d",
+          status_len, status_err);
+    CHECK(status_payload[4] == 0x21u && status_payload[5] == 0u,
+          "STATUS debe anunciar ACC+GYRO detectados aunque imu_healthy=false: 0x%02x%02x",
+          status_payload[5], status_payload[4]);
+
+    /* Legacy IMU and attitude replies must preserve signed little-endian values. */
+    gyro_snap.raw_imu[0] = -512;
+    gyro_snap.raw_imu[1] = 256;
+    gyro_snap.raw_imu[3] = -90;
+    gyro_snap.attitude_roll_decideg = -123;
+    gyro_snap.attitude_pitch_decideg = 456;
+    gyro_snap.attitude_yaw_deg = 270;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v1(102u, NULL, 0u), "RAW_IMU sin respuesta");
+    const uint8_t *raw_payload = reply_v1(102u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 18u, "RAW_IMU len=%u err=%d",
+          status_len, status_err);
+    CHECK(raw_payload[0] == 0x00u && raw_payload[1] == 0xFEu &&
+          raw_payload[2] == 0x00u && raw_payload[3] == 0x01u &&
+          raw_payload[6] == 0xA6u && raw_payload[7] == 0xFFu,
+          "RAW_IMU signed values/LE incorrect");
+    CHECK(request_v1(108u, NULL, 0u), "ATTITUDE sin respuesta");
+    const uint8_t *att_payload = reply_v1(108u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 6u, "ATTITUDE len=%u err=%d",
+          status_len, status_err);
+    CHECK(att_payload[0] == 0x85u && att_payload[1] == 0xFFu &&
+          att_payload[2] == 0xC8u && att_payload[3] == 0x01u &&
+          att_payload[4] == 0x0Eu && att_payload[5] == 0x01u,
+          "ATTITUDE signed values/LE incorrect");
+
     /* API 1.47 MSPv1 response extensions. */
     CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
     uint8_t v1_len; bool v1_err;
