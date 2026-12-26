@@ -131,12 +131,21 @@ void __not_in_flash_func(mixer_mix)(const attitude_cmd_t *attitude, mixer_output
     // Cada término motor es entero; tolerar el pequeño residuo de redondeo
     // de la escala RP antes de declarar pérdida efectiva de autoridad.
     const int32_t projection_deadband = 4;
-    if (lost_roll > projection_deadband) saturation_mask |= MIXER_SAT_ROLL_POS;
-    else if (lost_roll < -projection_deadband) saturation_mask |= MIXER_SAT_ROLL_NEG;
-    if (lost_pitch > projection_deadband) saturation_mask |= MIXER_SAT_PITCH_POS;
-    else if (lost_pitch < -projection_deadband) saturation_mask |= MIXER_SAT_PITCH_NEG;
-    if (lost_yaw > projection_deadband) saturation_mask |= MIXER_SAT_YAW_POS;
-    else if (lost_yaw < -projection_deadband) saturation_mask |= MIXER_SAT_YAW_NEG;
+    // Solo declarar saturación si el eje tenía demanda en ese sentido y
+    // la proyección confirma que esa demanda no llegó a los motores. Esto
+    // evita atribuir a un eje pérdidas inducidas por la interacción de otros.
+    if (requested_roll > 0 && lost_roll > projection_deadband)
+        saturation_mask |= MIXER_SAT_ROLL_POS;
+    else if (requested_roll < 0 && lost_roll < -projection_deadband)
+        saturation_mask |= MIXER_SAT_ROLL_NEG;
+    if (requested_pitch > 0 && lost_pitch > projection_deadband)
+        saturation_mask |= MIXER_SAT_PITCH_POS;
+    else if (requested_pitch < 0 && lost_pitch < -projection_deadband)
+        saturation_mask |= MIXER_SAT_PITCH_NEG;
+    if (requested_yaw > 0 && lost_yaw > projection_deadband)
+        saturation_mask |= MIXER_SAT_YAW_POS;
+    else if (requested_yaw < 0 && lost_yaw < -projection_deadband)
+        saturation_mask |= MIXER_SAT_YAW_NEG;
 
     output->saturation_mask = saturation_mask;
 }
