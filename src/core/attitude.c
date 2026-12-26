@@ -141,6 +141,12 @@ void attitude_set_mixer_saturation(uint8_t saturation_mask) {
     pid_set_mixer_saturation(&yaw_pid, yaw_dir);
 }
 
+void attitude_reset_derivative_state(void) {
+    pid_reset_derivative_state(&roll_pid);
+    pid_reset_derivative_state(&pitch_pid);
+    pid_reset_derivative_state(&yaw_pid);
+}
+
 void attitude_reset_pids(void) {
     pid_reset(&roll_pid);
     pid_reset(&pitch_pid);
