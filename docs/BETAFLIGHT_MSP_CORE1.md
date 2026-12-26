@@ -97,7 +97,7 @@ Los cambios PID legacy y rates son volátiles y se pierden al reiniciar. La exte
 
 ## Motivos de inhibición de armado
 
-`MSP_STATUS` y `MSP_STATUS_EX` anuncian `ARMING_DISABLE_FLAGS_COUNT = 26` (Betaflight 4.5.2) y una máscara U32 con los motivos que el firmware realmente evalúa. Core 0 calcula `prearm_flags()` (`src/diag/prearm.h`, mismas condiciones que `prearm_check()`, pero todas a la vez) y las publica en el snapshot; Core 1 solo las traduce. Es cero si y solo si el armado no está bloqueado, y siempre cero estando armado o antes del primer snapshot.
+`MSP_STATUS` y `MSP_STATUS_EX` anuncian `ARMING_DISABLE_FLAGS_COUNT = 30` (Betaflight API 1.47) y una máscara U32 con los motivos que el firmware realmente evalúa. Core 0 calcula `prearm_flags()` (`src/diag/prearm.h`, mismas condiciones que `prearm_check()`, pero todas a la vez) y las publica en el snapshot; Core 1 solo las traduce. Es cero si y solo si el armado no está bloqueado, y siempre cero estando armado o antes del primer snapshot.
 
 | Motivo del firmware | Bit Betaflight |
 |---|---|
@@ -107,7 +107,7 @@ Los cambios PID legacy y rates son volátiles y se pierden al reiniciar. La exte
 | Calibración de sensores rechazada (`PREARM_CAL`) | `CALIBRATING` (12) |
 | ESC sin respuesta DShot bidireccional (`motor_check_silent`) | `DSHOT_TELEM` (20) |
 | `dshot_init()` falló (`PREARM_DSHOT`) | `MOTOR_PROTOCOL` (24) |
-| Switch alto sin haberlo visto bajo (`PREARM_SWITCH_HIGH`) | `ARM_SWITCH` (25) |
+| Switch alto sin haberlo visto bajo (`PREARM_SWITCH_HIGH`) | `ARM_SWITCH` (29) |
 
 No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el firmware no evalúa esas condiciones. Un fallo de arranque de motor tras armar (`motor_failed`) desarma pero no es una inhibición previa y no se exporta.
 
@@ -256,7 +256,7 @@ Se enviaron las 11 consultas únicas previstas. En la captura inicial, `VOLTAGE_
 
 | Comando | Trama recibida | Resultado |
 |---|---|---|
-| STATUS (101) | `24 4D 3E 18 65 F4 01 00 00 21 00 00 00 00 00 00 00 00 00 00 00 1A 04 00 00 00 00 00 00 B7` | 24 bytes; ciclo 500 us, sensores `0x0021`, flags de armado 0, 26 bits de inhibición y máscara `0x00000004`. XOR correcto. |
+| STATUS (101) | `24 4D 3E 18 65 F4 01 00 00 21 00 00 00 00 00 00 00 00 00 00 00 1A 04 00 00 00 00 00 00 B7` | 24 bytes; ciclo 500 us, sensores `0x0021`, flags de armado 0, 26 bits de inhibición y máscara `0x00000004` (captura histórica API 1.46). XOR correcto. |
 | STATUS_EX (150) | `24 4D 3E 18 96 F4 01 00 00 21 00 00 00 00 00 00 00 00 01 00 00 1A 04 00 00 00 00 00 00 45` | 24 bytes; coherente con STATUS; un perfil PID y perfil rates 0. XOR correcto. |
 | RAW_IMU (102) | `24 4D 3E 12 66 FD FF 06 00 FC FD 00 00 00 00 00 00 00 00 00 00 00 00 71` | 18 bytes; ACC `(-3, 6, -516)`, gyro y magnetómetro en cero. XOR correcto. |
 | RC (105) | `24 4D 3E 20 69 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 E8 03 49` | **Incompleta**: longitud declara 32 bytes, pero solo hay 30 bytes de payload (15 canales); tamaño total 36 en vez de 38. XOR calculado sobre lo capturado `A2`, recibido `49`. Repetir consulta; no clasificar como fallo de firmware. |
