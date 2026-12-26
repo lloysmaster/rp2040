@@ -274,7 +274,7 @@ static void test_arming_flags(void)
     snapshot_read_index = snapshot_write_index = 0;
 
     /* Sin snapshot: ningun motivo, pero la cantidad de bits ya es la de BF 4.5.2 */
-    CHECK(status_disable_flags(101u, &count) == 0u && count == 26u, "sin snapshot count=%u", count);
+    CHECK(status_disable_flags(101u, &count) == 0u && count == 30u, "sin snapshot count=%u", count);
 
     struct { uint32_t in; uint32_t out; const char *name; } t[] = {
         { 0u,                       0u,           "ninguno" },
@@ -284,16 +284,16 @@ static void test_arming_flags(void)
         { PREARM_FLAG_CAL,          1u << 12,     "CALIBRATING" },
         { PREARM_FLAG_ESC_SILENT,   1u << 20,     "DSHOT_TELEM" },
         { PREARM_FLAG_DSHOT,        1u << 24,     "MOTOR_PROTOCOL" },
-        { PREARM_FLAG_SWITCH_HIGH,  1u << 25,     "ARM_SWITCH" },
+        { PREARM_FLAG_SWITCH_HIGH,  1u << 29,     "ARM_SWITCH" },
         { PREARM_FLAG_NO_RC | PREARM_FLAG_CAL | PREARM_FLAG_SWITCH_HIGH,
-          (1u << 2) | (1u << 12) | (1u << 25), "combinado" },
+          (1u << 2) | (1u << 12) | (1u << 29), "combinado" },
     };
     for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); ++i) {
         publish(false, t[i].in);
         for (int k = 0; k < 2; ++k) {
             const uint8_t cmd = k ? 150u : 101u;   /* STATUS y STATUS_EX */
             const uint32_t got = status_disable_flags(cmd, &count);
-            CHECK(got == t[i].out && count == 26u, "%s cmd=%u: got 0x%08x esperado 0x%08x",
+            CHECK(got == t[i].out && count == 30u, "%s cmd=%u: got 0x%08x esperado 0x%08x",
                   t[i].name, cmd, got, t[i].out);
         }
     }
