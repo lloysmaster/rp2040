@@ -11,8 +11,10 @@ Examples:
     python tools/msp_config_audit.py --port COM6      # select manually if needed
     python tools/msp_config_audit.py --set-v1 202:HEX_PAYLOAD
     python tools/msp_config_audit.py --set-v2 0x3013:HEX_PAYLOAD
+    python tools/msp_config_audit.py --set-filter-config 120,250,100,500,130,420
 
 The setter payload is supplied as hexadecimal exactly as transmitted on MSP.
+The filter convenience option sends the RP2040 MSPv2 0x3016 extension.
 This tool does not guess Betaflight scales or silently rewrite payloads.
 It captures runtime readback before/after and cross-checks the composite
 RP2040 audit command against the standard/private readback commands.
