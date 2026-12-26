@@ -358,8 +358,9 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 #define YAW_MAX_I         100.0f
 
 
-// Proteccion en tierra: por debajo de este valor CRSF no se acumula el termino I.
-// Se conserva independiente de I-term Relax y se puede desactivar con 0.
+// Umbral de throttle bajo para la proteccion I-term en tierra (CRSF).
+// Con Airmode activo, el I-term se conserva despues de cruzar el umbral de
+// activacion; a throttle bajo solo se reinicia con roll/pitch centrados.
 #ifndef THROTTLE_I_RESET
 #define THROTTLE_I_RESET 250u
 #endif
@@ -368,6 +369,17 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 // de motores cuando hace falta; 0 = permite recortar las correcciones al minimo.
 #ifndef AIRMODE_ENABLED
 #define AIRMODE_ENABLED 1
+#endif
+// Airmode se considera activado tras superar este porcentaje del recorrido
+// CRSF de throttle, y permanece enclavado hasta desarmar.
+#ifndef AIRMODE_ACTIVATION_THROTTLE_PERCENT
+#define AIRMODE_ACTIVATION_THROTTLE_PERCENT 25u
+#endif
+#ifndef ITERM_GROUND_STICK_DEADBAND
+#define ITERM_GROUND_STICK_DEADBAND 25u
+#endif
+#if AIRMODE_ACTIVATION_THROTTLE_PERCENT > 100u
+#error "AIRMODE_ACTIVATION_THROTTLE_PERCENT debe estar entre 0 y 100"
 #endif
 
 // I-term Relax basado en setpoint: 0 = OFF, 1 = Roll/Pitch, 2 = Roll/Pitch/Yaw.
