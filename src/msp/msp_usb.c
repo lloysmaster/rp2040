@@ -120,6 +120,8 @@ static volatile uint32_t rate_update_pending;
 /* One complete FF/I-term Relax/Anti-Gravity candidate, applied atomically on Core 0. */
 static uint8_t tuning_config_mailbox[MSP_TUNING_CONFIG_SIZE];
 static volatile uint32_t tuning_config_pending;
+static uint8_t filter_config_mailbox[MSP_FILTER_CONFIG_SIZE];
+static volatile uint32_t filter_config_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
 static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
@@ -365,6 +367,25 @@ static bool tuning_config_matches_snapshot(const msp_snapshot_t *snapshot)
     return true;
 }
 
+static bool filter_config_matches_snapshot(const msp_snapshot_t *snapshot)
+{
+    if (snapshot == NULL || filter_config_mailbox[0] != 1u) return false;
+    const uint16_t expected[6] = {
+        (uint16_t)(filter_config_mailbox[1] | ((uint16_t)filter_config_mailbox[2] << 8)),
+        (uint16_t)(filter_config_mailbox[3] | ((uint16_t)filter_config_mailbox[4] << 8)),
+        (uint16_t)(filter_config_mailbox[5] | ((uint16_t)filter_config_mailbox[6] << 8)),
+        (uint16_t)(filter_config_mailbox[7] | ((uint16_t)filter_config_mailbox[8] << 8)),
+        (uint16_t)(filter_config_mailbox[9] | ((uint16_t)filter_config_mailbox[10] << 8)),
+        (uint16_t)(filter_config_mailbox[11] | ((uint16_t)filter_config_mailbox[12] << 8))
+    };
+    return snapshot->gyro_lpf1_hz == expected[0] &&
+           snapshot->gyro_lpf2_hz == expected[1] &&
+           snapshot->dterm_lpf_hz == expected[2] &&
+           snapshot->dynamic_notch_q_x100 == expected[3] &&
+           snapshot->dynamic_notch_min_hz == expected[4] &&
+           snapshot->dynamic_notch_max_hz == expected[5];
+}
+
 static void consume_snapshots(void)
 {
     uint32_t read_index = __atomic_load_n(&snapshot_read_index, __ATOMIC_RELAXED);
@@ -377,6 +398,10 @@ static void consume_snapshots(void)
         if (__atomic_load_n(&tuning_config_pending, __ATOMIC_ACQUIRE) == 4u &&
             tuning_config_matches_snapshot(&latest_snapshot)) {
             __atomic_store_n(&tuning_config_pending, 0u, __ATOMIC_RELEASE);
+        }
+        if (__atomic_load_n(&filter_config_pending, __ATOMIC_ACQUIRE) == 4u &&
+            filter_config_matches_snapshot(&latest_snapshot)) {
+            __atomic_store_n(&filter_config_pending, 0u, __ATOMIC_RELEASE);
         }
         ++read_index;
     }
@@ -2446,6 +2471,23 @@ void msp_usb_complete_tuning_config(bool applied)
     }
     /* Core 1 releases the slot only after a snapshot matches this full candidate. */
     __atomic_store_n(&tuning_config_pending, 4u, __ATOMIC_RELEASE);
+}
+
+bool msp_usb_take_filter_config(uint8_t values[MSP_FILTER_CONFIG_SIZE])
+{
+    uint32_t expected = 1u;
+    if (values == NULL ||
+        !__atomic_compare_exchange_n(&filter_config_pending, &expected, 3u,
+                                     false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+        return false;
+    }
+    memcpy(values, filter_config_mailbox, sizeof(filter_config_mailbox));
+    return true;
+}
+
+void msp_usb_complete_filter_config(bool applied)
+{
+    __atomic_store_n(&filter_config_pending, applied ? 4u : 0u, __ATOMIC_RELEASE);
 }
 
 void msp_usb_mark_pid_diag_consumed(void)
