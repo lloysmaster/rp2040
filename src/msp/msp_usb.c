@@ -116,10 +116,9 @@ static volatile uint8_t pid_diag_result[3];
 static volatile uint8_t pid_diag_readback[9];
 static uint8_t rate_update_mailbox[5]; /* rcRate, expo, roll/pitch/yaw superRate */
 static volatile uint32_t rate_update_pending;
-static uint8_t pid_tuning_mailbox[16];
-static volatile uint32_t pid_tuning_pending;
-static uint8_t anti_gravity_update_mailbox[8];
-static volatile uint32_t anti_gravity_update_pending;
+/* One complete FF/I-term Relax/Anti-Gravity candidate, applied atomically on Core 0. */
+static uint8_t tuning_config_mailbox[MSP_TUNING_CONFIG_SIZE];
+static volatile uint32_t tuning_config_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
 static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
@@ -1358,13 +1357,12 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP2_CMD_RP2040_SET_PID_TUNING: {
-            /* Private RP2040 MSPv2 schema v1 (16 bytes):
-             * [0] schema=1, [1] I-term-relax axis mask,
-             * [2..3] threshold in 0.1 rad/s,
-             * then three axis records [FF gain milli U16, FF cap U16].
-             * Only accepts a complete validated configuration while disarmed.
+            /* Private schema v1 (16 bytes): relax mask/threshold and per-axis FF gain/cap.
+             * Expand it with the currently active Anti-Gravity fields into the
+             * single 23-byte Core-0 tuning mailbox.
              */
             uint32_t expected = 0u;
+            uint8_t candidate[MSP_TUNING_CONFIG_SIZE] = {0u};
             bool valid = version == MSP_PROTOCOL_V2 && payload != NULL &&
                          payload_len == 16u && payload[0] == 1u &&
                          (payload[1] & 0xF8u) == 0u &&
@@ -1373,13 +1371,9 @@ static void on_msp_request(void *context,
                 ? (uint16_t)(payload[2] | ((uint16_t)payload[3] << 8)) : 0u;
             if (threshold < FC_PID_ITERM_RELAX_RATE_MIN_DHZ ||
                 threshold > FC_PID_ITERM_RELAX_RATE_MAX_DHZ) valid = false;
-            const uint16_t max_gain[3] = {
-                (uint16_t)FC_PID_FF_GAIN_MAX_MILLI,
-                (uint16_t)FC_PID_FF_GAIN_MAX_MILLI,
-                (uint16_t)FC_PID_FF_GAIN_MAX_MILLI
-            };
             const uint16_t max_cap[3] = {
-                (uint16_t)FC_ROLL_MAX_FF, (uint16_t)FC_PITCH_MAX_FF, (uint16_t)FC_YAW_MAX_FF
+                (uint16_t)FC_ROLL_MAX_FF, (uint16_t)FC_PITCH_MAX_FF,
+                (uint16_t)FC_YAW_MAX_FF
             };
             for (uint8_t axis = 0u; axis < 3u && valid; ++axis) {
                 const uint8_t offset = (uint8_t)(4u + axis * 4u);
@@ -1387,44 +1381,90 @@ static void on_msp_request(void *context,
                     ((uint16_t)payload[offset + 1u] << 8));
                 const uint16_t cap = (uint16_t)(payload[offset + 2u] |
                     ((uint16_t)payload[offset + 3u] << 8));
-                if (gain > max_gain[axis] || cap == 0u || cap > max_cap[axis]) valid = false;
+                if (gain > (uint16_t)FC_PID_FF_GAIN_MAX_MILLI ||
+                    cap == 0u || cap > max_cap[axis]) valid = false;
+            }
+            if (valid) {
+                valid = fc_anti_gravity_config_valid(
+                    latest_snapshot.anti_gravity_throttle_delta,
+                    latest_snapshot.anti_gravity_config_boost_milli,
+                    latest_snapshot.anti_gravity_decay_ms);
             }
             if (!valid ||
-                !__atomic_compare_exchange_n(&pid_tuning_pending, &expected, 2u,
+                !__atomic_compare_exchange_n(&tuning_config_pending, &expected, 2u,
                                              false, __ATOMIC_ACQUIRE,
                                              __ATOMIC_RELAXED)) {
                 send_response(version, command, NULL, 0u, true);
                 break;
             }
-            memcpy(pid_tuning_mailbox, payload, sizeof(pid_tuning_mailbox));
-            __atomic_store_n(&pid_tuning_pending, 1u, __ATOMIC_RELEASE);
+            candidate[0] = 1u;
+            memcpy(&candidate[1], &payload[1], 15u);
+            candidate[16] = latest_snapshot.anti_gravity_enabled ? 1u : 0u;
+            candidate[17] = (uint8_t)latest_snapshot.anti_gravity_throttle_delta;
+            candidate[18] = (uint8_t)(latest_snapshot.anti_gravity_throttle_delta >> 8);
+            candidate[19] = (uint8_t)latest_snapshot.anti_gravity_config_boost_milli;
+            candidate[20] = (uint8_t)(latest_snapshot.anti_gravity_config_boost_milli >> 8);
+            candidate[21] = (uint8_t)latest_snapshot.anti_gravity_decay_ms;
+            candidate[22] = (uint8_t)(latest_snapshot.anti_gravity_decay_ms >> 8);
+            memcpy(tuning_config_mailbox, candidate, sizeof(candidate));
+            __atomic_store_n(&tuning_config_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
             break;
         }
         case MSP2_CMD_RP2040_SET_ANTI_GRAVITY: {
-            /* Private RP2040 MSPv2 schema v1 (8 bytes):
-             * schema U8, enabled U8, throttle delta U16 PWM, boost U16 milli,
-             * decay U16 ms. Entire block is validated before it enters Core-0 mailbox.
+            /* Private schema v1 (8 bytes): replace Anti-Gravity fields in a
+             * complete candidate, preserving active FF and I-term Relax.
              */
             uint32_t expected = 0u;
+            uint8_t candidate[MSP_TUNING_CONFIG_SIZE] = {0u};
             const uint16_t delta = (payload_len == 8u && payload != NULL)
                 ? (uint16_t)(payload[2] | ((uint16_t)payload[3] << 8)) : 0u;
             const uint16_t boost = (payload_len == 8u && payload != NULL)
                 ? (uint16_t)(payload[4] | ((uint16_t)payload[5] << 8)) : 0u;
             const uint16_t decay = (payload_len == 8u && payload != NULL)
                 ? (uint16_t)(payload[6] | ((uint16_t)payload[7] << 8)) : 0u;
-            const bool valid = version == MSP_PROTOCOL_V2 && payload != NULL &&
+            bool valid = version == MSP_PROTOCOL_V2 && payload != NULL &&
                 payload_len == 8u && payload[0] == 1u && payload[1] <= 1u &&
                 latest_snapshot_valid && !latest_snapshot.armed &&
-                fc_anti_gravity_config_valid(delta, boost, decay);
+                fc_anti_gravity_config_valid(delta, boost, decay) &&
+                (latest_snapshot.pid_iterm_relax_mask & 0xF8u) == 0u &&
+                latest_snapshot.pid_iterm_relax_rate_dhz[0] >= FC_PID_ITERM_RELAX_RATE_MIN_DHZ &&
+                latest_snapshot.pid_iterm_relax_rate_dhz[0] <= FC_PID_ITERM_RELAX_RATE_MAX_DHZ;
+            const uint16_t max_cap[3] = {
+                (uint16_t)FC_ROLL_MAX_FF, (uint16_t)FC_PITCH_MAX_FF,
+                (uint16_t)FC_YAW_MAX_FF
+            };
+            for (uint8_t axis = 0u; axis < 3u && valid; ++axis) {
+                if (latest_snapshot.pid_ff_gain_milli[axis] > FC_PID_FF_GAIN_MAX_MILLI ||
+                    latest_snapshot.pid_ff_limit[axis] == 0u ||
+                    latest_snapshot.pid_ff_limit[axis] > max_cap[axis]) valid = false;
+            }
             if (!valid ||
-                !__atomic_compare_exchange_n(&anti_gravity_update_pending, &expected, 2u,
+                !__atomic_compare_exchange_n(&tuning_config_pending, &expected, 2u,
                                              false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
                 send_response(version, command, NULL, 0u, true);
                 break;
             }
-            memcpy(anti_gravity_update_mailbox, payload, sizeof(anti_gravity_update_mailbox));
-            __atomic_store_n(&anti_gravity_update_pending, 1u, __ATOMIC_RELEASE);
+            candidate[0] = 1u;
+            candidate[1] = latest_snapshot.pid_iterm_relax_mask;
+            candidate[2] = (uint8_t)latest_snapshot.pid_iterm_relax_rate_dhz[0];
+            candidate[3] = (uint8_t)(latest_snapshot.pid_iterm_relax_rate_dhz[0] >> 8);
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                const uint8_t offset = (uint8_t)(4u + axis * 4u);
+                candidate[offset] = (uint8_t)latest_snapshot.pid_ff_gain_milli[axis];
+                candidate[offset + 1u] = (uint8_t)(latest_snapshot.pid_ff_gain_milli[axis] >> 8);
+                candidate[offset + 2u] = (uint8_t)latest_snapshot.pid_ff_limit[axis];
+                candidate[offset + 3u] = (uint8_t)(latest_snapshot.pid_ff_limit[axis] >> 8);
+            }
+            candidate[16] = payload[1];
+            candidate[17] = (uint8_t)delta;
+            candidate[18] = (uint8_t)(delta >> 8);
+            candidate[19] = (uint8_t)boost;
+            candidate[20] = (uint8_t)(boost >> 8);
+            candidate[21] = (uint8_t)decay;
+            candidate[22] = (uint8_t)(decay >> 8);
+            memcpy(tuning_config_mailbox, candidate, sizeof(candidate));
+            __atomic_store_n(&tuning_config_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
             break;
         }
@@ -1769,14 +1809,12 @@ static void on_msp_request(void *context,
         case MSP_CMD_SET_PID_ADVANCED: {
             /*
              * Betaflight 4.5.2 / API 1.46 payload (61 bytes).
-             * Apply only fields represented by this controller:
-             * anti-gravity gain (21..22), I-term Relax mode/type (27..28),
-             * and per-axis FF gain (32,34,36). Unsupported fields must remain
-             * at their current/default values; nonzero cutoff has no equivalent
-             * because this controller's relax threshold is expressed in rad/s.
+             * Build one complete advanced-tuning candidate from the active
+             * snapshot, replacing only FF gains, I-term Relax mode and
+             * Anti-Gravity enable/boost represented by this standard command.
              */
-            uint32_t pid_expected = 0u;
-            uint32_t ag_expected = 0u;
+            uint32_t expected = 0u;
+            uint8_t candidate[MSP_TUNING_CONFIG_SIZE] = {0u};
             bool valid = version == MSP_PROTOCOL_V1 && payload != NULL &&
                          payload_len == 61u && latest_snapshot_valid &&
                          !latest_snapshot.armed &&
@@ -1788,22 +1826,11 @@ static void on_msp_request(void *context,
             const uint16_t ag_boost = requested_ag_boost != 0u
                 ? requested_ag_boost : latest_snapshot.anti_gravity_config_boost_milli;
             const uint16_t relax_rate = latest_snapshot.pid_iterm_relax_rate_dhz[0];
-            uint8_t pid_tuning[16] = {0};
-            uint8_t ag_update[8] = {0};
-            pid_tuning[0] = 1u;
-            pid_tuning[1] = payload != NULL && payload[27] == 1u ? 0x03u :
-                            (payload != NULL && payload[27] == 2u ? 0x07u : 0u);
-            pid_tuning[2] = (uint8_t)relax_rate;
-            pid_tuning[3] = (uint8_t)(relax_rate >> 8);
-            ag_update[0] = 1u;
-            ag_update[1] = requested_ag_boost != 0u ? 1u : 0u;
-            ag_update[2] = (uint8_t)latest_snapshot.anti_gravity_throttle_delta;
-            ag_update[3] = (uint8_t)(latest_snapshot.anti_gravity_throttle_delta >> 8);
-            ag_update[4] = (uint8_t)ag_boost;
-            ag_update[5] = (uint8_t)(ag_boost >> 8);
-            ag_update[6] = (uint8_t)latest_snapshot.anti_gravity_decay_ms;
-            ag_update[7] = (uint8_t)(latest_snapshot.anti_gravity_decay_ms >> 8);
-            const uint16_t max_gain = (uint16_t)FC_PID_FF_GAIN_MAX_MILLI;
+            candidate[0] = 1u;
+            candidate[1] = payload[27] == 1u ? 0x03u :
+                           (payload[27] == 2u ? 0x07u : 0u);
+            candidate[2] = (uint8_t)relax_rate;
+            candidate[3] = (uint8_t)(relax_rate >> 8);
             const uint16_t max_cap[3] = {
                 (uint16_t)FC_ROLL_MAX_FF, (uint16_t)FC_PITCH_MAX_FF,
                 (uint16_t)FC_YAW_MAX_FF
@@ -1814,36 +1841,40 @@ static void on_msp_request(void *context,
                 const uint16_t gain = (uint16_t)(payload[source] |
                     ((uint16_t)payload[source + 1u] << 8));
                 const uint16_t cap = latest_snapshot.pid_ff_limit[axis];
-                if (gain > max_gain || cap == 0u || cap > max_cap[axis]) {
+                if (gain > (uint16_t)FC_PID_FF_GAIN_MAX_MILLI ||
+                    cap == 0u || cap > max_cap[axis]) {
                     valid = false;
                     break;
                 }
-                pid_tuning[target] = (uint8_t)gain;
-                pid_tuning[target + 1u] = (uint8_t)(gain >> 8);
-                pid_tuning[target + 2u] = (uint8_t)cap;
-                pid_tuning[target + 3u] = (uint8_t)(cap >> 8);
+                candidate[target] = (uint8_t)gain;
+                candidate[target + 1u] = (uint8_t)(gain >> 8);
+                candidate[target + 2u] = (uint8_t)cap;
+                candidate[target + 3u] = (uint8_t)(cap >> 8);
             }
             if (valid) {
-                valid = fc_anti_gravity_config_valid(
-                    latest_snapshot.anti_gravity_throttle_delta, ag_boost,
-                    latest_snapshot.anti_gravity_decay_ms);
+                valid = relax_rate >= FC_PID_ITERM_RELAX_RATE_MIN_DHZ &&
+                        relax_rate <= FC_PID_ITERM_RELAX_RATE_MAX_DHZ &&
+                        fc_anti_gravity_config_valid(
+                            latest_snapshot.anti_gravity_throttle_delta, ag_boost,
+                            latest_snapshot.anti_gravity_decay_ms);
             }
+            candidate[16] = requested_ag_boost != 0u ? 1u : 0u;
+            candidate[17] = (uint8_t)latest_snapshot.anti_gravity_throttle_delta;
+            candidate[18] = (uint8_t)(latest_snapshot.anti_gravity_throttle_delta >> 8);
+            candidate[19] = (uint8_t)ag_boost;
+            candidate[20] = (uint8_t)(ag_boost >> 8);
+            candidate[21] = (uint8_t)latest_snapshot.anti_gravity_decay_ms;
+            candidate[22] = (uint8_t)(latest_snapshot.anti_gravity_decay_ms >> 8);
+
             if (!valid ||
-                !__atomic_compare_exchange_n(&pid_tuning_pending, &pid_expected, 2u,
-                                             false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                !__atomic_compare_exchange_n(&tuning_config_pending, &expected, 2u,
+                                             false, __ATOMIC_ACQUIRE,
+                                             __ATOMIC_RELAXED)) {
                 send_response(version, command, NULL, 0u, true);
                 break;
             }
-            if (!__atomic_compare_exchange_n(&anti_gravity_update_pending, &ag_expected, 2u,
-                                             false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
-                __atomic_store_n(&pid_tuning_pending, 0u, __ATOMIC_RELEASE);
-                send_response(version, command, NULL, 0u, true);
-                break;
-            }
-            memcpy(pid_tuning_mailbox, pid_tuning, sizeof(pid_tuning_mailbox));
-            memcpy(anti_gravity_update_mailbox, ag_update, sizeof(anti_gravity_update_mailbox));
-            __atomic_store_n(&pid_tuning_pending, 1u, __ATOMIC_RELEASE);
-            __atomic_store_n(&anti_gravity_update_pending, 1u, __ATOMIC_RELEASE);
+            memcpy(tuning_config_mailbox, candidate, sizeof(candidate));
+            __atomic_store_n(&tuning_config_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
             break;
         }
@@ -2256,25 +2287,14 @@ bool msp_usb_take_rate_update(uint8_t values[5])
     return true;
 }
 
-bool msp_usb_take_pid_tuning(uint8_t values[16])
+bool msp_usb_take_tuning_config(uint8_t values[MSP_TUNING_CONFIG_SIZE])
 {
     if (values == NULL ||
-        __atomic_load_n(&pid_tuning_pending, __ATOMIC_ACQUIRE) != 1u) {
+        __atomic_load_n(&tuning_config_pending, __ATOMIC_ACQUIRE) != 1u) {
         return false;
     }
-    memcpy(values, pid_tuning_mailbox, sizeof(pid_tuning_mailbox));
-    __atomic_store_n(&pid_tuning_pending, 0u, __ATOMIC_RELEASE);
-    return true;
-}
-
-bool msp_usb_take_anti_gravity_update(uint8_t values[8])
-{
-    if (values == NULL ||
-        __atomic_load_n(&anti_gravity_update_pending, __ATOMIC_ACQUIRE) != 1u) {
-        return false;
-    }
-    memcpy(values, anti_gravity_update_mailbox, sizeof(anti_gravity_update_mailbox));
-    __atomic_store_n(&anti_gravity_update_pending, 0u, __ATOMIC_RELEASE);
+    memcpy(values, tuning_config_mailbox, sizeof(tuning_config_mailbox));
+    __atomic_store_n(&tuning_config_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
 
