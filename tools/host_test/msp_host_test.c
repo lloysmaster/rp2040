@@ -126,7 +126,8 @@ static void test_parser_basic(void)
     const uint8_t *p = reply_v1(1u, &len, &err);
     CHECK(!err && len == 3u && p[0] == 0u && p[1] == 1u && p[2] == 49u,
           "API_VERSION debe anunciar 1.49");
-    CHECK(!err && len == 3 && p[0] == 0 && p[1] == 1 && p[2] == 47, "API 1.47");
+    CHECK(!err && len == 3u && p[0] == 0u && p[1] == 1u && p[2] == 49u,
+          "API_VERSION 1.49 readback");
 
     /* La webapp oficial exige FC_VARIANT="BTFL" para habilitar la UI completa. */
     CHECK(request_v1(2u, NULL, 0u), "FC_VARIANT sin respuesta");
