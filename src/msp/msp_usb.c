@@ -26,6 +26,7 @@
 #define MSP_CMD_LOOP_TIME     73u
 #define MSP_CMD_BLACKBOX_CONFIG 80u
 #define MSP_CMD_FILTER_CONFIG 92u
+#define MSP_CMD_SET_FILTER_CONFIG 93u
 #define MSP_CMD_PID_ADVANCED  94u
 #define MSP_CMD_SET_PID_ADVANCED 95u
 #define MSP_CMD_ADVANCED_CONFIG 90u
@@ -2075,6 +2076,91 @@ static void on_msp_request(void *context,
             }
             memcpy(tuning_config_mailbox, candidate, sizeof(candidate));
             __atomic_store_n(&tuning_config_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
+            break;
+        }
+        case MSP_CMD_SET_FILTER_CONFIG: {
+            /* Betaflight MSP_SET_FILTER_CONFIG, API 1.46 layout (49 bytes).
+             * Only the actual RP2040 signal path is writable here. Fields for
+             * unsupported static notches, yaw/D-term second LPF and dynamic LPF
+             * must retain their current readback values; no silent fake ACKs. */
+            bool valid = version == MSP_PROTOCOL_V1 && payload != NULL &&
+                         payload_len == 49u && latest_snapshot_valid &&
+                         !latest_snapshot.armed;
+            const uint16_t gyro1 = valid
+                ? (uint16_t)(payload[20] | ((uint16_t)payload[21] << 8)) : 0u;
+            const uint16_t gyro2 = valid
+                ? (uint16_t)(payload[22] | ((uint16_t)payload[23] << 8)) : 0u;
+            const uint16_t dterm = valid
+                ? (uint16_t)(payload[1] | ((uint16_t)payload[2] << 8)) : 0u;
+            const uint16_t q_x100 = valid
+                ? (uint16_t)(payload[39] | ((uint16_t)payload[40] << 8)) : 0u;
+            const uint16_t min_hz = valid
+                ? (uint16_t)(payload[41] | ((uint16_t)payload[42] << 8)) : 0u;
+            const uint16_t max_hz = valid
+                ? (uint16_t)(payload[45] | ((uint16_t)payload[46] << 8)) : 0u;
+            if (valid) {
+                valid = fc_filter_config_valid(gyro1, gyro2, dterm,
+                                                q_x100, min_hz, max_hz) &&
+                        payload[0] == (uint8_t)gyro1;
+            }
+            /* Exact readback contract for fields this firmware does not apply. */
+            if (valid) {
+                uint8_t expected[49] = {0};
+                expected[0] = (uint8_t)latest_snapshot.gyro_lpf1_hz;
+                expected[17] = 2u;
+                expected[18] = 3u;
+                expected[20] = (uint8_t)latest_snapshot.gyro_lpf1_hz;
+                expected[21] = (uint8_t)(latest_snapshot.gyro_lpf1_hz >> 8);
+                expected[22] = (uint8_t)latest_snapshot.gyro_lpf2_hz;
+                expected[23] = (uint8_t)(latest_snapshot.gyro_lpf2_hz >> 8);
+                expected[24] = 0u;
+                expected[25] = 1u;
+#if DYNAMIC_NOTCH_ENABLED
+                expected[39] = (uint8_t)latest_snapshot.dynamic_notch_q_x100;
+                expected[40] = (uint8_t)(latest_snapshot.dynamic_notch_q_x100 >> 8);
+                expected[41] = (uint8_t)latest_snapshot.dynamic_notch_min_hz;
+                expected[42] = (uint8_t)(latest_snapshot.dynamic_notch_min_hz >> 8);
+                expected[48] = 1u;
+#endif
+#if DSHOT_BIDIRECTIONAL
+                expected[43] = RPM_FILTER_HARMONICS;
+                expected[44] = (uint8_t)RPM_FILTER_MIN_HZ;
+#endif
+                expected[45] = (uint8_t)latest_snapshot.dynamic_notch_max_hz;
+                expected[46] = (uint8_t)(latest_snapshot.dynamic_notch_max_hz >> 8);
+                for (uint8_t i = 0u; i < 49u; ++i) {
+                    const bool writable = i == 0u || (i >= 1u && i <= 2u) ||
+                        (i >= 20u && i <= 23u) || (i >= 39u && i <= 42u) ||
+                        (i >= 45u && i <= 46u);
+                    if (!writable && payload[i] != expected[i]) {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            uint32_t expected_pending = 0u;
+            if (!valid ||
+                !__atomic_compare_exchange_n(&filter_config_pending,
+                    &expected_pending, 2u, false, __ATOMIC_ACQUIRE,
+                    __ATOMIC_RELAXED)) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            filter_config_mailbox[0] = 1u;
+            filter_config_mailbox[1] = (uint8_t)gyro1;
+            filter_config_mailbox[2] = (uint8_t)(gyro1 >> 8);
+            filter_config_mailbox[3] = (uint8_t)gyro2;
+            filter_config_mailbox[4] = (uint8_t)(gyro2 >> 8);
+            filter_config_mailbox[5] = (uint8_t)dterm;
+            filter_config_mailbox[6] = (uint8_t)(dterm >> 8);
+            filter_config_mailbox[7] = (uint8_t)q_x100;
+            filter_config_mailbox[8] = (uint8_t)(q_x100 >> 8);
+            filter_config_mailbox[9] = (uint8_t)min_hz;
+            filter_config_mailbox[10] = (uint8_t)(min_hz >> 8);
+            filter_config_mailbox[11] = (uint8_t)max_hz;
+            filter_config_mailbox[12] = (uint8_t)(max_hz >> 8);
+            __atomic_store_n(&filter_config_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
             break;
         }
