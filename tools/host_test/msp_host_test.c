@@ -98,6 +98,7 @@ static uint32_t status_disable_flags(uint8_t cmd, uint8_t *count_out)
     CHECK(request_v1(cmd, NULL, 0), "sin respuesta a STATUS");
     const uint8_t *p = reply_v1(cmd, &len, &err);
     CHECK(!err && len == (cmd == 150u ? 25u : 24u), "STATUS len=%u err=%d", len, err);
+    if (cmd == 150u) CHECK(p[24] == 1u, "STATUS_EX rate profile count=%u", p[24]);
     *count_out = p[16];
     return (uint32_t)p[17] | ((uint32_t)p[18] << 8) | ((uint32_t)p[19] << 16) | ((uint32_t)p[20] << 24);
 }
