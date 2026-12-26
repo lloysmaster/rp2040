@@ -29,6 +29,8 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Comandos implementados
 
+- [x] MSP2_RP2040_CONFIG_AUDIT(0xF00E): snapshot consolidado read-only de PID legacy, FF/I-term Relax/Anti-Gravity, rates, FILTER_CONFIG y estado SDFT; validación host añadida. tools/msp_config_audit.py transmite setters hexadecimales y contrasta readbacks. Pendiente compilar/ejecutar host test y validar por USB.
+
 ### MSPv1 (32)
 `API_VERSION(1)`, `FC_VARIANT(2)`, `FC_VERSION(3)`, `BOARD_INFO(4)`,
 `BUILD_INFO(5)`, `NAME(10)`, `FEATURE_CONFIG(36)`, `MIXER_CONFIG(42)`,
