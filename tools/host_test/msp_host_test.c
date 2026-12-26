@@ -324,8 +324,6 @@ static void test_tuning_mailbox_completion(void)
 {
     uint8_t payload[8] = {1u, 0u, 45u, 0u, 0xD0u, 0x07u, 150u, 0u};
     uint8_t values[MSP_TUNING_CONFIG_SIZE] = {0u};
-    uint8_t len; bool err;
-
     msp_parser_init(&parser);
     publish(false, 0u);
     CHECK(request_v2(0x3014u, payload, sizeof(payload)),
@@ -357,7 +355,6 @@ static void test_tuning_mailbox_completion(void)
 
     CHECK(request_v2(0x3014u, payload, sizeof(payload)),
           "tuning completion setter después del snapshot sin respuesta");
-    (void)reply_v1(202u, &len, &err); /* overwritten below; only inspect MSPv2 status */
     CHECK(host_tx[2] == '>', "mailbox debe liberarse con snapshot coincidente");
     CHECK(msp_usb_take_tuning_config(values), "tuning mailbox no se reabrió");
     msp_usb_complete_tuning_config(false);
