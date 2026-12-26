@@ -192,8 +192,21 @@ def is_usb_serial_port(item) -> bool:
            device.startswith("com")
 
 
+def probe_msp_identity(port: serial.Serial, timeout: float) -> tuple[bytes, bytes]:
+    """Identify an MSP flight controller using standard Betaflight MSPv1 queries."""
+    api = transact(port, 1, 1, timeout=timeout).payload  # MSP_API_VERSION
+    if len(api) != 3:
+        raise ValueError(f"MSP_API_VERSION inesperado: {len(api)} bytes")
+    variant = transact(port, 1, 2, timeout=timeout).payload  # MSP_FC_VARIANT
+    if len(variant) != 4:
+        raise ValueError(f"MSP_FC_VARIANT inesperado: {len(variant)} bytes")
+    if variant != b"BTFL":
+        raise ValueError(f"variante MSP no compatible: {variant!r}")
+    return api, variant
+
+
 def autodetect_port(baud: int, timeout: float) -> str:
-    """Find the unique USB serial port that answers the RP2040 audit MSP command."""
+    """Find the unique USB serial port that identifies itself as a BTFL MSP FC."""
     ports = describe_ports()
     candidates = [item for item in ports if is_usb_serial_port(item)]
     if not candidates:
@@ -204,16 +217,19 @@ def autodetect_port(baud: int, timeout: float) -> str:
 
     responsive = []
     busy = []
-    probe_timeout = min(max(timeout, 0.25), 0.8)
+    probe_timeout = min(max(timeout, 0.35), 1.0)
     for item in candidates:
         try:
-            with serial.Serial(item.device, baud, timeout=0.05,
-                               write_timeout=probe_timeout) as candidate:
-                time.sleep(0.12)
-                frame = transact(candidate, 2, CMD_AUDIT, timeout=probe_timeout)
-                decode_audit(frame.payload)
+            with serial.Serial(item.device, baud, timeout=0.08,
+                               write_timeout=probe_timeout,
+                               dsrdtr=False, rtscts=False) as candidate:
+                time.sleep(0.15)
+                api, variant = probe_msp_identity(candidate, probe_timeout)
                 responsive.append(item.device)
-                print(f"  MSP RP2040 detectado en {item.device}")
+                print(
+                    f"  {item.device}: MSP {variant.decode('ascii')} "
+                    f"API {api[1]}.{api[2]}.{api[0]} (controlador identificado)"
+                )
         except (OSError, serial.SerialException) as exc:
             message = str(exc).lower()
             if "busy" in message or "resource busy" in message or "access is denied" in message:
@@ -222,23 +238,23 @@ def autodetect_port(baud: int, timeout: float) -> str:
             else:
                 print(f"  {item.device}: no se pudo abrir ({exc})")
         except (TimeoutError, ValueError, RuntimeError) as exc:
-            print(f"  {item.device}: sin respuesta MSP compatible ({exc})")
+            print(f"  {item.device}: no responde a la identificación MSP estándar ({exc})")
 
     if not responsive and busy:
         raise RuntimeError(
             "El puerto USB candidato está ocupado: " + ", ".join(busy) + ". "
             "Cierre Betaflight Configurator, monitores serie, terminales "
-            "y cualquier otro programa que pueda tener abierto el puerto; "
-            "luego vuelva a ejecutar la herramienta."
+            "y cualquier otro programa que pueda tener abierto el puerto."
         )
     if not responsive:
         raise RuntimeError(
-            "No se encontró ningún puerto USB que responda al comando MSP2 "
-            "CONFIG_AUDIT (0xF00E). Verifique firmware y conexión."
+            "No se encontró ningún puerto USB que responda a MSP_API_VERSION "
+            "(1) y MSP_FC_VARIANT (2) con variante BTFL. Verifique firmware "
+            "y conexión."
         )
     if len(responsive) > 1:
         raise RuntimeError(
-            "Más de un puerto respondió como RP2040 MSP: "
+            "Más de un puerto respondió como controlador BTFL: "
             + ", ".join(responsive)
             + ". Seleccione uno con --port."
         )
