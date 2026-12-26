@@ -53,8 +53,6 @@ for pid in ("roll_pid", "pitch_pid", "yaw_pid"):
 require("pid_reset(" not in reset_body,
         "timing-gap reset does not clear the I integrators")
 
-print("Integration audit complete.")
-
 helper = (ROOT / "src/control/iterm_throttle.h").read_text(encoding="utf-8")
 attitude_h = (ROOT / "src/core/attitude.h").read_text(encoding="utf-8")
 require('#include "control/iterm_throttle.h"' in attitude,
@@ -74,3 +72,5 @@ require("state->throttle_raised = true;" in helper and
 require("THROTTLE_I_RESET" in attitude and
         "roll_pid.integral = 0.0f;" in attitude,
         "ground/disarmed reset clears stored I integrals on all axes")
+
+print("Integration audit complete.")
