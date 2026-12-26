@@ -147,6 +147,29 @@ static void test_parser_basic(void)
     CHECK(host_tx[0] == '$' && host_tx[1] == 'X' && host_tx[2] == '>', "v2 cabecera");
     CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 6u) == host_tx[14], "crc v2");
 
+    /* API 1.47 standard MCU/sensor information must no longer collide with private IDs. */
+    CHECK(request_v2(0x300Cu, NULL, 0u), "MSP2_MCU_INFO sin respuesta");
+    CHECK(host_tx[6] == 8u && host_tx[8] == 0u && host_tx[9] == 6u &&
+          memcmp(&host_tx[10], "RP2040", 6u) == 0, "MSP2_MCU_INFO payload");
+    msp_snapshot_t gyro_snap;
+    memset(&gyro_snap, 0, sizeof(gyro_snap));
+    gyro_snap.imu_detected = true;
+    gyro_snap.imu_who_am_i = 0x70u;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v2(0x300Du, NULL, 0u), "MSP2_GYRO_SENSOR_ACTIVE sin respuesta");
+    CHECK(host_tx[6] == 2u && host_tx[8] == 1u && host_tx[9] == 7u,
+          "MSP2_GYRO_SENSOR_ACTIVE MPU6500");
+
+    /* API 1.47 MSPv1 response extensions. */
+    CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
+    uint8_t v1_len; bool v1_err;
+    (void)reply_v1(96u, &v1_len, &v1_err);
+    CHECK(!v1_err && v1_len == 5u, "SENSOR_CONFIG API 1.47 len=%u", v1_len);
+    CHECK(request_v1(126u, NULL, 0u), "SENSOR_ALIGNMENT sin respuesta");
+    (void)reply_v1(126u, &v1_len, &v1_err);
+    CHECK(!v1_err && v1_len == 11u, "SENSOR_ALIGNMENT API 1.47 len=%u", v1_len);
+
     /* RP2040 custom MSPv2 filter telemetry: schema and little-endian axis fields. */
     msp_snapshot_t snap;
     memset(&snap, 0, sizeof(snap));
