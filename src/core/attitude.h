@@ -97,6 +97,7 @@ flight_mode_t attitude_get_mode(void);
 void attitude_reset_pids(void);
 /* Feed the previous mixer cycle's directional saturation into the PID integrators. */
 void attitude_set_mixer_saturation(uint8_t saturation_mask);
+void attitude_reset_derivative_state(void);
 
 // Telemetría de RPM de un motor para el filtro RPM. Se llama una vez por ciclo
 // de control, antes de attitude_update. valid = false significa "no llegó
