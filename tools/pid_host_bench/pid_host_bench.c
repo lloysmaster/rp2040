@@ -320,6 +320,22 @@ static void run_safety_unit_tests(void)
     command.yaw_output = -2000;
     mixer_mix(&command, &mixed);
     SAFETY_CHECK((mixed.saturation_mask & MIXER_SAT_YAW_NEG) != 0u, "negative yaw authority loss sets negative yaw flag");
+    command.yaw_output = 0; command.roll_output = 2000; command.pitch_output = -2000;
+    mixer_mix(&command, &mixed);
+    SAFETY_CHECK((mixed.saturation_mask & (MIXER_SAT_ROLL_POS | MIXER_SAT_PITCH_NEG)) ==
+                 (MIXER_SAT_ROLL_POS | MIXER_SAT_PITCH_NEG) &&
+                 (mixed.saturation_mask & (MIXER_SAT_ROLL_NEG | MIXER_SAT_PITCH_POS |
+                                           MIXER_SAT_YAW_POS | MIXER_SAT_YAW_NEG)) == 0u,
+                 "combined RP saturation reports only the actually lost axis directions");
+    command.roll_output = 100; command.pitch_output = -100; command.throttle = DSHOT_MAX_THROTTLE;
+    mixer_mix(&command, &mixed);
+    SAFETY_CHECK(mixed.saturation_mask == 0u,
+                 "common throttle shift at maximum does not falsely report axis saturation");
+    command.throttle = DSHOT_MIN_THROTTLE;
+    command.roll_output = 100; command.pitch_output = 100; command.yaw_output = 100;
+    mixer_mix(&command, &mixed);
+    SAFETY_CHECK(mixed.saturation_mask == 0u,
+                 "common throttle offset at minimum preserves all axis authority");
     command.yaw_output = 0; command.roll_output = 100; command.pitch_output = -100;
     mixer_mix(&command, &mixed);
     SAFETY_CHECK(mixed.saturation_mask == 0u, "unsaturated roll/pitch/yaw leaves saturation mask clear");
