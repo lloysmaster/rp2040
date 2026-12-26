@@ -128,12 +128,15 @@ void __not_in_flash_func(mixer_mix)(const attitude_cmd_t *attitude, mixer_output
         lost_pitch += lost * pitch_sign;
         lost_yaw += lost * yaw_sign * (MIXER_YAW_CW_DIAGONAL_M1_M4 ? 1 : -1);
     }
-    if (lost_roll > 0) saturation_mask |= MIXER_SAT_ROLL_POS;
-    else if (lost_roll < 0) saturation_mask |= MIXER_SAT_ROLL_NEG;
-    if (lost_pitch > 0) saturation_mask |= MIXER_SAT_PITCH_POS;
-    else if (lost_pitch < 0) saturation_mask |= MIXER_SAT_PITCH_NEG;
-    if (lost_yaw > 0) saturation_mask |= MIXER_SAT_YAW_POS;
-    else if (lost_yaw < 0) saturation_mask |= MIXER_SAT_YAW_NEG;
+    // Cada término motor es entero; tolerar el pequeño residuo de redondeo
+    // de la escala RP antes de declarar pérdida efectiva de autoridad.
+    const int32_t projection_deadband = 4;
+    if (lost_roll > projection_deadband) saturation_mask |= MIXER_SAT_ROLL_POS;
+    else if (lost_roll < -projection_deadband) saturation_mask |= MIXER_SAT_ROLL_NEG;
+    if (lost_pitch > projection_deadband) saturation_mask |= MIXER_SAT_PITCH_POS;
+    else if (lost_pitch < -projection_deadband) saturation_mask |= MIXER_SAT_PITCH_NEG;
+    if (lost_yaw > projection_deadband) saturation_mask |= MIXER_SAT_YAW_POS;
+    else if (lost_yaw < -projection_deadband) saturation_mask |= MIXER_SAT_YAW_NEG;
 
     output->saturation_mask = saturation_mask;
 }
