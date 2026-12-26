@@ -85,6 +85,9 @@ void pid_set_mixer_saturation(pid_t *pid, int8_t direction) {
     pid->mixer_saturation_direction = direction;
 }
 
+bool pid_is_dt_acceptable(float dt_s) {
+    return isfinite(dt_s) && dt_s > 0.0f && dt_s <= LOOP_MAX_DT_S;
+}
 float pid_limit_d_scale_hz(float dt_s) {
     if (!isfinite(dt_s) || dt_s <= 0.0f) return 0.0f;
     float scale_hz = 1.0f / dt_s;
