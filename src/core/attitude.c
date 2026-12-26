@@ -52,6 +52,12 @@ void attitude_get_loop_timing(attitude_loop_timing_t *timing) {
 static flight_mode_t current_mode = FLIGHT_MODE_STABILIZED;
 static pt1_t gyro_pt1[3];
 static biquad_t gyro_lpf2[3];
+static uint16_t runtime_gyro_lpf1_hz = GYRO_PT1_CUTOFF_HZ;
+static uint16_t runtime_gyro_lpf2_hz = GYRO_LPF2_CUTOFF_HZ;
+static uint16_t runtime_dterm_lpf_hz = PID_D_FILTER_CUTOFF_HZ;
+static uint16_t runtime_dynamic_notch_q_x100 = (uint16_t)(DYNAMIC_NOTCH_Q * 100.0f + 0.5f);
+static uint16_t runtime_dynamic_notch_min_hz = DYNAMIC_NOTCH_MIN_HZ;
+static uint16_t runtime_dynamic_notch_max_hz = DYNAMIC_NOTCH_MAX_HZ;
 #if DYNAMIC_NOTCH_ENABLED
 typedef struct {
     uint32_t candidate_hz_q16;
@@ -128,6 +134,55 @@ void attitude_reset_pids(void) {
     pid_reset(&yaw_pid);
     // El filtro del giro no se resetea acá: sigue corriendo estando desarmado.
 }
+bool attitude_get_filter_config(attitude_filter_config_t *config)
+{
+    if (config == NULL) return false;
+    config->gyro_lpf1_hz = runtime_gyro_lpf1_hz;
+    config->gyro_lpf2_hz = runtime_gyro_lpf2_hz;
+    config->dterm_lpf_hz = runtime_dterm_lpf_hz;
+    config->dynamic_notch_q_x100 = runtime_dynamic_notch_q_x100;
+    config->dynamic_notch_min_hz = runtime_dynamic_notch_min_hz;
+    config->dynamic_notch_max_hz = runtime_dynamic_notch_max_hz;
+    return true;
+}
+
+bool attitude_set_filter_config(const attitude_filter_config_t *config)
+{
+    if (config == NULL ||
+        !fc_filter_config_valid(config->gyro_lpf1_hz, config->gyro_lpf2_hz,
+            config->dterm_lpf_hz, config->dynamic_notch_q_x100,
+            config->dynamic_notch_min_hz, config->dynamic_notch_max_hz)) {
+        return false;
+    }
+
+    /* Coefficients are recalculated only on this disarmed configuration path.
+     * The 2 kHz hot path keeps exactly the same number of filter operations. */
+    runtime_gyro_lpf1_hz = config->gyro_lpf1_hz;
+    runtime_gyro_lpf2_hz = config->gyro_lpf2_hz;
+    runtime_dterm_lpf_hz = config->dterm_lpf_hz;
+    runtime_dynamic_notch_q_x100 = config->dynamic_notch_q_x100;
+    runtime_dynamic_notch_min_hz = config->dynamic_notch_min_hz;
+    runtime_dynamic_notch_max_hz = config->dynamic_notch_max_hz;
+
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        pt1_init(&gyro_pt1[axis], (float)runtime_gyro_lpf1_hz, (float)LOOP_FREQ_HZ);
+        biquad_reset(&gyro_lpf2[axis]);
+        biquad_set_lowpass(&gyro_lpf2[axis], (float)runtime_gyro_lpf2_hz,
+                           (float)LOOP_FREQ_HZ);
+        pid_set_d_filter(axis_pid[axis], (float)runtime_dterm_lpf_hz,
+                         (float)LOOP_FREQ_HZ);
+#if DYNAMIC_NOTCH_ENABLED
+        dynamic_notch_state[axis].stable_scans = 0u;
+        dynamic_notch_state[axis].missed_scans = 0u;
+        dynamic_notch_state[axis].active = 0u;
+        dynamic_notch_state[axis].candidate_hz_q16 = 0u;
+        dynamic_notch_state[axis].center_hz = 0.0f;
+        biquad_reset(&dynamic_notch[axis]);
+#endif
+    }
+    return true;
+}
+
 bool attitude_set_rate_config(const rates_config_t *config) {
     return rates_set_config(config);
 }
@@ -341,8 +396,8 @@ static void __not_in_flash_func(dynamic_notch_update_axis)(uint8_t axis) {
         return;
     }
 
-    const uint32_t min_hz_q16 = DYNAMIC_NOTCH_MIN_HZ << 16;
-    const uint32_t max_hz_q16 = DYNAMIC_NOTCH_MAX_HZ << 16;
+    const uint32_t min_hz_q16 = (uint32_t)runtime_dynamic_notch_min_hz << 16;
+    const uint32_t max_hz_q16 = (uint32_t)runtime_dynamic_notch_max_hz << 16;
     const uint64_t min_bin_magnitude =
         ((uint64_t)DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16 * DYN_SDFT_WINDOW) / 2u;
 
@@ -386,7 +441,7 @@ static void __not_in_flash_func(dynamic_notch_update_axis)(uint8_t axis) {
     if (!state->active) {
         state->center_hz = target_hz;
         biquad_set_notch(&dynamic_notch[axis], state->center_hz,
-                         DYNAMIC_NOTCH_Q, (float)LOOP_FREQ_HZ);
+                         (float)runtime_dynamic_notch_q_x100 / 100.0f, (float)LOOP_FREQ_HZ);
         state->active = 1u;
         return;
     }
@@ -655,9 +710,9 @@ pid_set_iterm_relax(axis_pid[i],
     }
 #endif
     for (int i = 0; i < 3; ++i) {
-        pt1_init(&gyro_pt1[i], GYRO_PT1_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+        pt1_init(&gyro_pt1[i], (float)runtime_gyro_lpf1_hz, (float)LOOP_FREQ_HZ);
         biquad_reset(&gyro_lpf2[i]);
-        biquad_set_lowpass(&gyro_lpf2[i], GYRO_LPF2_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+        biquad_set_lowpass(&gyro_lpf2[i], (float)runtime_gyro_lpf2_hz, (float)LOOP_FREQ_HZ);
 #if GYRO_STATIC_NOTCH_HZ > 0
         biquad_reset(&gyro_notch[i]);
         biquad_set_notch(&gyro_notch[i], (float)GYRO_STATIC_NOTCH_HZ,
