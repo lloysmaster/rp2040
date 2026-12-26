@@ -365,6 +365,94 @@ static void run_mixer_exhaustive_sweep(void)
                  "zero-demand axes are never falsely marked saturated");
 }
 
+
+typedef struct {
+    float integral_after_saturation;
+    float integral_after_release;
+    uint32_t saturated_samples;
+    uint8_t final_saturation_mask;
+} antiwindup_sim_result_t;
+
+/*
+ * Closed-loop wiring test: production PID -> production mixer -> directional
+ * saturation feedback -> production PID. The gyro measurement is held at zero
+ * and the setpoint is stepped from +20 to -20; this is deliberately a simple
+ * deterministic stimulus, not a model of the airframe or motor dynamics.
+ */
+static antiwindup_sim_result_t run_antiwindup_mixer_simulation(bool enable_antiwindup)
+{
+    const float dt = 0.0005f;
+    const float d_scale_hz = 2000.0f;
+    const int32_t throttle = ((int32_t)DSHOT_MIN_THROTTLE +
+                              (int32_t)DSHOT_MAX_THROTTLE) / 2;
+    fc_pid_t pid;
+    mixer_output_t mixed = {{0}, 0};
+    antiwindup_sim_result_t result = {0};
+
+    pid_init(&pid, 0.0f, 200.0f, 0.0f, 1800.0f, 1800.0f);
+
+    for (unsigned phase = 0; phase < 2u; ++phase) {
+        const float setpoint = phase == 0u ? 20.0f : -20.0f;
+        const unsigned samples = phase == 0u ? 700u : 600u;
+
+        for (unsigned n = 0; n < samples; ++n) {
+            const int8_t direction = pid_saturation_direction(
+                mixed.saturation_mask, MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG);
+            pid_set_mixer_saturation(&pid, enable_antiwindup ? direction : 0);
+
+            const float roll = pid_update_fixed(&pid, setpoint, 0.0f, 0,
+                                                dt, d_scale_hz);
+            attitude_cmd_t command = {
+                (int32_t)lrintf(roll), 0, 0, throttle, true
+            };
+            mixer_mix(&command, &mixed);
+
+            if (phase == 0u &&
+                (mixed.saturation_mask & MIXER_SAT_ROLL_POS) != 0u) {
+                ++result.saturated_samples;
+            }
+        }
+
+        if (phase == 0u) {
+            result.integral_after_saturation = pid.integral;
+        }
+    }
+
+    result.integral_after_release = pid.integral;
+    result.final_saturation_mask = mixed.saturation_mask;
+    return result;
+}
+
+static void run_antiwindup_mixer_integration_test(void)
+{
+    const antiwindup_sim_result_t protected =
+        run_antiwindup_mixer_simulation(true);
+    const antiwindup_sim_result_t baseline =
+        run_antiwindup_mixer_simulation(false);
+
+    puts("Dynamic PID/mixer anti-windup integration:");
+    printf("  protected: I after saturation=%.6f, I after release=%.6f, saturated samples=%u, final mask=0x%02X\\n",
+           protected.integral_after_saturation, protected.integral_after_release,
+           protected.saturated_samples, protected.final_saturation_mask);
+    printf("  baseline:  I after saturation=%.6f, I after release=%.6f, saturated samples=%u, final mask=0x%02X\\n",
+           baseline.integral_after_saturation, baseline.integral_after_release,
+           baseline.saturated_samples, baseline.final_saturation_mask);
+
+    SAFETY_CHECK(protected.saturated_samples > 0u &&
+                 baseline.saturated_samples > 0u,
+                 "real mixer produces positive roll saturation in both comparison runs");
+    SAFETY_CHECK(protected.integral_after_saturation <
+                 baseline.integral_after_saturation - 0.5f,
+                 "mixer feedback prevents additional I accumulation during sustained saturation");
+    SAFETY_CHECK(protected.integral_after_release <
+                 protected.integral_after_saturation &&
+                 protected.integral_after_release < 0.0f,
+                 "opposing setpoint error unwinds the protected I-term after saturation");
+    SAFETY_CHECK(protected.final_saturation_mask == 0u &&
+                 baseline.final_saturation_mask == 0u,
+                 "both mixer outputs return to the unsaturated region after release");
+}
+
 static void run_safety_unit_tests(void)
 {
     fc_pid_t pid;
@@ -372,6 +460,7 @@ static void run_safety_unit_tests(void)
     puts("PID safety unit checks (production src/control/pid.c):");
     puts("Mixer unit checks (production src/control/mixer.c):");
     run_mixer_exhaustive_sweep();
+    run_antiwindup_mixer_integration_test();
     puts("Saturation mapping checks (shared production helper):");
     SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG) == 1,
                  "positive roll mask maps to +1");
