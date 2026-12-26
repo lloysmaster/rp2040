@@ -526,6 +526,114 @@ static void test_set_rc_tuning_limits(void)
     CHECK(err, "SET_RC_TUNING debe rechazar cambios armado");
 }
 
+static void test_msp_set_pid(void)
+{
+    uint8_t len; bool err;
+    uint8_t payload[15] = {
+        145u, 95u, 4u, 145u, 95u, 4u, 175u, 80u, 0u,
+        11u, 12u, 13u, 14u, 15u, 16u
+    };
+    uint8_t mailbox[9] = {0u};
+    const uint8_t applied[3] = {0u, 0u, 0u};
+    const uint8_t readback[9] = {0u};
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    CHECK(request_v1(202u, payload, sizeof(payload)), "SET_PID sin respuesta");
+    (void)reply_v1(202u, &len, &err);
+    CHECK(!err && len == 0u, "SET_PID debe aceptar tripletas legacy");
+    CHECK(msp_usb_take_pid_update(mailbox), "SET_PID no publicó mailbox");
+    CHECK(memcmp(mailbox, payload, sizeof(mailbox)) == 0,
+          "SET_PID mailbox no conserva los tres ejes");
+    msp_usb_mark_pid_diag_consumed();
+    msp_usb_publish_pid_diag(applied, readback);
+
+    CHECK(request_v1(112u, NULL, 0u), "PID readback tras SET_PID sin respuesta");
+    const uint8_t *pid = reply_v1(112u, &len, &err);
+    CHECK(!err && len == 15u, "PID readback len=%u", len);
+    CHECK(memcmp(&pid[9], &payload[9], 6u) == 0,
+          "PID readback debe conservar LEVEL/MAG legacy");
+
+    CHECK(request_v1(202u, payload, 14u), "SET_PID longitud inválida sin respuesta");
+    (void)reply_v1(202u, &len, &err);
+    CHECK(err, "SET_PID debe rechazar payload truncado");
+
+    latest_snapshot.armed = true;
+    CHECK(request_v1(202u, payload, sizeof(payload)), "SET_PID armado sin respuesta");
+    (void)reply_v1(202u, &len, &err);
+    CHECK(err, "SET_PID debe rechazar cambios estando armado");
+}
+
+static void test_msp_set_pid_advanced(void)
+{
+    uint8_t len; bool err;
+    uint8_t payload[61] = {0u};
+    uint8_t pid_tuning[16] = {0u};
+    uint8_t anti_gravity[8] = {0u};
+    msp_parser_init(&parser);
+
+    msp_snapshot_t snapshot;
+    memset(&snapshot, 0, sizeof(snapshot));
+    snapshot.anti_gravity_enabled = true;
+    snapshot.anti_gravity_config_boost_milli = 2000u;
+    snapshot.anti_gravity_throttle_delta = 30u;
+    snapshot.anti_gravity_decay_ms = 100u;
+    snapshot.pid_ff_limit[0] = 200u;
+    snapshot.pid_ff_limit[1] = 200u;
+    snapshot.pid_ff_limit[2] = 120u;
+    snapshot.pid_iterm_relax_rate_dhz[0] = 50u;
+    msp_usb_publish_snapshot(&snapshot);
+    consume_snapshots();
+
+    payload[21] = 0xC4u; payload[22] = 0x09u; /* AG boost 2500 */
+    payload[27] = 2u; /* I-term Relax RP+Yaw */
+    payload[28] = 1u; /* setpoint mode */
+    payload[32] = 0x5Eu; payload[33] = 0x01u; /* Roll FF 350 */
+    payload[34] = 0x90u; payload[35] = 0x01u; /* Pitch FF 400 */
+    payload[36] = 120u; payload[37] = 0u;     /* Yaw FF 120 */
+
+    CHECK(request_v1(95u, payload, sizeof(payload)),
+          "SET_PID_ADVANCED sin respuesta");
+    (void)reply_v1(95u, &len, &err);
+    CHECK(!err && len == 0u, "SET_PID_ADVANCED debe aceptar configuración válida");
+    CHECK(msp_usb_take_pid_tuning(pid_tuning),
+          "SET_PID_ADVANCED no publicó PID tuning");
+    CHECK(msp_usb_take_anti_gravity_update(anti_gravity),
+          "SET_PID_ADVANCED no publicó Anti-Gravity");
+    CHECK(pid_tuning[0] == 1u && pid_tuning[1] == 0x07u &&
+          pid_tuning[2] == 50u && pid_tuning[3] == 0u,
+          "SET_PID_ADVANCED I-term Relax schema/mask/threshold");
+    CHECK(pid_tuning[4] == 0x5Eu && pid_tuning[5] == 0x01u &&
+          pid_tuning[8] == 0x90u && pid_tuning[9] == 0x01u &&
+          pid_tuning[12] == 120u && pid_tuning[13] == 0u,
+          "SET_PID_ADVANCED FF por eje");
+    CHECK(anti_gravity[0] == 1u && anti_gravity[1] == 1u &&
+          anti_gravity[2] == 30u && anti_gravity[3] == 0u &&
+          anti_gravity[4] == 0xC4u && anti_gravity[5] == 0x09u &&
+          anti_gravity[6] == 100u && anti_gravity[7] == 0u,
+          "SET_PID_ADVANCED Anti-Gravity completo");
+
+    payload[27] = 3u; /* unsupported I-term Relax mode */
+    CHECK(request_v1(95u, payload, sizeof(payload)),
+          "SET_PID_ADVANCED modo inválido sin respuesta");
+    (void)reply_v1(95u, &len, &err);
+    CHECK(err, "SET_PID_ADVANCED debe rechazar modo I-term inválido");
+
+    payload[27] = 2u;
+    payload[46] = 1u; /* unsupported I-term Relax cutoff */
+    CHECK(request_v1(95u, payload, sizeof(payload)),
+          "SET_PID_ADVANCED cutoff no soportado sin respuesta");
+    (void)reply_v1(95u, &len, &err);
+    CHECK(err, "SET_PID_ADVANCED debe rechazar cutoff no soportado");
+
+    payload[46] = 0u;
+    latest_snapshot.armed = true;
+    CHECK(request_v1(95u, payload, sizeof(payload)),
+          "SET_PID_ADVANCED armado sin respuesta");
+    (void)reply_v1(95u, &len, &err);
+    CHECK(err, "SET_PID_ADVANCED debe rechazar cambios estando armado");
+}
+
 static void test_pid_tuning_read_commands(void)
 {
     uint8_t len; bool err;
@@ -822,8 +930,10 @@ int main(void)
     test_analog_rssi();
     test_rc_tuning();
     test_set_rc_tuning_limits();
+    test_msp_set_pid();
     test_pid_tuning_read_commands();
     test_msp2_pid_tuning_setter();
+    test_msp_set_pid_advanced();
     test_msp_set_motor();
     if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
     printf("%d fallo(s)\n", failures);
