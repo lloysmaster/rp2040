@@ -228,7 +228,7 @@ def autodetect_port(baud: int, timeout: float) -> str:
                 responsive.append(item.device)
                 print(
                     f"  {item.device}: MSP {variant.decode('ascii')} "
-                    f"API {api[1]}.{api[2]}.{api[0]} (controlador identificado)"
+                    f"API {api[1]}.{api[2]} / protocolo {api[0]} (controlador identificado)"
                 )
         except (OSError, serial.SerialException) as exc:
             message = str(exc).lower()
