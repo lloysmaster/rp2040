@@ -285,7 +285,7 @@ static void run_safety_unit_tests(void)
     (void)pid_update_fixed(&pid, 1.0f, 0.0f, 0, dt, 2000.0f);
     SAFETY_CHECK(pid.integral > 0.0f, "opposing error unwinds negative saturation");
     pid_reset(&pid);
-    for (unsigned i = 0; i < 10000u; ++i) (void)pid_update_fixed(&pid, 1.0f, 0.0f, 0, dt, 2000.0f);
+    for (unsigned i = 0; i < 50000u; ++i) (void)pid_update_fixed(&pid, 1.0f, 0.0f, 0, dt, 2000.0f);
     SAFETY_CHECK(fabsf(pid.ki * pid.integral - 200.0f) < 0.01f, "I contribution respects configured +200 cap");
     pid.d_prev = 12345; pid.d_primed = true; pid.d_lpf[0].y = 111; pid.d_lpf[1].y = 222;
     pid.ff_filtered = 12.0f; pid.ff_primed = true;
