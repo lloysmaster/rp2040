@@ -13,6 +13,7 @@
 #include "control/pid_saturation.h"
 #undef pid_t
 #include "config/config.h"
+#include "control/iterm_throttle.h"
 
 /* Compile the production mixer with only its RP2040 DShot/platform header stubbed. */
 #define ATTITUDE_H
@@ -453,6 +454,53 @@ static void run_antiwindup_mixer_integration_test(void)
                  "both mixer outputs return to the unsaturated region after release");
 }
 
+
+static void run_iterm_throttle_state_tests(void)
+{
+    iterm_throttle_state_t state = { false };
+    const uint16_t activation = (uint16_t)(
+        CRSF_CHANNEL_MIN +
+        (((uint32_t)(CRSF_CHANNEL_MAX - CRSF_CHANNEL_MIN) *
+          AIRMODE_ACTIVATION_THROTTLE_PERCENT) / 100u));
+    const uint16_t center = CRSF_CHANNEL_MID;
+    const uint16_t deadband = ITERM_GROUND_STICK_DEADBAND;
+    const uint16_t low = THROTTLE_I_RESET - 1u;
+    const uint16_t raised = activation;
+
+    puts("Throttle/Airmode I-term state checks:");
+    SAFETY_CHECK(iterm_throttle_reset_required(&state, false, true, low,
+                 activation, THROTTLE_I_RESET, center, center, center, deadband) &&
+                 !state.throttle_raised,
+                 "disarmed state resets I and clears the throttle-raised latch");
+    SAFETY_CHECK(iterm_throttle_reset_required(&state, true, true, low,
+                 activation, THROTTLE_I_RESET, center, center, center, deadband) &&
+                 !state.throttle_raised,
+                 "armed but not yet activated Airmode keeps I reset at low throttle");
+    SAFETY_CHECK(!iterm_throttle_reset_required(&state, true, true, raised,
+                 activation, THROTTLE_I_RESET, center, center, center, deadband) &&
+                 state.throttle_raised,
+                 "crossing activation threshold latches Airmode and permits I");
+    SAFETY_CHECK(iterm_throttle_reset_required(&state, true, true, low,
+                 activation, THROTTLE_I_RESET, center, center, center, deadband) &&
+                 state.throttle_raised,
+                 "low throttle with centered sticks invokes ground protection");
+    SAFETY_CHECK(!iterm_throttle_reset_required(&state, true, true, low,
+                 activation, THROTTLE_I_RESET, center + deadband + 1u,
+                 center, center, deadband) && state.throttle_raised,
+                 "after activation, low throttle with stick deflection preserves I");
+    SAFETY_CHECK(iterm_throttle_reset_required(&state, false, true, low,
+                 activation, THROTTLE_I_RESET, center + deadband + 1u,
+                 center, center, deadband) && !state.throttle_raised,
+                 "disarming clears the latch even when sticks are deflected");
+    SAFETY_CHECK(iterm_throttle_reset_required(&state, true, false, low,
+                 activation, THROTTLE_I_RESET, center + deadband + 1u,
+                 center, center, deadband),
+                 "without Airmode, low throttle resets I regardless of stick position");
+    SAFETY_CHECK(!iterm_throttle_reset_required(&state, true, false, raised,
+                 activation, THROTTLE_I_RESET, center, center, center, deadband),
+                 "without Airmode, raised throttle permits normal I accumulation");
+}
+
 static void run_safety_unit_tests(void)
 {
     fc_pid_t pid;
@@ -461,6 +509,7 @@ static void run_safety_unit_tests(void)
     puts("Mixer unit checks (production src/control/mixer.c):");
     run_mixer_exhaustive_sweep();
     run_antiwindup_mixer_integration_test();
+    run_iterm_throttle_state_tests();
     puts("Saturation mapping checks (shared production helper):");
     SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG) == 1,
                  "positive roll mask maps to +1");
