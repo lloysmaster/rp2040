@@ -39,6 +39,7 @@ CMD_FILTER_CONFIG = 92
 CMD_AUDIT = 0xF00E
 CMD_PID_STATUS = 0xF00C
 CMD_FILTER_STATUS = 0x300B
+CMD_SET_FILTER_CONFIG = 0x3016
 
 
 def crc8_dvb_s2(data: bytes) -> int:
@@ -68,6 +69,27 @@ def parse_hex(value: str) -> bytes:
         return bytes.fromhex(cleaned)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def parse_filter_config(value: str) -> bytes:
+    try:
+        values = [int(part.strip(), 0) for part in value.split(",")]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("use seis enteros: gyro_lpf1,gyro_lpf2,dterm,q_x100,min_hz,max_hz") from exc
+    if len(values) != 6 or any(not 0 <= item <= 65535 for item in values):
+        raise argparse.ArgumentTypeError("se requieren seis valores U16")
+    gyro1, gyro2, dterm, q_x100, min_hz, max_hz = values
+    if not (20 <= gyro1 <= 800 and 20 <= gyro2 <= 800 and
+            20 <= dterm <= 500 and 100 <= q_x100 <= 2000 and
+            112 <= min_hz < max_hz <= 444):
+        raise argparse.ArgumentTypeError(
+            "límites: gyro LPF1/2 20..800 Hz; D-term 20..500 Hz; "
+            "SDFT Q 1.00..20.00; banda 112..444 Hz y min < max"
+        )
+    payload = bytearray((1,))
+    for item in values:
+        payload.extend((item & 0xFF, item >> 8))
+    return bytes(payload)
 
 
 def parse_command_payload(value: str) -> tuple[int, bytes]:
@@ -359,6 +381,9 @@ def main() -> int:
                         metavar="CMD:HEX", help="Enviar setter MSPv1; se puede repetir")
     parser.add_argument("--set-v2", action="append", type=parse_command_payload, default=[],
                         metavar="CMD:HEX", help="Enviar setter MSPv2; se puede repetir")
+    parser.add_argument("--set-filter-config", type=parse_filter_config,
+                        metavar="LPF1,LPF2,DTERM,QX100,MIN,MAX",
+                        help="Configurar filtros runtime vía MSP2 0x3016; Q se expresa en centésimas")
     args = parser.parse_args()
 
     if args.list_ports:
@@ -386,12 +411,34 @@ def main() -> int:
             transact(port, 2, command, payload, args.timeout)
             print("ACK: aceptado por Core 1 (todavía no prueba aplicación en Core 0).")
 
-        if args.set_v1 or args.set_v2:
+        if args.set_filter_config is not None:
+            print(f"\nTX MSPv2 SET_FILTER_CONFIG payload[{len(args.set_filter_config)}]={args.set_filter_config.hex(' ')}")
+            transact(port, 2, CMD_SET_FILTER_CONFIG, args.set_filter_config, args.timeout)
+            print("ACK: candidato aceptado por Core 1; verificando aplicación en Core 0.")
+
+        if args.set_v1 or args.set_v2 or args.set_filter_config is not None:
             time.sleep(max(0.0, args.settle))
 
         after_frame = transact(port, 2, CMD_AUDIT, timeout=args.timeout)
         after = decode_audit(after_frame.payload)
         print_audit("DESPUÉS / RAM PUBLICADA POR CORE 0", after)
+        if args.set_filter_config is not None:
+            requested = [int.from_bytes(args.set_filter_config[i:i + 2], "little")
+                         for i in range(1, 13, 2)]
+            actual = [
+                after["filters"]["gyro_lpf1_hz"],
+                after["filters"]["gyro_lpf2_hz"],
+                after["filters"]["dterm_lpf_hz"],
+                after["filters"]["dynamic_notch_q_x100"],
+                after["filters"]["dynamic_notch_min_hz"],
+                after["filters"]["dynamic_notch_max_hz"],
+            ]
+            if actual != requested:
+                raise RuntimeError(
+                    f"Core 0 no confirmó la configuración de filtros: "
+                    f"solicitado={requested}, aplicado={actual}"
+                )
+            print("OK: los seis parámetros solicitados coinciden con el snapshot de Core 0.")
 
         # Cross-check the unified command against independently exposed getters.
         pid = transact(port, 1, CMD_PID, timeout=args.timeout).payload
