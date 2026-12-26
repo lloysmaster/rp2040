@@ -85,6 +85,16 @@ void pid_set_mixer_saturation(pid_t *pid, int8_t direction) {
     pid->mixer_saturation_direction = direction;
 }
 
+void pid_reset_derivative_state(pid_t *pid) {
+    if (pid == NULL) return;
+    pid->d_lpf[0].y = 0;
+    pid->d_lpf[1].y = 0;
+    pid->d_prev = 0;
+    pid->d_primed = false;
+    pid->ff_filtered = 0.0f;
+    pid->ff_primed = false;
+}
+
 void pid_reset(pid_t *pid) {
     if (pid == NULL) return;
     pid_clear_state(pid);
