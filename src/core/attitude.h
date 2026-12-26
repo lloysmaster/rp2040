@@ -79,6 +79,18 @@ void attitude_get_loop_timing(attitude_loop_timing_t *timing);
 void attitude_set_diagnostic_dynamic_notch_enabled(bool enabled);
 #endif
 
+typedef struct {
+    uint16_t gyro_lpf1_hz;
+    uint16_t gyro_lpf2_hz;
+    uint16_t dterm_lpf_hz;
+    uint16_t dynamic_notch_q_x100;
+    uint16_t dynamic_notch_min_hz;
+    uint16_t dynamic_notch_max_hz;
+} attitude_filter_config_t;
+
+bool attitude_get_filter_config(attitude_filter_config_t *config);
+bool attitude_set_filter_config(const attitude_filter_config_t *config);
+
 void attitude_init(void);
 void attitude_set_mode(flight_mode_t mode);
 flight_mode_t attitude_get_mode(void);
