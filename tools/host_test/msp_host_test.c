@@ -266,6 +266,9 @@ static void test_parser_basic(void)
     msp_snapshot_t pid_snap;
     memset(&pid_snap, 0, sizeof(pid_snap));
     pid_snap.anti_gravity_enabled = true;
+    for (uint8_t i = 0u; i < 9u; ++i) {
+        pid_snap.pid_legacy[i] = (uint8_t)(i + 1u);
+    }
     pid_snap.anti_gravity_config_boost_milli = 2000u;
     pid_snap.anti_gravity_decay_ms = 100u;
     pid_snap.pid_ff_gain_milli[0] = 250u;
@@ -289,6 +292,12 @@ static void test_parser_basic(void)
           "PID axis 0 FF/relax/boost fields");
     CHECK(host_tx[41] == 0u && host_tx[42] == 0u,
           "PID status Anti-Gravity throttle delta");
+    CHECK(host_tx[43] == 1u && host_tx[44] == 2u &&
+          host_tx[45] == 3u && host_tx[46] == 4u &&
+          host_tx[47] == 5u && host_tx[48] == 6u &&
+          host_tx[49] == 7u && host_tx[50] == 8u &&
+          host_tx[51] == 9u,
+          "PID status copies only the three primary-axis legacy PID triplets");
     CHECK(msp_crc8_dvb_s2(&host_tx[3], 49u) == host_tx[52],
           "RP2040_PID_STATUS CRC");
 
