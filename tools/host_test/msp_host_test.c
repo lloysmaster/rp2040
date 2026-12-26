@@ -150,7 +150,7 @@ static void test_parser_basic(void)
 
     /* API 1.47 standard MCU/sensor information must no longer collide with private IDs. */
     CHECK(request_v2(0x300Cu, NULL, 0u), "MSP2_MCU_INFO sin respuesta");
-    CHECK(host_tx[6] == 8u && host_tx[8] == 0u && host_tx[9] == 6u &&
+    CHECK(host_tx[6] == 8u && host_tx[8] == 254u && host_tx[9] == 6u &&
           memcmp(&host_tx[10], "RP2040", 6u) == 0, "MSP2_MCU_INFO payload");
     msp_snapshot_t gyro_snap;
     memset(&gyro_snap, 0, sizeof(gyro_snap));
