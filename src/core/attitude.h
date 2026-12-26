@@ -95,6 +95,8 @@ void attitude_init(void);
 void attitude_set_mode(flight_mode_t mode);
 flight_mode_t attitude_get_mode(void);
 void attitude_reset_pids(void);
+/* Main loop supplies the completed ESC arming state for I-term policy. */
+void attitude_set_armed(bool armed);
 /* Feed the previous mixer cycle's directional saturation into the PID integrators. */
 void attitude_set_mixer_saturation(uint8_t saturation_mask);
 void attitude_reset_derivative_state(void);
