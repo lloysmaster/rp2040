@@ -323,6 +323,10 @@ static void run_safety_unit_tests(void)
     SAFETY_CHECK(fabsf(pid_limit_d_scale_hz(0.00025f) - 4000.0f) < 0.1f, "250 us reaches 4 kHz D scale cap");
     SAFETY_CHECK(fabsf(pid_limit_d_scale_hz(0.0001f) - 4000.0f) < 0.1f, "short dt cannot amplify D beyond 4 kHz");
     SAFETY_CHECK(pid_limit_d_scale_hz(0.0f) == 0.0f && pid_limit_d_scale_hz(-dt) == 0.0f, "invalid dt yields zero D scale");
+    SAFETY_CHECK(pid_is_dt_acceptable(0.0005f), "nominal 500 us control interval is accepted");
+    SAFETY_CHECK(pid_is_dt_acceptable(0.002f), "maximum 2 ms control interval is accepted");
+    SAFETY_CHECK(!pid_is_dt_acceptable(0.002001f), "interval above 2 ms is rejected");
+    SAFETY_CHECK(!pid_is_dt_acceptable(0.0f) && !pid_is_dt_acceptable(-dt) && !pid_is_dt_acceptable(NAN), "zero, negative and non-finite dt are rejected");
     const float before = pid.integral;
     const float out = pid_update_fixed(&pid, 1.0f, 0.0f, 0, 0.0f, 2000.0f);
     SAFETY_CHECK(out == 0.0f && pid.integral == before, "PID rejects zero dt without changing I");
