@@ -50,7 +50,7 @@
 | ACC_TRIM | 240 | Dos trims de acelerómetro (pitch, roll) en cero; no hay ajuste de trim implementado |
 | SENSOR_CONFIG | 96 | 5 bytes API 1.47; añade selector óptico (NONE) |
 | MSP2_SENSOR_CONFIG_ACTIVE | 0x300A | 6 bytes API 1.47; informa MPU6500/MPU9250 y acelerómetro según WHO_AM_I; barómetro, magnetómetro y rangefinder como no disponibles |
-| MSP2_MCU_INFO | 0x300C | Nombre de MCU `RP2040`; identificador genérico desconocido |
+| MSP2_MCU_INFO | 0x300C | Nombre de MCU `RP2040`; ID 254 (`MCU_TYPE_ID_PROVIDED_BY_NAME`) |
 | MSP2_GYRO_SENSOR_ACTIVE | 0x300D | Cantidad e ID del gyro detectado (MPU6500/MPU9250) |
 | MSP2_RP2040_FILTER_STATUS | 0x300B | Extensión propia, 17 bytes; estado por eje del Dynamic Notch SDFT: activo, frecuencia candidata y frecuencia central en décimas de Hz |
 | MSP2_RP2040_PID_STATUS | 0xF00C | Extensión privada, 44 bytes; Feedforward por eje, límite FF, estado/umbral I-term Relax y multiplicador I actual; Anti-Gravity habilitado, ganancia configurada y decaimiento |
