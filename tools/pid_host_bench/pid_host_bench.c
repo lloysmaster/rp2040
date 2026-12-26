@@ -431,10 +431,10 @@ static void run_antiwindup_mixer_integration_test(void)
         run_antiwindup_mixer_simulation(false);
 
     puts("Dynamic PID/mixer anti-windup integration:");
-    printf("  protected: I after saturation=%.6f, I after release=%.6f, saturated samples=%u, final mask=0x%02X\\n",
+    printf("  protected: I after saturation=%.6f, I after release=%.6f, saturated samples=%u, final mask=0x%02X\n",
            protected.integral_after_saturation, protected.integral_after_release,
            protected.saturated_samples, protected.final_saturation_mask);
-    printf("  baseline:  I after saturation=%.6f, I after release=%.6f, saturated samples=%u, final mask=0x%02X\\n",
+    printf("  baseline:  I after saturation=%.6f, I after release=%.6f, saturated samples=%u, final mask=0x%02X\n",
            baseline.integral_after_saturation, baseline.integral_after_release,
            baseline.saturated_samples, baseline.final_saturation_mask);
 
