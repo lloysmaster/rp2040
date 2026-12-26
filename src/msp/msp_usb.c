@@ -98,6 +98,10 @@ static volatile uint32_t snapshot_read_index;
 static msp_snapshot_t latest_snapshot;
 static bool latest_snapshot_valid;
 static uint8_t pid_update_mailbox[9];
+/* MSP_SET_PID legacy LEVEL/MAG entries are not control axes, but Configurator
+ * expects MSP_PID readback to preserve the last accepted values. Core 1 owns
+ * this shadow state; it is intentionally separate from the Core 0 PID mailbox. */
+static uint8_t pid_legacy_aux[6];
 static volatile uint32_t pid_update_pending;
 /* Last MSP_SET_PID request and Core 0 application result; queried on demand. */
 static uint8_t pid_diag_request[9];
@@ -1641,8 +1645,10 @@ static void on_msp_request(void *context,
                 send_response(version, command, NULL, 0u, true);
                 break;
             }
-            send_response(version, command, latest_snapshot.pid_legacy,
-                          sizeof(latest_snapshot.pid_legacy), false);
+            uint8_t pid_values[15];
+            memcpy(pid_values, latest_snapshot.pid_legacy, 9u);
+            memcpy(&pid_values[9], pid_legacy_aux, sizeof(pid_legacy_aux));
+            send_response(version, command, pid_values, sizeof(pid_values), false);
             break;
         }
         case MSP_CMD_PIDNAMES: {
@@ -1773,20 +1779,15 @@ static void on_msp_request(void *context,
         }
         case MSP_CMD_SET_PID: {
             uint32_t expected = 0u;
-            /*
-             * Accept the standard 9-byte Roll/Pitch/Yaw payload and the
-             * 15-byte legacy Configurator form (three unused zero entries).
-             * Only the first nine coefficients map to this controller.
-             */
+            /* Betaflight legacy MSP_SET_PID has five P/I/D triplets (15 bytes).
+             * The controller implements only Roll/Pitch/Yaw; retain LEVEL/MAG
+             * as MSP shadow fields so MSP_PID readback remains coherent. A
+             * compact 9-byte request remains supported for direct diagnostics. */
             const bool payload_valid = payload != NULL &&
-                (payload_len == 9u ||
-                 (payload_len == 15u &&
-                  payload[9] == 0u && payload[10] == 0u &&
-                  payload[11] == 0u && payload[12] == 0u &&
-                  payload[13] == 0u && payload[14] == 0u));
+                (payload_len == 9u || payload_len >= 15u);
             if (!payload_valid || !latest_snapshot_valid || latest_snapshot.armed ||
-                __atomic_load_n(&pid_diag_stage, __ATOMIC_ACQUIRE) < 3u &&
-                __atomic_load_n(&pid_diag_stage, __ATOMIC_RELAXED) != 0u ||
+                (__atomic_load_n(&pid_diag_stage, __ATOMIC_ACQUIRE) < 3u &&
+                 __atomic_load_n(&pid_diag_stage, __ATOMIC_RELAXED) != 0u) ||
                 !__atomic_compare_exchange_n(&pid_update_pending, &expected, 2u, false,
                                              __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
                 send_response(version, command, NULL, 0u, true);
@@ -1794,6 +1795,9 @@ static void on_msp_request(void *context,
             }
             memcpy(pid_update_mailbox, payload, sizeof(pid_update_mailbox));
             memcpy(pid_diag_request, payload, sizeof(pid_diag_request));
+            if (payload_len >= 15u) {
+                memcpy(pid_legacy_aux, &payload[9], sizeof(pid_legacy_aux));
+            }
             __atomic_store_n(&pid_diag_stage, 1u, __ATOMIC_RELEASE);
             __atomic_store_n(&pid_update_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
