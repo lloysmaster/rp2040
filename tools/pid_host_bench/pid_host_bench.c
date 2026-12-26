@@ -12,6 +12,13 @@
 #undef pid_t
 #include "config/config.h"
 
+/* Compile the production mixer with only its RP2040 DShot/platform header stubbed. */
+#define ATTITUDE_H
+typedef struct { int32_t roll_output, pitch_output, yaw_output, throttle; bool enabled; } attitude_cmd_t;
+#include "control/mixer.h"
+#define DSHOT_H
+#include "../../src/control/mixer.c"
+
 #define AXES 3u
 #define ITERATIONS 250000u
 #define BLOCK_SAMPLES 1000u
@@ -272,6 +279,25 @@ static void run_safety_unit_tests(void)
     fc_pid_t pid;
     const float dt = 0.0005f;
     puts("PID safety unit checks (production src/control/pid.c):");
+    puts("Mixer unit checks (production src/control/mixer.c):");
+    attitude_cmd_t command = { 2000, 0, 0, 1000, true };
+    mixer_output_t mixed = {{0}, 0};
+    mixer_mix(&command, &mixed);
+    SAFETY_CHECK((mixed.saturation_mask & MIXER_SAT_ROLL_POS) != 0u, "positive roll authority loss sets positive roll flag");
+    SAFETY_CHECK(mixed.motor[0] >= (int32_t)DSHOT_MIN_THROTTLE && mixed.motor[0] <= (int32_t)DSHOT_MAX_THROTTLE && mixed.motor[1] >= (int32_t)DSHOT_MIN_THROTTLE && mixed.motor[1] <= (int32_t)DSHOT_MAX_THROTTLE, "mixer clamps motor outputs to DShot range");
+    command.roll_output = -2000;
+    mixer_mix(&command, &mixed);
+    SAFETY_CHECK((mixed.saturation_mask & MIXER_SAT_ROLL_NEG) != 0u, "negative roll authority loss sets negative roll flag");
+    command.roll_output = 0; command.yaw_output = 2000;
+    mixer_mix(&command, &mixed);
+    SAFETY_CHECK((mixed.saturation_mask & MIXER_SAT_YAW_POS) != 0u, "positive yaw authority loss sets positive yaw flag");
+    command.yaw_output = 0; command.roll_output = 100; command.pitch_output = -100;
+    mixer_mix(&command, &mixed);
+    SAFETY_CHECK(mixed.saturation_mask == 0u, "unsaturated roll/pitch/yaw leaves saturation mask clear");
+    command.enabled = false;
+    mixer_mix(&command, &mixed);
+    SAFETY_CHECK(mixed.saturation_mask == 0u && mixed.motor[0] == 0 && mixed.motor[1] == 0 && mixed.motor[2] == 0 && mixed.motor[3] == 0, "disabled mixer clears flags and motor outputs");
+
     pid_init(&pid, 0.0f, 10.0f, 0.0f, 500.0f, 200.0f);
     pid_set_mixer_saturation(&pid, 1);
     (void)pid_update_fixed(&pid, 1.0f, 0.0f, 0, dt, 2000.0f);
