@@ -10,6 +10,7 @@
 
 #define pid_t fc_pid_t
 #include "control/pid.h"
+#include "control/pid_saturation.h"
 #undef pid_t
 #include "config/config.h"
 
@@ -281,6 +282,24 @@ static void run_safety_unit_tests(void)
     const float dt = 0.0005f;
     puts("PID safety unit checks (production src/control/pid.c):");
     puts("Mixer unit checks (production src/control/mixer.c):");
+    puts("Saturation mapping checks (shared production helper):");
+    SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG) == 1,
+                 "positive roll mask maps to +1");
+    SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_ROLL_NEG, MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG) == -1,
+                 "negative roll mask maps to -1");
+    SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_PITCH_POS, MIXER_SAT_PITCH_POS, MIXER_SAT_PITCH_NEG) == 1,
+                 "positive pitch mask maps to +1");
+    SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_PITCH_NEG, MIXER_SAT_PITCH_POS, MIXER_SAT_PITCH_NEG) == -1,
+                 "negative pitch mask maps to -1");
+    SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_YAW_POS, MIXER_SAT_YAW_POS, MIXER_SAT_YAW_NEG) == 1,
+                 "positive yaw mask maps to +1");
+    SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_YAW_NEG, MIXER_SAT_YAW_POS, MIXER_SAT_YAW_NEG) == -1,
+                 "negative yaw mask maps to -1");
+    SAFETY_CHECK(pid_saturation_direction(0u, MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG) == 0,
+                 "unsaturated axis maps to zero");
+    SAFETY_CHECK(pid_saturation_direction(MIXER_SAT_ROLL_POS | MIXER_SAT_ROLL_NEG,
+                 MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG) == 1,
+                 "contradictory flags resolve deterministically to positive");
     attitude_cmd_t command = { 2000, 0, 0, 1000, true };
     mixer_output_t mixed = {{0}, 0};
     mixer_mix(&command, &mixed);
@@ -314,11 +333,13 @@ static void run_safety_unit_tests(void)
     pid_reset(&pid);
     for (unsigned i = 0; i < 50000u; ++i) (void)pid_update_fixed(&pid, 1.0f, 0.0f, 0, dt, 2000.0f);
     SAFETY_CHECK(fabsf(pid.ki * pid.integral - 200.0f) < 0.01f, "I contribution respects configured +200 cap");
+    pid.integral = 1.25f;
     pid.d_prev = 12345; pid.d_primed = true; pid.d_lpf[0].y = 111; pid.d_lpf[1].y = 222;
     pid.ff_filtered = 12.0f; pid.ff_primed = true;
     pid_reset_derivative_state(&pid);
     SAFETY_CHECK(!pid.d_primed && pid.d_prev == 0 && pid.d_lpf[0].y == 0 && pid.d_lpf[1].y == 0, "timing-gap reset clears D history");
     SAFETY_CHECK(!pid.ff_primed && fabsf(pid.ff_filtered) < 1.0e-9f, "timing-gap reset clears FF history");
+    SAFETY_CHECK(fabsf(pid.integral - 1.25f) < 1.0e-9f, "timing-gap reset preserves I integral");
     SAFETY_CHECK(fabsf(pid_limit_d_scale_hz(0.0005f) - 2000.0f) < 0.1f, "500 us retains nominal 2 kHz D scale");
     SAFETY_CHECK(fabsf(pid_limit_d_scale_hz(0.00025f) - 4000.0f) < 0.1f, "250 us reaches 4 kHz D scale cap");
     SAFETY_CHECK(fabsf(pid_limit_d_scale_hz(0.0001f) - 4000.0f) < 0.1f, "short dt cannot amplify D beyond 4 kHz");
