@@ -81,7 +81,7 @@ void msp_usb_publish_pid_diag(const uint8_t result[3], const uint8_t readback[9]
 bool msp_usb_take_rate_update(uint8_t values[5]);
 /* Unified advanced tuning mailbox: FF, I-term Relax and Anti-Gravity (23 bytes). */
 bool msp_usb_take_tuning_config(uint8_t values[MSP_TUNING_CONFIG_SIZE]);
-/* Release the mailbox only after Core 0 has published the applied runtime snapshot. */
+/* Report Core-0 apply result; Core 1 releases only after a matching runtime snapshot. */
 void msp_usb_complete_tuning_config(bool applied);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
