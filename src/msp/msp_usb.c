@@ -1855,7 +1855,7 @@ static void on_msp_request(void *context,
              */
             uint32_t expected = 0u;
             bool valid = version == MSP_PROTOCOL_V1 && payload != NULL &&
-                         (payload_len == 23u || payload_len == 24u) && latest_snapshot_valid &&
+                         (payload_len == 23u || (payload_len == 24u && payload[23] == 0u)) && latest_snapshot_valid &&
                          !latest_snapshot.armed &&
                          payload[0] >= FC_MSP_RC_RATE_MIN &&
                          payload[0] <= FC_MSP_RC_RATE_MAX &&
