@@ -1953,7 +1953,6 @@ static void on_msp_request(void *context,
                          !latest_snapshot.armed &&
                          payload[0] >= FC_MSP_RC_RATE_MIN &&
                          payload[0] <= FC_MSP_RC_RATE_MAX &&
-                         payload[1] >= FC_MSP_RC_EXPO_MIN &&
                          payload[1] <= FC_MSP_RC_EXPO_MAX &&
                          payload[2] <= FC_MSP_RC_SUPER_MAX &&
                          payload[3] <= FC_MSP_RC_SUPER_MAX &&
