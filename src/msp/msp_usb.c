@@ -346,7 +346,7 @@ static void consume_snapshots(void)
     __atomic_store_n(&snapshot_read_index, read_index, __ATOMIC_RELEASE);
 }
 
-/* Traduce los motivos propios de prearm a los bits de Betaflight 4.5.2.
+/* Traduce los motivos propios de prearm a los bits de Betaflight API 1.47.
  * Solo se informa lo que el firmware realmente evalua; el resto queda en cero. */
 static uint32_t arming_disable_flags(const msp_snapshot_t *s)
 {
