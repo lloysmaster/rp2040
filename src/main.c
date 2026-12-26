@@ -785,6 +785,15 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             }
         }
 
+        /* A setter accepted against a slightly older disarmed snapshot can
+         * race with arming. Drain it on Core 0 and reject it rather than
+         * leaving the single-slot mailbox permanently occupied. */
+        if (esc_armed) {
+            uint8_t rejected_filter_update[MSP_FILTER_CONFIG_SIZE];
+            if (msp_usb_take_filter_config(rejected_filter_update)) {
+                msp_usb_complete_filter_config(false);
+            }
+        }
 
 #if IMU_DIAG_LOOP_ENABLED
         const uint32_t fifo_diag_now_us = time_us_32();
@@ -1606,9 +1615,9 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             msp_snapshot.pid_legacy[offset + 1u] = fc_msp_pid_encode_pi_u8(ki);
             msp_snapshot.pid_legacy[offset + 2u] = fc_msp_pid_encode_d_u8(kd);
         }
+        if (filter_config_taken) msp_usb_complete_filter_config(filter_config_applied);
         msp_usb_publish_snapshot(&msp_snapshot);
         if (tuning_config_taken) msp_usb_complete_tuning_config(tuning_config_applied);
-        if (filter_config_taken) msp_usb_complete_filter_config(filter_config_applied);
 
         if (!esc_armed) {
             const uint32_t status_now = time_us_32();
