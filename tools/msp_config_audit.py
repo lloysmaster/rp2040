@@ -184,10 +184,26 @@ def describe_ports() -> list:
     return ports
 
 
+def is_usb_serial_port(item) -> bool:
+    """Ignore legacy UART nodes (ttyS*) and probe actual USB serial devices."""
+    device = item.device.lower()
+    return (item.vid is not None and item.pid is not None) or \
+           device.startswith(("/dev/ttyacm", "/dev/ttyusb")) or \
+           device.startswith("com")
+
+
 def autodetect_port(baud: int, timeout: float) -> str:
-    """Find the unique serial port that answers the RP2040 audit MSP command."""
-    candidates = describe_ports()
+    """Find the unique USB serial port that answers the RP2040 audit MSP command."""
+    ports = describe_ports()
+    candidates = [item for item in ports if is_usb_serial_port(item)]
+    if not candidates:
+        raise RuntimeError(
+            "No hay puertos serie USB candidatos. Conecte el controlador "
+            "y compruebe que el sistema lo enumere."
+        )
+
     responsive = []
+    busy = []
     probe_timeout = min(max(timeout, 0.25), 0.8)
     for item in candidates:
         try:
@@ -198,13 +214,27 @@ def autodetect_port(baud: int, timeout: float) -> str:
                 decode_audit(frame.payload)
                 responsive.append(item.device)
                 print(f"  MSP RP2040 detectado en {item.device}")
-        except (OSError, serial.SerialException, TimeoutError, ValueError,
-                RuntimeError) as exc:
+        except (OSError, serial.SerialException) as exc:
+            message = str(exc).lower()
+            if "busy" in message or "resource busy" in message or "access is denied" in message:
+                busy.append(item.device)
+                print(f"  {item.device}: ocupado por otro proceso")
+            else:
+                print(f"  {item.device}: no se pudo abrir ({exc})")
+        except (TimeoutError, ValueError, RuntimeError) as exc:
             print(f"  {item.device}: sin respuesta MSP compatible ({exc})")
+
+    if not responsive and busy:
+        raise RuntimeError(
+            "El puerto USB candidato está ocupado: " + ", ".join(busy) + ". "
+            "Cierre Betaflight Configurator, monitores serie, terminales "
+            "y cualquier otro programa que pueda tener abierto el puerto; "
+            "luego vuelva a ejecutar la herramienta."
+        )
     if not responsive:
         raise RuntimeError(
-            "No se encontró ningún puerto que responda al comando MSP2 "
-            "CONFIG_AUDIT (0xF00E). Verifique conexión, firmware y permisos."
+            "No se encontró ningún puerto USB que responda al comando MSP2 "
+            "CONFIG_AUDIT (0xF00E). Verifique firmware y conexión."
         )
     if len(responsive) > 1:
         raise RuntimeError(
