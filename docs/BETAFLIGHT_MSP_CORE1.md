@@ -345,3 +345,23 @@ gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \\
 No sustituye las pruebas de banco: no hay USB, tiempos ni Core 0 reales.
 
 Las pruebas host están ampliadas para validar longitudes, campos clave, payloads inválidos, framing y XOR de las cuatro consultas nuevas. No se ha ejecutado una compilación local de esta revisión en este entorno; la integración requiere compilar y ejecutar el test host antes de cargar el firmware en la placa.
+
+
+## Auditoría de configuración runtime en RAM
+
+Se agregó MSP2_RP2040_CONFIG_AUDIT(0xF00E), consulta privada MSPv2 de solo lectura y 110 bytes (schema 1). Devuelve una fotografía consolidada del último snapshot publicado por Core 0:
+- PID legacy P/I/D de roll/pitch/yaw en la escala cuantizada que realmente expone MSP.
+- Feedforward por eje (ganancia en milésimas y cap), máscara/umbral de I-term Relax y configuración Anti-Gravity.
+- Base rate, RC rate, expo y super-rate por eje.
+- Los mismos 49 bytes de MSP_FILTER_CONFIG(92) y los 17 bytes de estado dinámico de MSP2_RP2040_FILTER_STATUS(0x300B).
+
+Flags: bit 0 indica snapshot válido; bit 1 indica armado. La consulta no modifica parámetros ni lee directamente variables de control desde Core 1: utiliza exclusivamente el snapshot Core0→Core1. Los filtros reflejan la configuración actualmente compilada/configurada que publica MSP_FILTER_CONFIG; el estado SDFT refleja actividad/frecuencias observadas, no garantiza que cada notch esté activo en reposo.
+
+Herramienta host: tools/msp_config_audit.py (requiere python -m pip install pyserial). Captura antes/después, permite transmitir payloads setter arbitrarios en hexadecimal (--set-v1 CMD:HEX, --set-v2 CMD:HEX) y contrasta el comando consolidado con MSP_PID(112), MSP_RC_TUNING(111), MSP_FILTER_CONFIG(92), 0xF00C y 0x300B. Un ACK se informa explícitamente como aceptación por Core 1, no como confirmación de aplicación; la verificación se realiza mediante readback posterior del snapshot.
+
+Ejemplos:
+    python tools/msp_config_audit.py --port COM6
+    python tools/msp_config_audit.py --port COM6 --set-v1 202:PAYLOAD_HEX
+    python tools/msp_config_audit.py --port COM6 --set-v2 0x3013:PAYLOAD_HEX
+
+La prueba host test_msp2_runtime_config_audit() valida schema, longitud, flags, campos PID/FF/rates/filtros y estado SDFT. La integración todavía requiere compilar el firmware y ejecutar la prueba host en el entorno Pico SDK/GCC del proyecto, y luego comprobarla por USB en la placa.
