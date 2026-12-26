@@ -1183,12 +1183,11 @@ static void on_msp_request(void *context,
             }
 
             /*
-             * Betaflight 4.5.2 MSP2 common serial config:
-             * count, then identifier, functionMask U32 LE and four baud indexes.
-             * USB CDC is the MSP VCP (identifier 20); UART0 is CRSF RX
-             * (Betaflight's first UART identifier 0). The CRSF 420000 baud
-             * is not represented by these per-function baud indexes.
-             * Uninitialized UART1/GPS is deliberately not advertised.
+             * Betaflight API 1.49 MSP2 common serial config:
+             * count, then identifier, functionMask U32 LE and baud indexes.
+             * API 1.49 moves feature-to-port assignments into per-feature
+             * settings. This target has fixed USB MSP and CRSF wiring, not a
+             * configurable serial-port assignment model, so all masks are zero.
              */
             static const uint8_t serial_config[] = {
                 2u,
