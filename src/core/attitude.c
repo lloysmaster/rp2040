@@ -56,6 +56,7 @@ static uint16_t runtime_gyro_lpf1_hz = GYRO_PT1_CUTOFF_HZ;
 static uint16_t runtime_gyro_lpf2_hz = GYRO_LPF2_CUTOFF_HZ;
 static uint16_t runtime_dterm_lpf_hz = PID_D_FILTER_CUTOFF_HZ;
 static uint16_t runtime_dynamic_notch_q_x100 = (uint16_t)(DYNAMIC_NOTCH_Q * 100.0f + 0.5f);
+static float runtime_dynamic_notch_q = DYNAMIC_NOTCH_Q;
 static uint16_t runtime_dynamic_notch_min_hz = DYNAMIC_NOTCH_MIN_HZ;
 static uint16_t runtime_dynamic_notch_max_hz = DYNAMIC_NOTCH_MAX_HZ;
 #if DYNAMIC_NOTCH_ENABLED
@@ -161,6 +162,7 @@ bool attitude_set_filter_config(const attitude_filter_config_t *config)
     runtime_gyro_lpf2_hz = config->gyro_lpf2_hz;
     runtime_dterm_lpf_hz = config->dterm_lpf_hz;
     runtime_dynamic_notch_q_x100 = config->dynamic_notch_q_x100;
+    runtime_dynamic_notch_q = (float)config->dynamic_notch_q_x100 * 0.01f;
     runtime_dynamic_notch_min_hz = config->dynamic_notch_min_hz;
     runtime_dynamic_notch_max_hz = config->dynamic_notch_max_hz;
 
@@ -443,7 +445,7 @@ static void __not_in_flash_func(dynamic_notch_update_axis)(uint8_t axis) {
     if (!state->active) {
         state->center_hz = target_hz;
         biquad_set_notch(&dynamic_notch[axis], state->center_hz,
-                         (float)runtime_dynamic_notch_q_x100 / 100.0f, (float)LOOP_FREQ_HZ);
+                         runtime_dynamic_notch_q, (float)LOOP_FREQ_HZ);
         state->active = 1u;
         return;
     }
