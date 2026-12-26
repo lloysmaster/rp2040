@@ -170,6 +170,17 @@ static void test_parser_basic(void)
           host_tx[12] == 0xFFu && host_tx[13] == 0xFFu,
           "MSP2_SENSOR_CONFIG_ACTIVE MPU6500 enum values");
 
+    /* API 1.49 serial config has no per-port function mask. */
+    CHECK(request_v2(0x1009u, NULL, 0u), "MSP2_COMMON_SERIAL_CONFIG sin respuesta");
+    CHECK(host_tx[6] == 21u && host_tx[7] == 0u && host_tx[8] == 2u,
+          "COMMON_SERIAL_CONFIG API 1.49 length/count");
+    CHECK(host_tx[9] == 20u && host_tx[19] == 0u,
+          "COMMON_SERIAL_CONFIG port identifiers");
+    for (uint8_t i = 10u; i < 14u; ++i)
+        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG USB function mask byte %u", i);
+    for (uint8_t i = 20u; i < 24u; ++i)
+        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG UART function mask byte %u", i);
+
     /* MSP_STATUS sensor bits describe detected hardware, not transient health.
      * This reproduces the case where the MPU is present but imu_healthy is false. */
     gyro_snap.imu_healthy = false;
