@@ -111,7 +111,8 @@ void pid_reset(pid_t *pid) {
 }
 
 float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s) {
-    const float d_scale_hz = dt_s > 0.0f ? 1.0f / dt_s : 0.0f;
+    // Keep the compatibility path identical to the production D-term scaling.
+    const float d_scale_hz = pid_limit_d_scale_hz(dt_s);
     return pid_update_fixed(pid, setpoint, measurement,
                             (q16_16)lrintf(measurement * 65536.0f),
                             dt_s, d_scale_hz);
