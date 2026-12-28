@@ -190,9 +190,11 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 // Calibracion bloqueante (menu de debug y diagnosticos): ~2 s
 #define GYRO_CALIBRATION_SAMPLES        1000
 #define GYRO_CALIBRATION_SAMPLE_MS      2
-// Calibracion dentro del bucle principal: 2 s de datos, se reintenta sola
+// Calibracion online: 10 bloques estables de 25 ms (250 ms a 2 kHz),
+// seguidos por 2 s de muestras para estimar el bias.
 #define GYRO_CALIBRATION_LOOP_SAMPLES (LOOP_FREQ_HZ * 2)
-#define GYRO_CALIBRATION_SETTLE_US    1500000u  // espera antes del primer intento
+#define GYRO_CALIBRATION_SETTLE_BLOCK_SAMPLES 50u
+#define GYRO_CALIBRATION_SETTLE_REQUIRED_BLOCKS 10u
 // Criterios de rechazo: ajustarlos con las cifras que imprime cada intento
 // Movimiento maximo (pico a pico, LSB). Si se rechaza estando quieto, subir a ~400.
 #define GYRO_CALIBRATION_MAX_SPREAD_LSB 300

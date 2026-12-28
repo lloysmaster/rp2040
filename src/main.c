@@ -254,7 +254,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
 
     bool cal_running = false;
     mpu_cal_status_t cal_last_status = MPU_CAL_RUNNING;
-    uint32_t cal_wait_t0 = time_us_32();
     bool switch_seen_low = false;
     uint8_t status_diag_slot = 0u;
     uint32_t status_diag_t0 = time_us_32();
@@ -638,8 +637,7 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 control_ran = true;
 
                 // Calibración del giro: solo desarmado y mientras no haya una válida
-                if (!esc_armed && !mpu_get_calibration()->valid &&
-                    time_us_32() - cal_wait_t0 >= GYRO_CALIBRATION_SETTLE_US) {
+                if (!esc_armed && !mpu_get_calibration()->valid) {
                     if (!cal_running) {
                         mpu_cal_start(GYRO_CALIBRATION_LOOP_SAMPLES, GYRO_CALIBRATION_MAX_SPREAD_LSB);
                         cal_running = true;
