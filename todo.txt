@@ -10,26 +10,30 @@ x-pasar a usar punto fijo desde el mpu hasta el filtro de pasos bajos
 
 ## MSP / Betaflight Configurator — estado y pendientes
 
-Rama de trabajo: `feature/betaflight-msp-core1`
-Objetivo de compatibilidad: Betaflight 4.5.2 / MSP API 1.46.
+> **Snapshot de estado para `master` (30-12-2026).** Este archivo conserva notas históricas de desarrollo; para el inventario vigente de comandos, payloads, validaciones y límites consultar `docs/BETAFLIGHT_MSP_CORE1.md`. Las notas antiguas no deben interpretarse como estado actual si contradicen esa guía.
+
+Rama documentada: `master`.
+Objetivo de compatibilidad: Betaflight 4.5.x / MSP API 1.49 (formatos adaptados; no implica compatibilidad funcional completa).
 Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 
 ## Estado y progreso
 
-- 39 comandos implementados en total: 32 MSPv1 y 7 MSPv2 (incluye `MSP2_SEND_DSHOT_COMMAND(0x3003)` para dirección individual). El handler acepta las secuencias blocking observadas del Configurator `[7,12]` y `[8,12]`, además de la extensión temporal `[20]`/`[21]`; valida longitud y espera la finalización de Core 0 antes de responder. Pendiente prueba física desde Motors → Motor direction.
-- Setters runtime: `MSP_SET_PID(202)` para P/I/D y `MSP_SET_RC_TUNING(204)` para RC rate, expo y super-rate por eje. Ambos usan mailboxes hacia Core 0 y solo se aceptan desarmado. FF, I-term Relax, Anti-Gravity, Airmode y filtros todavía requieren setters runtime.
-- `MSP_STATUS`/`MSP_STATUS_EX` exportan los motivos de inhibición de armado (7 bits de Betaflight 4.5.2, ver docs). Revisión contra el código fuente de Betaflight 4.5.2: layouts de los 38 comandos implementados revisados; corregidos `RC_TUNING` (gas neutro y límites de tasa) y el parser.
+- El firmware implementa consultas y setters MSPv1/v2, incluido `MSP2_SEND_DSHOT_COMMAND(0x3003)` para dirección individual. El handler acepta las secuencias blocking `[7,12]` y `[8,12]` y las extensiones temporales `[20]`/`[21]`; valida longitud y espera la finalización de Core 0 antes de responder. La confirmación de protocolo no sustituye la verificación física del sentido de giro.
+- Setters runtime: `MSP_SET_PID(202)`, `MSP_SET_RC_TUNING(204)`, `MSP_SET_PID_ADVANCED(95)` y `MSP_SET_FILTER_CONFIG(93)`, además de extensiones privadas para FF caps/I-term Relax, Anti-Gravity y filtros. Todos se validan y cruzan a Core 0 mediante mailboxes; se rechazan estando armado. Airmode es una función de compilación, no un parámetro runtime independiente.
+- `MSP_STATUS`/`MSP_STATUS_EX` exportan siete motivos de inhibición propios mapeados a posiciones del bitfield de Betaflight API 1.49. El número de flags anunciados y los bits concretos están documentados en `docs/BETAFLIGHT_MSP_CORE1.md`.
 - Pruebas de PC en `tools/host_test/` (parser, CRC, STATUS, RC_TUNING).
 - Pruebas confirmadas por hardware/USB hasta ahora: API/identidad y estado básico, sensores activos MSPv2, motor output reordering, GET_TEXT, voltage/current meters, FEATURE_CONFIG, ACC_TRIM, MOTOR_TELEMETRY, FILTER_CONFIG, SENSOR_ALIGNMENT y COMMON_SERIAL_CONFIG.
-- `LOOP_TIME` (73), `BLACKBOX_CONFIG` (80), `RC_DEADBAND` (125), `FILTER_CONFIG` (92), `SENSOR_ALIGNMENT` (126) y `MSP2_COMMON_SERIAL_CONFIG` (0x1009) ya fueron probados por USB en revisiones anteriores. La nueva exportación SDFT/PID (`FILTER_CONFIG` actualizado y MSP2 `0x300B`/`0x300C`) requiere repetir las consultas con el firmware recompilado.
+- `LOOP_TIME` (73), `BLACKBOX_CONFIG` (80), `RC_DEADBAND` (125), `FILTER_CONFIG` (92), `SENSOR_ALIGNMENT` (126) y `MSP2_COMMON_SERIAL_CONFIG` (0x1009) ya fueron probados por USB en revisiones anteriores. La nueva exportación SDFT/PID (`FILTER_CONFIG` actualizado y MSP2 `0x300B`/`0xF00C`) requiere repetir las consultas con el firmware recompilado.
 - `MOTOR_TELEMETRY` (139) integrado y probado por USB: respuesta de 53 bytes con cuatro entradas; RPM U32 en cero en la consulta realizada, `invalidPct=10000` y campos ESC extendidos en cero. Falta probar RPM no nulas con giro seguro y pérdida/recuperación de telemetría.
 - No se afirma compatibilidad completa con Betaflight ni que todas las páginas del Configurator estén disponibles.
 
-- Extensión privada `MSP2_RP2040_SET_PID_TUNING(0x3013)`: escritura atómica de FF gain/cap por eje e I-term Relax (máscara de ejes y umbral); payload schema 1 de 16 bytes, solo desarmado. Falta prueba host/USB y validación en Configurator/CLI propio.
+- Extensiones privadas runtime: `0x3013` (FF gain/cap e I-term Relax), `0x3014` (Anti-Gravity), `0x3016` (filtros), `0xF00C` (PID status) y `0xF00E` (auditoría consolidada). Los ACK indican aceptación/encolado; verificar aplicación mediante readback.
 
 ## Comandos implementados
 
-### MSPv1 (32)
+- [x] MSP2_RP2040_CONFIG_AUDIT(0xF00E): snapshot consolidado read-only de PID legacy, FF/I-term Relax/Anti-Gravity, rates, FILTER_CONFIG y estado SDFT; validación host añadida. tools/msp_config_audit.py transmite setters hexadecimales y contrasta readbacks. Pendiente compilar/ejecutar host test y validar por USB.
+
+### MSPv1 (inventario resumido; sin recuento fijo)
 `API_VERSION(1)`, `FC_VARIANT(2)`, `FC_VERSION(3)`, `BOARD_INFO(4)`,
 `BUILD_INFO(5)`, `NAME(10)`, `FEATURE_CONFIG(36)`, `MIXER_CONFIG(42)`,
 `RX_MAP(64)`, `LOOP_TIME(73)`, `BLACKBOX_CONFIG(80)`, `RC_DEADBAND(125)`, `SENSOR_ALIGNMENT(126)`,
@@ -37,16 +41,19 @@ Identidad: firmware propio `RPFC`; no es un port de Betaflight.
 `RC(105)`, `ATTITUDE(108)`, `ANALOG(110)`, `RC_TUNING(111)`,
 `PID(112)`, `BOXNAMES(116)`, `PIDNAMES(117)`, `BOXIDS(119)`,
 `VOLTAGE_METERS(128)`, `CURRENT_METERS(129)`, `MOTOR_TELEMETRY(139)`, `STATUS_EX(150)`,
-`ACC_TRIM(240)`, `SET_PID(202)`.
+`ACC_TRIM(240)`, `SET_PID(202)`, `SET_RC_TUNING(204)`, `SET_PID_ADVANCED(95)`, `SET_FILTER_CONFIG(93)`, `SET_MOTOR(214)`, `SET_PASSTHROUGH(245)`.
 
-### MSPv2 (7)
+### MSPv2 (inventario resumido; sin recuento fijo)
 `MSP2_MOTOR_OUTPUT_REORDERING(0x3001)`,
 `MSP2_SEND_DSHOT_COMMAND(0x3003)` (secuencias blocking persistentes 7/8+12 y extensión temporal 20/21),
 `MSP2_GET_TEXT(0x3006)`,
 `MSP2_SENSOR_CONFIG_ACTIVE(0x300A)`,
 `MSP2_COMMON_SERIAL_CONFIG(0x1009)`,
 `MSP2_RP2040_FILTER_STATUS(0x300B)`,
-`MSP2_RP2040_PID_STATUS(0x300C)`. 
+`MSP2_MCU_INFO(0x300C)`, `MSP2_GYRO_SENSOR_ACTIVE(0x300D)`,
+`MSP2_RP2040_PID_STATUS(0xF00C)`, `MSP2_RP2040_SET_MOTOR_DIRECTION(0xF00D)`,
+`MSP2_CLI_COMMAND(0x3012)`, `MSP2_RP2040_SET_PID_TUNING(0x3013)`,
+`MSP2_RP2040_SET_ANTI_GRAVITY(0x3014)`, `MSP2_RP2040_PID_APPLY_DIAG(0x3015)`, `MSP2_RP2040_SET_FILTER_CONFIG(0x3016)`, `MSP2_RP2040_CONFIG_AUDIT(0xF00E)`. 
 
 ## Pendientes: requieren implementación real fuera de MSP
 
@@ -77,14 +84,14 @@ Estos puntos no se resuelven agregando un handler que devuelva ceros. Requieren 
 
 No todos deben implementarse; evaluar contra Betaflight 4.5.2 y contra las capacidades reales del firmware antes de añadirlos.
 
-- [x] `MSP_SENSOR_ALIGNMENT(126)`: lectura implementada con `CW270_DEG_FLIP` (enum Betaflight 8), equivalente exacto a la matriz MPU `X'=-Y, Y'=-X, Z'=-Z`; gyro y ACC alineados igual, sin MAG, un gyro detectado/seleccionado. Respuesta USB de 7 bytes confirmada; no implementar setter sin mailbox/configuración segura.
+- [x] `MSP_SENSOR_ALIGNMENT(126)`: lectura implementada con `CW270_DEG_FLIP` (enum Betaflight 8), equivalente exacto a la matriz MPU `X'=-Y, Y'=-X, Z'=-Z`; gyro y ACC alineados igual, sin MAG, un gyro detectado/seleccionado. Respuesta USB histórica de 7 bytes; API 1.47 usa 11 bytes con gyro_enable_mask y offsets MAG; no implementar setter sin modelo seguro.
 - [ ] `MSP_ADVANCED_CONFIG(90)`: auditado contra Betaflight 4.5.2; no implementar todavía. El payload exige valores reales para protocolo PWM/DShot, tasa, digital idle, inversión, gyro FSR, calibración y debug. El firmware no tiene un modelo equivalente completo; no devolver ceros ni enums supuestos.
-- [x] `MSP_FILTER_CONFIG(92)`: implementado como lectura de 49 bytes API 1.46. Mapea gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz, Dynamic Notch SDFT (Q 5, 130–420 Hz, un notch por eje) y RPM notch (3 armónicos, mínimo 80 Hz si DShot bidireccional); `gyro_hardware_lpf=3` informa el modo experimental que en MPU6500 selecciona `DLPF_CFG=7` (bypass). Frecuencias instantáneas y estado activo por eje disponibles en MSP2 `0x300B`. `MSP_SET_FILTER_CONFIG(93)` sigue sin implementar.
-- [x] `MSP_PID_ADVANCED(94)`: lectura de 61 bytes para compatibilidad de la webapp; los campos Betaflight sin equivalencia directa quedan neutros. Las implementaciones propias de Feedforward, I-term Relax y Anti-Gravity se exportan mediante MSP2 `0x300C`; no se sintetiza un perfil Betaflight.
+- [x] `MSP_FILTER_CONFIG(92)`: implementado como lectura de 49 bytes API 1.46. Mapea gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz, Dynamic Notch SDFT (Q 5, 130–420 Hz, un notch por eje) y RPM notch (3 armónicos, mínimo 80 Hz si DShot bidireccional); `gyro_hardware_lpf=3` informa el modo experimental que en MPU6500 selecciona `DLPF_CFG=7` (bypass). Frecuencias instantáneas y estado activo por eje disponibles en MSP2 `0x300B`. `MSP_SET_FILTER_CONFIG(93)` está implementado para los campos que tienen equivalencia real; los campos no soportados deben conservar sus valores de readback.
+- [x] `MSP_PID_ADVANCED(94)`: lectura de 61 bytes para compatibilidad de la webapp; los campos Betaflight sin equivalencia directa quedan neutros. Las implementaciones propias de Feedforward, I-term Relax y Anti-Gravity se exportan mediante MSP2 privado `0xF00C`; no se sintetiza un perfil Betaflight.
 - [x] `MSP2_COMMON_SERIAL_CONFIG(0x1009)`: lectura implementada con VCP ID 20/FUNCTION_MSP y UART0 ID 0/FUNCTION_RX_SERIAL. Los baud indexes son AUTO porque el esquema no tiene un campo de baud para RX_SERIAL; no representar 420000 como 400000. UART1/GPS no se anuncia porque no está inicializado. Respuesta de 20 bytes confirmada por USB. `MSP2_COMMON_SET_SERIAL_CONFIG` sigue sin implementar.
 - [x] `MSP2_RP2040_FILTER_STATUS(0x300B)`: extensión propia de 17 bytes, schema 1; estado, frecuencia candidata y frecuencia central del notch SDFT por eje, en décimas de Hz.
-- [x] `MSP2_RP2040_PID_STATUS(0x300C)`: extensión propia de 33 bytes, schema 1; Feedforward, límites, I-term Relax y multiplicador I actual por eje, más configuración Anti-Gravity.
-- [ ] `MSP2_GYRO_SENSOR_ACTIVE`: confirmar disponibilidad en el API objetivo (no asumir que pertenece a API 1.46).
+- [x] `MSP2_RP2040_PID_STATUS(0xF00C)`: extensión propia de 44 bytes, schema 1; Feedforward, límites, I-term Relax y multiplicador I actual por eje, más configuración Anti-Gravity.
+- [x] `MSP2_GYRO_SENSOR_ACTIVE(0x300D)`: lectura API 1.47; devuelve la cantidad e identificación del gyro activo.
 - [x] `MSP_MOTOR_TELEMETRY(139)`: RPM mecánicas cacheadas por motor mediante snapshot SPSC; consulta USB confirmada (cuatro entradas, RPM cero en la prueba de reposo, `invalidPct=10000` y campos ESC extendidos en cero). Pendiente validar RPM durante giro y pérdida/recuperación de telemetría.
 - [x] `MSP_RC_DEADBAND(125)`: implementado con cinco campos en cero; el código de entrada y control no aplica deadband ni modos 3D/position-hold.
 - [ ] `MSP_BEEPER_CONFIG(184)`: depende de implementar backend real de beeper.
@@ -122,7 +129,7 @@ Compilar primero con Pico SDK 2.2.0. Las respuestas de `MSP_FILTER_CONFIG(92)`, 
 
 
 ideas generales
--implemetar el comando msp de 4-way-interface y sus consecuentes funciones
+- [x] Integrar el comando MSP de 4-Way y el handoff coordinado entre Core 0/Core 1. [ ] Validar físicamente lectura, borrado, escritura y recuperación con ESC real.
 -seguir implementando filtros ->dynamic notch, dterm dynamic and fixed 2 in total
 -ver como implementar cambios en el feedfoward o como se muestran en el configurador
 -definir como seleccionable el iterm relax a roll y pitch
@@ -174,7 +181,7 @@ flujo: tengo o no airmode en terminos generales, iterm relax roll y pitch, antig
 
 
 ## Diagnostico del armado REAL por USB CDC (15-12-2026)
-- [ ] Compilar con `ARMING_RUNTIME_DIAGNOSTIC=1` y los tres modos aislados en 0. Este modo conserva CRSF, IMU/FIFO, DShot y el armado real; solo agrega trazas de eventos.
+- [ ] Compilar con `ARMING_RUNTIME_DIAGNOSTIC=1` y los tres modos aislados en 0. Este modo conserva CRSF, IMU/DRDY sin FIFO del sensor, DShot y el armado real; solo agrega trazas de eventos.
 - [ ] Abrir el puerto USB CDC con un monitor serie antes de reiniciar la FC. No usar el firmware aislado `ARM_DSHOT_DIAGNOSTIC_MODE` para esta prueba.
 - [ ] Registrar `[ARM STATE]` al bajar/subir ARM: incluye RC conectado, canales ARM/throttle, `switch_seen_low`, IMU, calibración, DShot, prearm, ESC silencioso y estado armado.
 - [ ] Registrar `[ARM ATTEMPT]` y `[ARM DSHOT]`: informa si se llamó a `dshot_arm()`, su resultado y la última respuesta/RPM/antigüedad de cada ESC.

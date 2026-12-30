@@ -1,11 +1,13 @@
 #ifndef CONFIG_CONFIG_H
 #define CONFIG_CONFIG_H
 
+#include "parameter_limits.h"
+
 // ===========================================================================
 // CONFIGURACION UNICA DEL CONTROLADOR DE VUELO
 //
-// Todo lo ajustable esta en este archivo. Los registros y constantes de
-// protocolo (MPU6500, CRSF, DShot) siguen en sus drivers: no son ajustes.
+// Los valores de vuelo estan aqui; los limites compartidos estan en
+// parameter_limits.h. Registros y constantes de protocolo siguen en sus drivers.
 //
 //   1. Reloj y bucle de control      7. PID y feedforward
 //   2. Pines y perifericos           8. Mixer
@@ -38,7 +40,7 @@
 _Static_assert(MPU_SAMPLE_HZ % LOOP_FREQ_HZ == 0,
                "LOOP_FREQ_HZ debe dividir a MPU_SAMPLE_HZ");
 
-#define LOOP_MAX_DT_S    0.05f    // un dt mayor se reemplaza por el nominal
+#define LOOP_MAX_DT_S    0.002f   // >4 periodos nominales: omitir control y rearmar derivadas
 #define DRDY_WAIT_US     2000     // espera maxima por muestra antes de dar otra vuelta
 #define IMU_TIMEOUT_US   10000u   // sin datos del IMU durante este tiempo = failsafe
 
@@ -188,9 +190,11 @@ _Static_assert((MPU_DLPF_CFG == 0 || MPU_DLPF_CFG == 7)
 // Calibracion bloqueante (menu de debug y diagnosticos): ~2 s
 #define GYRO_CALIBRATION_SAMPLES        1000
 #define GYRO_CALIBRATION_SAMPLE_MS      2
-// Calibracion dentro del bucle principal: 2 s de datos, se reintenta sola
+// Calibracion online: 10 bloques estables de 25 ms (250 ms a 2 kHz),
+// seguidos por 2 s de muestras para estimar el bias.
 #define GYRO_CALIBRATION_LOOP_SAMPLES (LOOP_FREQ_HZ * 2)
-#define GYRO_CALIBRATION_SETTLE_US    1500000u  // espera antes del primer intento
+#define GYRO_CALIBRATION_SETTLE_BLOCK_SAMPLES 50u
+#define GYRO_CALIBRATION_SETTLE_REQUIRED_BLOCKS 10u
 // Criterios de rechazo: ajustarlos con las cifras que imprime cada intento
 // Movimiento maximo (pico a pico, LSB). Si se rechaza estando quieto, subir a ~400.
 #define GYRO_CALIBRATION_MAX_SPREAD_LSB 300
@@ -328,16 +332,16 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 // 7. PID Y FEEDFORWARD
 // ===========================================================================
 // Ganancias iniciales (los cambios por radio no se guardan al reiniciar)
-#define ROLL_KP   150.0f
-#define ROLL_KI   95.0f
-#define ROLL_KD   0.04f
+#define ROLL_KP   162.0f
+#define ROLL_KI   105.0f
+#define ROLL_KD   0.008f
 
-#define PITCH_KP  150.0f
-#define PITCH_KI  95.0f
-#define PITCH_KD  0.04f
+#define PITCH_KP  162.0f
+#define PITCH_KI  105.0f
+#define PITCH_KD  0.008f
 
-#define YAW_KP    180.0f
-#define YAW_KI    80.0f
+#define YAW_KP    175.0f
+#define YAW_KI    90.0f
 #define YAW_KD    0.0f
 
 // Feedforward inicial
@@ -348,32 +352,37 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 // Limites por eje: salida total, termino I y termino FF
 #define ROLL_MAX_OUTPUT   500.0f
 #define ROLL_MAX_I        200.0f
-#define ROLL_MAX_FF       200.0f
 
 #define PITCH_MAX_OUTPUT  500.0f
 #define PITCH_MAX_I       200.0f
-#define PITCH_MAX_FF      200.0f
 
 #define YAW_MAX_OUTPUT    300.0f
 #define YAW_MAX_I         100.0f
-#define YAW_MAX_FF        120.0f
 
-// Maximos aceptados al cambiar PID por radio
-#define PID_KP_MAX  250.0f
-#define PID_KI_MAX  150.0f
-#define PID_KD_MAX  90.0f
-#define PID_KFF_MAX 5.0f
 
-// Proteccion en tierra: por debajo de este valor CRSF no se acumula el termino I.
-// Se conserva independiente de I-term Relax y se puede desactivar con 0.
+// Umbral de throttle bajo para la proteccion I-term en tierra (CRSF).
+// Con Airmode activo, el I-term se conserva despues de cruzar el umbral de
+// activacion; a throttle bajo solo se reinicia con roll/pitch centrados.
 #ifndef THROTTLE_I_RESET
 #define THROTTLE_I_RESET 250u
 #endif
 
-// Airmode: 1 = conserva autoridad PID a throttle minimo elevando el conjunto
-// de motores cuando hace falta; 0 = permite recortar las correcciones al minimo.
+// Politica I-term de Airmode: 1 = enclava la habilitacion de I al superar
+// el umbral de throttle; 0 = resetea I cuando el throttle vuelve a minimo.
+// Esto no implementa compensacion colectiva del mixer (motor-idle lift).
 #ifndef AIRMODE_ENABLED
 #define AIRMODE_ENABLED 1
+#endif
+// Airmode se considera activado tras superar este porcentaje del recorrido
+// CRSF de throttle, y permanece enclavado hasta desarmar.
+#ifndef AIRMODE_ACTIVATION_THROTTLE_PERCENT
+#define AIRMODE_ACTIVATION_THROTTLE_PERCENT 25u
+#endif
+#ifndef ITERM_GROUND_STICK_DEADBAND
+#define ITERM_GROUND_STICK_DEADBAND 25u
+#endif
+#if AIRMODE_ACTIVATION_THROTTLE_PERCENT > 100u
+#error "AIRMODE_ACTIVATION_THROTTLE_PERCENT debe estar entre 0 y 100"
 #endif
 
 // I-term Relax basado en setpoint: 0 = OFF, 1 = Roll/Pitch, 2 = Roll/Pitch/Yaw.
