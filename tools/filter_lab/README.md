@@ -14,7 +14,7 @@ El audio normalizado se convierte a Q16.16 con escala fija 100. Evita saturació
 - **Recording:** abrir WAV mono/estéreo; mezcla a mono y remuestrea a 2 kHz mediante `scipy.signal.resample_poly` con filtro anti-alias.
 - **Live:** captura una ventana del micrófono a 48 kHz y remuestrea a 2 kHz con filtro anti-alias. Captura por ventana, no streaming de baja latencia.
 
-Todos los modos procesan a 2 kHz, una muestra por iteración, para coincidir con `LOOP_FREQ_HZ` actual. Incluye forma de onda, FFT y espectrograma. SDFT informa el pico tras completar sus 72 muestras (36 ms).
+Todos los modos procesan a 2 kHz, una muestra por iteración, para coincidir con `LOOP_FREQ_HZ` actual. La interfaz separa señal temporal, FFT y espectrograma en pestañas; incluye zoom temporal, selección del rango de frecuencias, barra de navegación/zoom de Matplotlib y métricas RMS. La FFT usa ventana Hann y escala de amplitud dBFS; su resolución es `fs/N` (por ejemplo, 3 s a 2 kHz producen 0,333 Hz/bin). El espectrograma usa ventanas de hasta 512 muestras con solapamiento del 87,5 %. SDFT informa el pico tras completar sus 72 muestras (36 ms).
 
 ## Arch Linux
 ```bash
