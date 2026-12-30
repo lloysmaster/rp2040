@@ -45,11 +45,13 @@ class FilterLab:
   n=max(1,int(FS*self.duration.get()));t=np.arange(n)/FS;f=np.clip(self.freq.get(),1,FS*.48)
   x=.55*np.sin(2*np.pi*f*t)+.2*np.sin(2*np.pi*min(f*1.43,FS*.48)*t)
   x+=self.noise.get()*np.random.default_rng(7).normal(size=n)
+  x=np.clip(x,-1.0,1.0)
   return self.samples if self.mode.get()!="Synthetic" and self.samples is not None else x.astype(np.float32)
  def _run(self,x):
   types={"Bypass":0,"PT1 LPF":1,"Biquad LPF":2,"Biquad notch":3,"SDFT (detector)":4}
   center=float(np.clip(self.freq.get(),1,FS*.48))
-  h=self.lib.filter_lab_create(types[self.kind.get()],FS,float(self.cutoff.get()),center,float(self.q.get()))
+  cutoff=float(np.clip(self.cutoff.get(),1,FS*.48));quality=max(0.1,float(self.q.get()))
+  h=self.lib.filter_lab_create(types[self.kind.get()],FS,cutoff,center,quality)
   try:
    y=np.fromiter((self.lib.filter_lab_process(h,float(v)) for v in x),dtype=np.float32,count=len(x));peak=None
    if types[self.kind.get()]==4:
