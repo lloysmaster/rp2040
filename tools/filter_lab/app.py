@@ -291,20 +291,28 @@ class FilterLab:
         if nperseg < 16:
             self.spec_info.config(text="Señal demasiado corta")
             return
-        overlap_ratio = 0.9375 if requested >= 1024 else 0.875
-        noverlap = min(nperseg - 1, int(nperseg * overlap_ratio))
+        # Keep a 16 ms frame hop at every resolution. Higher overlap reduces
+        # visible time-blocking without changing the FFT frequency resolution.
+        hop = max(1, int(round(nperseg * 0.016)))
+        noverlap = nperseg - hop
         f, t, z = signal.stft(self.x, FS, window="hann", nperseg=nperseg,
-                              noverlap=noverlap, boundary=None)
+                              noverlap=noverlap, boundary="zeros", padded=True)
         db = 20 * np.log10(np.maximum(np.abs(z), 1e-7))
-        mesh = self.spec_ax.pcolormesh(t, f, db, shading="auto", vmin=-100, vmax=-20)
+        df = FS / nperseg
+        half_hop = hop / (2 * FS)
+        extent = [max(0.0, t[0] - half_hop), min(len(self.x) / FS, t[-1] + half_hop),
+                  max(0.0, f[0] - df / 2), min(FS / 2, f[-1] + df / 2)]
+        mesh = self.spec_ax.imshow(
+            db, origin="lower", aspect="auto", extent=extent,
+            interpolation="bilinear", cmap="viridis", vmin=-100, vmax=-20)
         limits = {"0–250 Hz": 250, "0–500 Hz": 500, "0–1000 Hz": 1000}
-        self.spec_ax.set(title=f"Espectrograma · {nperseg} muestras · Δf={FS/nperseg:.2f} Hz",
+        self.spec_ax.set(title=f"Espectrograma · {nperseg} muestras · Δf={df:.2f} Hz",
                          xlabel="Tiempo (s)", ylabel="Frecuencia (Hz)")
+        self.spec_ax.set_xlim(0, len(self.x) / FS)
         self.spec_ax.set_ylim(0, limits[self.spec_range.get()])
         self.spec_colorbar = self.spec_fig.colorbar(mesh, ax=self.spec_ax, label="Amplitud (dBFS)")
-        hop = nperseg - noverlap
         self.spec_info.config(
-            text=f"Ventana {nperseg/FS*1000:.0f} ms · paso {hop/FS*1000:.1f} ms · Δf {FS/nperseg:.2f} Hz")
+            text=f"Ventana {nperseg/FS*1000:.0f} ms · paso {hop/FS*1000:.1f} ms · Δf {df:.2f} Hz · interpolación visual")
         self.spec_canvas.draw_idle()
 
     def open_wav(self):
