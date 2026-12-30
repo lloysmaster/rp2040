@@ -141,7 +141,7 @@ El firmware también integra programación de dirección por `MSP2_SEND_DSHOT_CO
 - Tensión de batería medida por ADC en GP26, con divisor resistivo.
 - El sensor de corriente en GP27 está deshabilitado por defecto (`BATTERY_CURRENT_SENSOR_ENABLED = 0`); no se debe interpretar la corriente reportada como una medición real.
 - Batería actual configurada como 3S.
-- La telemetría CRSF incluye batería y modo de vuelo; attitude tiene periodo configurado. Aunque hay parámetros y driver GPS en el árbol, la inicialización/actualización GPS no está integrada en el ciclo principal actual.
+- La telemetría CRSF tiene periodos objetivo de attitude 10 Hz, batería 5 Hz, GPS 2 Hz y modo 1 Hz. El planificador usa prioridades `else if`, por lo que no garantiza que todos los tipos se transmitan a sus frecuencias nominales si una trama prioritaria permanece pendiente. GPS no se inicializa ni actualiza desde `main.c`, así que su periodo es solo una constante configurada, no una función operativa.
 
 ## 10. USB y Betaflight Configurator
 
