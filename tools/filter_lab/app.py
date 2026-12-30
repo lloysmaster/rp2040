@@ -61,8 +61,7 @@ class FilterLab:
 
     def _ui(self):
         self.root.title("RP2040 Filter Lab — laboratorio DSP")
-        self.root.geometry("1440x960")
-        self.root.minsize(1050, 720)
+        # Start maximized so plots use the full physical display area.\n        self.root.geometry("1600x1000")\n        self.root.minsize(1200, 800)\n        try:\n            self.root.state("zoomed")  # Supported by common Linux window managers.\n        except tk.TclError:\n            pass
 
         outer = ttk.Frame(self.root, padding=10)
         outer.pack(fill="both", expand=True)
@@ -106,7 +105,7 @@ class FilterLab:
         self.notebook.add(self.fft_tab, text="  Espectro FFT  ")
         self.notebook.add(self.spec_tab, text="  Espectrograma  ")
 
-        self.wave_fig = Figure(figsize=(12, 6), dpi=110, layout="constrained")
+        self.wave_fig = Figure(figsize=(14, 8), dpi=150, layout="constrained")
         self.wave_ax = self.wave_fig.add_subplot(111)
         self.wave_canvas = FigureCanvasTkAgg(self.wave_fig, master=self.wave_tab)
         self._canvas_with_toolbar(self.wave_canvas, self.wave_tab)
