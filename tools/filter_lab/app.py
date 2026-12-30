@@ -46,6 +46,7 @@ class FilterLab:
         self.source_name = "Señal sintética"
         self.x = self.y = None
         self.peak = None
+        self.spec_colorbar = None
         self.mode = tk.StringVar(value="Synthetic")
         self.kind = tk.StringVar(value="SDFT (detector)")
         self.freq = tk.DoubleVar(value=250)
@@ -260,6 +261,9 @@ class FilterLab:
     def draw_spectrogram(self):
         if self.x is None:
             return
+        if self.spec_colorbar is not None:
+            self.spec_colorbar.remove()
+            self.spec_colorbar = None
         self.spec_ax.clear()
         nperseg = min(512, max(64, len(self.x)))
         noverlap = min(nperseg - 1, int(nperseg * 0.875))
@@ -270,7 +274,7 @@ class FilterLab:
         self.spec_ax.set(title=f"Espectrograma de entrada · ventana {nperseg} muestras ({nperseg/FS*1000:.0f} ms)",
                          xlabel="Tiempo (s)", ylabel="Frecuencia (Hz)")
         self.spec_ax.set_ylim(0, FS / 2)
-        self.spec_fig.colorbar(mesh, ax=self.spec_ax, label="Amplitud (dBFS)")
+        self.spec_colorbar = self.spec_fig.colorbar(mesh, ax=self.spec_ax, label="Amplitud (dBFS)")
         self.spec_canvas.draw_idle()
 
     def open_wav(self):
