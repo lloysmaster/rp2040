@@ -56,12 +56,20 @@ class FilterLab:
         self.duration = tk.DoubleVar(value=3)
         self.time_span = tk.StringVar(value="100 ms")
         self.freq_span = tk.StringVar(value="0–1000 Hz")
+        self.spec_window = tk.StringVar(value="1024 (fina)")
+        self.spec_range = tk.StringVar(value="0–500 Hz")
         self._ui()
         self.generate()
 
     def _ui(self):
         self.root.title("RP2040 Filter Lab — laboratorio DSP")
-        # Start maximized so plots use the full physical display area.\n        self.root.geometry("1600x1000")\n        self.root.minsize(1200, 800)\n        try:\n            self.root.state("zoomed")  # Supported by common Linux window managers.\n        except tk.TclError:\n            pass
+        # Use a generous default size and maximize when supported by the window manager.
+        self.root.geometry("1600x1000")
+        self.root.minsize(1200, 800)
+        try:
+            self.root.state("zoomed")
+        except tk.TclError:
+            pass
 
         outer = ttk.Frame(self.root, padding=10)
         outer.pack(fill="both", expand=True)
@@ -129,6 +137,20 @@ class FilterLab:
                      values=["0–250 Hz", "0–500 Hz", "0–1000 Hz"], state="readonly",
                      width=13).pack(side="left", padx=6)
         ttk.Button(fft_tools, text="Actualizar vista", command=self.draw_fft).pack(side="left")
+
+        spec_tools = ttk.Frame(self.spec_tab, padding=(8, 4))
+        spec_tools.pack(fill="x")
+        ttk.Label(spec_tools, text="Resolución temporal/frecuencial").pack(side="left")
+        ttk.Combobox(spec_tools, textvariable=self.spec_window,
+                     values=["256 (rápida)", "512 (equilibrada)", "1024 (fina)", "2048 (muy fina)"],
+                     state="readonly", width=18).pack(side="left", padx=(6, 16))
+        ttk.Label(spec_tools, text="Rango").pack(side="left")
+        ttk.Combobox(spec_tools, textvariable=self.spec_range,
+                     values=["0–250 Hz", "0–500 Hz", "0–1000 Hz"],
+                     state="readonly", width=13).pack(side="left", padx=6)
+        ttk.Button(spec_tools, text="Actualizar vista", command=self.draw_spectrogram).pack(side="left")
+        self.spec_info = ttk.Label(spec_tools, text="")
+        self.spec_info.pack(side="left", padx=12)
 
         self.spec_fig = Figure(figsize=(12, 6), dpi=110, layout="constrained")
         self.spec_ax = self.spec_fig.add_subplot(111)
@@ -264,16 +286,25 @@ class FilterLab:
             self.spec_colorbar.remove()
             self.spec_colorbar = None
         self.spec_ax.clear()
-        nperseg = min(512, max(64, len(self.x)))
-        noverlap = min(nperseg - 1, int(nperseg * 0.875))
+        requested = int(self.spec_window.get().split()[0])
+        nperseg = min(requested, len(self.x))
+        if nperseg < 16:
+            self.spec_info.config(text="Señal demasiado corta")
+            return
+        overlap_ratio = 0.9375 if requested >= 1024 else 0.875
+        noverlap = min(nperseg - 1, int(nperseg * overlap_ratio))
         f, t, z = signal.stft(self.x, FS, window="hann", nperseg=nperseg,
                               noverlap=noverlap, boundary=None)
         db = 20 * np.log10(np.maximum(np.abs(z), 1e-7))
         mesh = self.spec_ax.pcolormesh(t, f, db, shading="auto", vmin=-100, vmax=-20)
-        self.spec_ax.set(title=f"Espectrograma de entrada · ventana {nperseg} muestras ({nperseg/FS*1000:.0f} ms)",
+        limits = {"0–250 Hz": 250, "0–500 Hz": 500, "0–1000 Hz": 1000}
+        self.spec_ax.set(title=f"Espectrograma · {nperseg} muestras · Δf={FS/nperseg:.2f} Hz",
                          xlabel="Tiempo (s)", ylabel="Frecuencia (Hz)")
-        self.spec_ax.set_ylim(0, FS / 2)
+        self.spec_ax.set_ylim(0, limits[self.spec_range.get()])
         self.spec_colorbar = self.spec_fig.colorbar(mesh, ax=self.spec_ax, label="Amplitud (dBFS)")
+        hop = nperseg - noverlap
+        self.spec_info.config(
+            text=f"Ventana {nperseg/FS*1000:.0f} ms · paso {hop/FS*1000:.1f} ms · Δf {FS/nperseg:.2f} Hz")
         self.spec_canvas.draw_idle()
 
     def open_wav(self):
