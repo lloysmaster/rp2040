@@ -50,7 +50,7 @@ La configuración GPS tiene periodos definidos, pero el procesamiento GPS no est
 Desde la raíz, con el toolchain/Pico SDK configurado:
 
 ```bash
-cmake -S . -B build -DIMU_DIAGNOSTICS_ENABLED=1 -DIMU_DIAG_LOOP_DETAIL=1
+cmake -S . -B build -DCMAKE_C_FLAGS="-DIMU_DIAGNOSTICS_ENABLED=1 -DIMU_DIAG_LOOP_DETAIL=1"
 cmake --build build -j4
 ```
 
