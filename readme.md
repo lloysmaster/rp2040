@@ -102,7 +102,9 @@ La documentación está separada del overview para mantener este README breve:
 
 - [Índice de documentación](docs/README.md)
 - [Arquitectura y funcionamiento del firmware](docs/FLIGHT_FIRMWARE.md)
+- [Diagnóstico de IMU y control](docs/IMU_DIAGNOSTICS.md)
 - [MSP, USB y Betaflight Configurator](docs/BETAFLIGHT_MSP_CORE1.md)
+- [Programación de dirección de motores](docs/motor-direction.md)
 
 ## Seguridad y estado del proyecto
 
