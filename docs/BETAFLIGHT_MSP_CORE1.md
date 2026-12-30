@@ -6,7 +6,7 @@
 
 - Core 0 conserva IMU/DRDY, SPI/DMA, filtros, PID, mixer, DShot, failsafe, calibración y generación de snapshots.
 - Core 1 es propietario de TinyUSB y ejecuta `tusb_init()`, `tud_task()`, parser MSP y TX/RX CDC.
-- Core 0 publica snapshots mediante una cola SPSC acotada; si está llena descarta la muestra nueva y nunca espera al USB.
+- Core 0 publica snapshots mediante una cola SPSC acotada; la solicitud se genera cada 10 ciclos de housekeeping (100 Hz nominales) y la publicación se hace fuera de la rutina de control. Si la cola está llena descarta la muestra nueva y nunca espera al USB.
 - Core 1 no lee estructuras internas mutables del control, MPU, RC ni batería.
 - La cadena RC usa `CRSF_CHANNELS_PACKED` para los 16 canales y `LINK_STATISTICS` para validar el enlace ESP-NOW real. El receptor ESP32 continúa enviando canales de failsafe cuando pierde el emisor; por eso un flujo RC fresco no basta para considerar conectado el enlace.
 - No se usa `stdio_init_all()` ni `printf` USB en el camino de vuelo.
