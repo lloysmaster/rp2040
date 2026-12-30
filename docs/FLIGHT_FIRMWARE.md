@@ -28,7 +28,7 @@ Esta separación evita que el tráfico USB o una consulta MSP bloquee el lazo de
 ### Lazo y estimador
 
 - Frecuencia nominal del control: **2 kHz** (500 µs por iteración).
-- El `dt` usado por PID y filtros se mide entre muestras; el periodo nominal es respaldo ante primera muestra o pausa anormal.
+- El `dt` usado por PID y filtros se mide entre muestras. Si supera `LOOP_MAX_DT_S` (2 ms), se omite esa iteración de control y se rearman los estados derivativos; no se intenta compensar un intervalo anormal con una integración grande.
 - El estimador complementario de actitud corre a **500 Hz**, usando el promedio de cuatro ciclos de control. El housekeeping está configurado a **1 kHz**; la medición de batería se actualiza a **50 Hz**.
 
 ## 4. Cadena de filtros
@@ -41,6 +41,7 @@ Con `DSHOT_BIDIRECTIONAL = 1`, la ruta efectiva por eje es:
 MPU6500 (8 kHz)
   → promedio/decimación 4:1
   → RPM dynamic notches (hasta 4 motores × 3 armónicos)
+  → Dynamic Notch SDFT (un notch por eje, adaptativo)
   → notch estático (opcional; desactivado por defecto)
   → PT1 low-pass 100 Hz
   → biquad low-pass 220 Hz
