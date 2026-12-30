@@ -38,7 +38,7 @@ ATTITUDE y DSHOT requieren LOOP porque sus resultados se publican mediante el in
 |---|---:|---|
 | MPU6500 DRDY/adquisición | 8 kHz | Determinada por configuración del sensor. |
 | Control, filtros, PID, mixer y actualización de DShot | 2 kHz | Periodo nominal de 500 µs; el periodo efectivo se mide a partir de las muestras y puede variar. |
-| Estimador complementario de actitud | 500 Hz | Se ejecuta una vez cada cuatro ciclos de control. |
+| Estimador de actitud (integración del cuaternión) | 500 Hz | Se ejecuta una vez cada cuatro ciclos de control. |\n| Conversión a ángulos Euler (roll/pitch/yaw) | 125 Hz | Se actualizan cada cuatro iteraciones del estimador; son los ángulos consumidos por MSP/CRSF. |
 | Housekeeping (batería/telemetría/debug) | 1 kHz | Divisor del loop (`HOUSEKEEPING_DIV`). |
 | Medición de batería | 50 Hz | `BATTERY_SAMPLE_PERIOD_US=20000`; `battery_update()` se llama desde housekeeping y aplica su propio límite temporal. |\n| Snapshot Core 0 → Core 1 para MSP | 100 Hz nominales | Se marca uno cada 10 ciclos de housekeeping y se publica fuera de la rutina de control. Si el lazo se retrasa, la cadencia efectiva también baja. |
 | Telemetría CRSF | Periodos configurados: attitude 10 Hz, batería 5 Hz, GPS 2 Hz y modo 1 Hz | `telemetry_update()` prioriza los tipos mediante una cadena `else if`; son periodos objetivo, no garantías independientes. GPS no se inicializa ni actualiza desde `main.c`, por lo que no hay telemetría GPS operativa en el firmware principal. |
