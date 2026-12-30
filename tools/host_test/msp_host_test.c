@@ -8,9 +8,16 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
+#include "config/pid_parameter_mapping.h"
 
 /* Se incluye el .c para alcanzar on_msp_request() y consume_snapshots(). */
 #include "src/msp/msp_usb.c"
+
+/* Host-only stub: passthrough/4way hardware path is outside MSP unit tests. */
+void four_way_run(void)
+{
+}
 
 uint8_t  host_tx[4096];
 uint32_t host_tx_len;
@@ -86,6 +93,24 @@ static void publish(bool armed, uint32_t block)
     s.armed = armed;
     s.arming_block_flags = block;
     s.imu_healthy = true;
+    s.anti_gravity_enabled = true;
+    s.anti_gravity_throttle_delta = 30u;
+    s.anti_gravity_config_boost_milli = 2000u;
+    s.anti_gravity_decay_ms = 100u;
+    s.pid_ff_gain_milli[0] = 250u;
+    s.pid_ff_gain_milli[1] = 250u;
+    s.pid_ff_gain_milli[2] = 120u;
+    s.pid_ff_limit[0] = 200u;
+    s.pid_ff_limit[1] = 200u;
+    s.pid_ff_limit[2] = 120u;
+    s.pid_iterm_relax_mask = 0x03u;
+    s.pid_iterm_relax_rate_dhz[0] = 50u;
+    s.gyro_lpf1_hz = GYRO_PT1_CUTOFF_HZ;
+    s.gyro_lpf2_hz = GYRO_LPF2_CUTOFF_HZ;
+    s.dterm_lpf_hz = PID_D_FILTER_CUTOFF_HZ;
+    s.dynamic_notch_q_x100 = (uint16_t)(DYNAMIC_NOTCH_Q * 100.0f);
+    s.dynamic_notch_min_hz = DYNAMIC_NOTCH_MIN_HZ;
+    s.dynamic_notch_max_hz = DYNAMIC_NOTCH_MAX_HZ;
     msp_usb_publish_snapshot(&s);
     consume_snapshots();
 }
@@ -95,7 +120,8 @@ static uint32_t status_disable_flags(uint8_t cmd, uint8_t *count_out)
     uint8_t len; bool err;
     CHECK(request_v1(cmd, NULL, 0), "sin respuesta a STATUS");
     const uint8_t *p = reply_v1(cmd, &len, &err);
-    CHECK(!err && len == 24, "STATUS len=%u err=%d", len, err);
+    CHECK(!err && len == (cmd == 150u ? 25u : 24u), "STATUS len=%u err=%d", len, err);
+    if (cmd == 150u) CHECK(p[24] == 1u, "STATUS_EX rate profile count=%u", p[24]);
     *count_out = p[16];
     return (uint32_t)p[17] | ((uint32_t)p[18] << 8) | ((uint32_t)p[19] << 16) | ((uint32_t)p[20] << 24);
 }
@@ -121,7 +147,10 @@ static void test_parser_basic(void)
     uint8_t len; bool err;
     CHECK(request_v1(1u, NULL, 0u), "API_VERSION sin respuesta");
     const uint8_t *p = reply_v1(1u, &len, &err);
-    CHECK(!err && len == 3 && p[0] == 0 && p[1] == 1 && p[2] == 46, "API 1.46");
+    CHECK(!err && len == 3u && p[0] == 0u && p[1] == 1u && p[2] == 49u,
+          "API_VERSION debe anunciar 1.49");
+    CHECK(!err && len == 3u && p[0] == 0u && p[1] == 1u && p[2] == 49u,
+          "API_VERSION 1.49 readback");
 
     /* La webapp oficial exige FC_VARIANT="BTFL" para habilitar la UI completa. */
     CHECK(request_v1(2u, NULL, 0u), "FC_VARIANT sin respuesta");
@@ -141,9 +170,99 @@ static void test_parser_basic(void)
     const uint16_t n2 = build_v2(f2, 0x300Au, NULL, 0u);
     host_tx_len = 0;
     msp_parser_feed(&parser, f2, n2, on_msp_request, NULL);
-    CHECK(host_tx_len == 9u + 5u, "v2 sensor config active len=%u", host_tx_len);
+    CHECK(host_tx_len == 9u + 6u, "v2 sensor config active len=%u", host_tx_len);
     CHECK(host_tx[0] == '$' && host_tx[1] == 'X' && host_tx[2] == '>', "v2 cabecera");
-    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 5u) == host_tx[13], "crc v2");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 6u) == host_tx[14], "crc v2");
+
+    /* API 1.47 standard MCU/sensor information must no longer collide with private IDs. */
+    CHECK(request_v2(0x300Cu, NULL, 0u), "MSP2_MCU_INFO sin respuesta");
+    CHECK(host_tx[6] == 8u && host_tx[8] == 254u && host_tx[9] == 6u &&
+          memcmp(&host_tx[10], "RP2040", 6u) == 0, "MSP2_MCU_INFO payload");
+    msp_snapshot_t gyro_snap;
+    memset(&gyro_snap, 0, sizeof(gyro_snap));
+    gyro_snap.imu_detected = true;
+    gyro_snap.imu_who_am_i = 0x70u;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v2(0x300Du, NULL, 0u), "MSP2_GYRO_SENSOR_ACTIVE sin respuesta");
+    CHECK(host_tx[6] == 2u && host_tx[8] == 1u && host_tx[9] == 5u,
+          "MSP2_GYRO_SENSOR_ACTIVE MPU6500");
+    CHECK(request_v2(0x300Au, NULL, 0u), "MSP2_SENSOR_CONFIG_ACTIVE snapshot sin respuesta");
+    CHECK(host_tx[6] == 6u && host_tx[8] == 5u && host_tx[9] == 4u &&
+          host_tx[10] == 0xFFu && host_tx[11] == 0xFFu &&
+          host_tx[12] == 0xFFu && host_tx[13] == 0xFFu,
+          "MSP2_SENSOR_CONFIG_ACTIVE MPU6500 enum values");
+
+    /* API 1.49 serial config has no per-port function mask. */
+    CHECK(request_v2(0x1009u, NULL, 0u), "MSP2_COMMON_SERIAL_CONFIG sin respuesta");
+    CHECK(host_tx[6] == 21u && host_tx[7] == 0u && host_tx[8] == 2u,
+          "COMMON_SERIAL_CONFIG API 1.49 length/count");
+    CHECK(host_tx[9] == 20u && host_tx[19] == 0u,
+          "COMMON_SERIAL_CONFIG port identifiers");
+    for (uint8_t i = 10u; i < 14u; ++i)
+        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG USB function mask byte %u", i);
+    for (uint8_t i = 20u; i < 24u; ++i)
+        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG UART function mask byte %u", i);
+
+    /* MSP_STATUS sensor bits describe detected hardware, not transient health.
+     * This reproduces the case where the MPU is present but imu_healthy is false. */
+    gyro_snap.imu_healthy = false;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v1(101u, NULL, 0u), "STATUS sensor flags sin respuesta");
+    uint8_t status_len; bool status_err;
+    const uint8_t *status_payload = reply_v1(101u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 24u, "STATUS sensor flags len=%u err=%d",
+          status_len, status_err);
+    CHECK(status_payload[4] == 0x21u && status_payload[5] == 0u,
+          "STATUS debe anunciar ACC+GYRO detectados aunque imu_healthy=false: 0x%02x%02x",
+          status_payload[5], status_payload[4]);
+
+    /* Legacy IMU and attitude replies must preserve signed little-endian values. */
+    gyro_snap.raw_imu[0] = -512;
+    gyro_snap.raw_imu[1] = 256;
+    gyro_snap.raw_imu[3] = -90;
+    gyro_snap.attitude_roll_decideg = -123;
+    gyro_snap.attitude_pitch_decideg = 456;
+    gyro_snap.attitude_yaw_deg = 270;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v1(102u, NULL, 0u), "RAW_IMU sin respuesta");
+    const uint8_t *raw_payload = reply_v1(102u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 18u, "RAW_IMU len=%u err=%d",
+          status_len, status_err);
+    CHECK(raw_payload[0] == 0x00u && raw_payload[1] == 0xFEu &&
+          raw_payload[2] == 0x00u && raw_payload[3] == 0x01u &&
+          raw_payload[6] == 0xA6u && raw_payload[7] == 0xFFu,
+          "RAW_IMU signed values/LE incorrect");
+    CHECK(request_v1(108u, NULL, 0u), "ATTITUDE sin respuesta");
+    const uint8_t *att_payload = reply_v1(108u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 6u, "ATTITUDE len=%u err=%d",
+          status_len, status_err);
+    CHECK(att_payload[0] == 0x85u && att_payload[1] == 0xFFu &&
+          att_payload[2] == 0xC8u && att_payload[3] == 0x01u &&
+          att_payload[4] == 0x0Eu && att_payload[5] == 0x01u,
+          "ATTITUDE signed values/LE incorrect");
+
+    /* API 1.49 additions: MOTOR_CONFIG KV, extended RAW_GPS and PITOT. */
+    CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG API 1.49 sin respuesta");
+    (void)reply_v1(131u, &len, &err);
+    CHECK(!err && len == 12u, "MOTOR_CONFIG API 1.49 len=%u err=%d", len, err);
+    CHECK(request_v1(106u, NULL, 0u), "RAW_GPS API 1.49 sin respuesta");
+    (void)reply_v1(106u, &len, &err);
+    CHECK(!err && len == 23u, "RAW_GPS API 1.49 len=%u err=%d", len, err);
+    CHECK(request_v1(170u, NULL, 0u), "PITOT API 1.49 sin respuesta");
+    (void)reply_v1(170u, &len, &err);
+    CHECK(!err && len == 8u, "PITOT API 1.49 len=%u err=%d", len, err);
+
+    /* API 1.47 MSPv1 response extensions. */
+    CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
+    uint8_t v1_len; bool v1_err;
+    (void)reply_v1(96u, &v1_len, &v1_err);
+    CHECK(!v1_err && v1_len == 5u, "SENSOR_CONFIG API 1.47 len=%u", v1_len);
+    CHECK(request_v1(126u, NULL, 0u), "SENSOR_ALIGNMENT sin respuesta");
+    (void)reply_v1(126u, &v1_len, &v1_err);
+    CHECK(!v1_err && v1_len == 11u, "SENSOR_ALIGNMENT API 1.47 len=%u", v1_len);
 
     /* RP2040 custom MSPv2 filter telemetry: schema and little-endian axis fields. */
     msp_snapshot_t snap;
@@ -170,6 +289,9 @@ static void test_parser_basic(void)
     msp_snapshot_t pid_snap;
     memset(&pid_snap, 0, sizeof(pid_snap));
     pid_snap.anti_gravity_enabled = true;
+    for (uint8_t i = 0u; i < 9u; ++i) {
+        pid_snap.pid_legacy[i] = (uint8_t)(i + 1u);
+    }
     pid_snap.anti_gravity_config_boost_milli = 2000u;
     pid_snap.anti_gravity_decay_ms = 100u;
     pid_snap.pid_ff_gain_milli[0] = 250u;
@@ -179,10 +301,10 @@ static void test_parser_basic(void)
     pid_snap.pid_i_gain_boost_milli[0] = 1500u;
     msp_usb_publish_snapshot(&pid_snap);
     consume_snapshots();
-    const uint16_t pid_ext_n = build_v2(f2, 0x300Cu, NULL, 0u);
+    const uint16_t pid_ext_n = build_v2(f2, 0xF00Cu, NULL, 0u);
     host_tx_len = 0u;
     msp_parser_feed(&parser, f2, pid_ext_n, on_msp_request, NULL);
-    CHECK(host_tx_len == 9u + 33u, "RP2040_PID_STATUS len=%u", host_tx_len);
+    CHECK(host_tx_len == 9u + 44u, "RP2040_PID_STATUS len=%u", host_tx_len);
     CHECK(host_tx[8] == 1u && host_tx[9] == 1u, "PID status schema/flags");
     CHECK(host_tx[10] == 0xD0u && host_tx[11] == 0x07u &&
           host_tx[12] == 100u, "PID anti-gravity config");
@@ -191,7 +313,15 @@ static void test_parser_basic(void)
           host_tx[18] == 1u && host_tx[19] == 50u &&
           host_tx[21] == 0xDCu && host_tx[22] == 0x05u,
           "PID axis 0 FF/relax/boost fields");
-    CHECK(msp_crc8_dvb_s2(&host_tx[3], 38u) == host_tx[41],
+    CHECK(host_tx[41] == 0u && host_tx[42] == 0u,
+          "PID status Anti-Gravity throttle delta");
+    CHECK(host_tx[43] == 1u && host_tx[44] == 2u &&
+          host_tx[45] == 3u && host_tx[46] == 4u &&
+          host_tx[47] == 5u && host_tx[48] == 6u &&
+          host_tx[49] == 7u && host_tx[50] == 8u &&
+          host_tx[51] == 9u,
+          "PID status copies only the three primary-axis legacy PID triplets");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 49u) == host_tx[52],
           "RP2040_PID_STATUS CRC");
 
     /* payload sobredimensionado: se descarta sin respuesta */
@@ -199,6 +329,96 @@ static void test_parser_basic(void)
     host_tx_len = 0;
     msp_parser_feed(&parser, big, 5, on_msp_request, NULL);
     CHECK(host_tx_len == 0u && parser.frames_oversize >= 1u, "oversize no contado");
+}
+
+static void test_tuning_mailbox_completion(void)
+{
+    uint8_t payload[8] = {1u, 0u, 45u, 0u, 0xD0u, 0x07u, 150u, 0u};
+    uint8_t values[MSP_TUNING_CONFIG_SIZE] = {0u};
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)),
+          "tuning completion first setter sin respuesta");
+    CHECK(host_tx[2] == '>', "tuning completion first setter rechazado");
+    CHECK(msp_usb_take_tuning_config(values), "tuning completion mailbox vacío");
+    msp_usb_complete_tuning_config(true);
+
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)),
+          "tuning completion setter ocupado sin respuesta");
+    CHECK(host_tx[2] == '!', "mailbox debe esperar snapshot aplicado");
+
+    msp_snapshot_t applied;
+    memset(&applied, 0, sizeof(applied));
+    applied.anti_gravity_enabled = false;
+    applied.anti_gravity_throttle_delta = 45u;
+    applied.anti_gravity_config_boost_milli = 2000u;
+    applied.anti_gravity_decay_ms = 150u;
+    applied.pid_ff_gain_milli[0] = 250u;
+    applied.pid_ff_gain_milli[1] = 250u;
+    applied.pid_ff_gain_milli[2] = 120u;
+    applied.pid_ff_limit[0] = 200u;
+    applied.pid_ff_limit[1] = 200u;
+    applied.pid_ff_limit[2] = 120u;
+    applied.pid_iterm_relax_mask = 0x03u;
+    applied.pid_iterm_relax_rate_dhz[0] = 50u;
+    msp_usb_publish_snapshot(&applied);
+    consume_snapshots();
+
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)),
+          "tuning completion setter después del snapshot sin respuesta");
+    CHECK(host_tx[2] == '>', "mailbox debe liberarse con snapshot coincidente");
+    CHECK(msp_usb_take_tuning_config(values), "tuning mailbox no se reabrió");
+    msp_usb_complete_tuning_config(false);
+}
+
+static void test_anti_gravity_limits(void)
+{
+    CHECK(fc_anti_gravity_config_valid(30u, 2000u, 100u), "default Anti-Gravity limits");
+    CHECK(fc_anti_gravity_config_valid(1u, 1000u, 10u), "Anti-Gravity lower boundaries");
+    CHECK(fc_anti_gravity_config_valid(500u, 5000u, 1000u), "Anti-Gravity upper boundaries");
+    CHECK(!fc_anti_gravity_config_valid(0u, 2000u, 100u), "Anti-Gravity zero threshold");
+    CHECK(!fc_anti_gravity_config_valid(501u, 2000u, 100u), "Anti-Gravity threshold above max");
+    CHECK(!fc_anti_gravity_config_valid(30u, 999u, 100u), "Anti-Gravity boost below min");
+    CHECK(!fc_anti_gravity_config_valid(30u, 5001u, 100u), "Anti-Gravity boost above max");
+    CHECK(!fc_anti_gravity_config_valid(30u, 2000u, 9u), "Anti-Gravity decay below min");
+    CHECK(!fc_anti_gravity_config_valid(30u, 2000u, 1001u), "Anti-Gravity decay above max");
+}
+
+static void test_anti_gravity_setter(void)
+{
+    uint8_t payload[8] = {1u, 0u, 45u, 0u, 0xD0u, 0x07u, 150u, 0u};
+    uint8_t mailbox[MSP_TUNING_CONFIG_SIZE] = {0u};
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)), "Anti-Gravity setter sin respuesta");
+    CHECK(host_tx[2] == '>' && host_tx[6] == 0u && host_tx[7] == 0u,
+          "Anti-Gravity setter ACK");
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)),
+          "Anti-Gravity mailbox ocupado sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar otra escritura mientras el mailbox está en vuelo");
+    CHECK(msp_usb_take_tuning_config(mailbox), "Anti-Gravity mailbox vacio");
+    CHECK(mailbox[0] == 1u && mailbox[1] == 0x03u &&
+          mailbox[2] == 50u && mailbox[3] == 0u,
+          "Anti-Gravity debe preservar I-term Relax");
+    CHECK(mailbox[4] == 250u && mailbox[5] == 0u &&
+          mailbox[8] == 250u && mailbox[9] == 0u &&
+          mailbox[12] == 120u && mailbox[13] == 0u,
+          "Anti-Gravity debe preservar FF por eje");
+    CHECK(mailbox[16] == 0u && mailbox[17] == 45u && mailbox[18] == 0u &&
+          mailbox[19] == 0xD0u && mailbox[20] == 0x07u &&
+          mailbox[21] == 150u && mailbox[22] == 0u,
+          "Anti-Gravity mailbox debe contener el bloque completo");
+    msp_usb_complete_tuning_config(false);
+
+    payload[2] = 0u; payload[3] = 0u; /* threshold below minimum */
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)), "invalid Anti-Gravity should reply");
+    CHECK(host_tx[2] == '!', "invalid Anti-Gravity accepted");
+
+    payload[2] = 45u; payload[3] = 0u;
+    publish(true, 0u);
+    CHECK(request_v2(0x3014u, payload, sizeof(payload)), "armed Anti-Gravity should reply");
+    CHECK(host_tx[2] == '!', "armed Anti-Gravity accepted");
 }
 
 static void test_arming_flags(void)
@@ -210,7 +430,7 @@ static void test_arming_flags(void)
     snapshot_read_index = snapshot_write_index = 0;
 
     /* Sin snapshot: ningun motivo, pero la cantidad de bits ya es la de BF 4.5.2 */
-    CHECK(status_disable_flags(101u, &count) == 0u && count == 26u, "sin snapshot count=%u", count);
+    CHECK(status_disable_flags(101u, &count) == 0u && count == 30u, "sin snapshot count=%u", count);
 
     struct { uint32_t in; uint32_t out; const char *name; } t[] = {
         { 0u,                       0u,           "ninguno" },
@@ -220,16 +440,16 @@ static void test_arming_flags(void)
         { PREARM_FLAG_CAL,          1u << 12,     "CALIBRATING" },
         { PREARM_FLAG_ESC_SILENT,   1u << 20,     "DSHOT_TELEM" },
         { PREARM_FLAG_DSHOT,        1u << 24,     "MOTOR_PROTOCOL" },
-        { PREARM_FLAG_SWITCH_HIGH,  1u << 25,     "ARM_SWITCH" },
+        { PREARM_FLAG_SWITCH_HIGH,  1u << 29,     "ARM_SWITCH" },
         { PREARM_FLAG_NO_RC | PREARM_FLAG_CAL | PREARM_FLAG_SWITCH_HIGH,
-          (1u << 2) | (1u << 12) | (1u << 25), "combinado" },
+          (1u << 2) | (1u << 12) | (1u << 29), "combinado" },
     };
     for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); ++i) {
         publish(false, t[i].in);
         for (int k = 0; k < 2; ++k) {
             const uint8_t cmd = k ? 150u : 101u;   /* STATUS y STATUS_EX */
             const uint32_t got = status_disable_flags(cmd, &count);
-            CHECK(got == t[i].out && count == 26u, "%s cmd=%u: got 0x%08x esperado 0x%08x",
+            CHECK(got == t[i].out && count == 30u, "%s cmd=%u: got 0x%08x esperado 0x%08x",
                   t[i].name, cmd, got, t[i].out);
         }
     }
@@ -261,7 +481,7 @@ static void test_rx_configuration(void)
     msp_parser_init(&parser);
     CHECK(request_v1(44u, NULL, 0u), "RX_CONFIG sin respuesta");
     const uint8_t *p = reply_v1(44u, &len, &err);
-    CHECK(!err && len == 38u, "RX_CONFIG len=%u", len);
+    CHECK(!err && len == 39u, "RX_CONFIG len=%u", len);
     CHECK(p[0] == 9u, "RX provider=%u, esperado CRSF(9)", p[0]);
     CHECK((uint16_t)(p[1] | ((uint16_t)p[2] << 8)) == 1900u, "RX maxcheck");
     CHECK((uint16_t)(p[3] | ((uint16_t)p[4] << 8)) == 1500u, "RX midrc");
@@ -334,13 +554,161 @@ static void test_rc_tuning(void)
     publish(false, 0u);
     CHECK(request_v1(111u, NULL, 0u), "RC_TUNING sin respuesta");
     const uint8_t *p = reply_v1(111u, &len, &err);
-    CHECK(!err && len == 23u, "RC_TUNING len=%u", len);
+    CHECK(!err && len == 24u, "RC_TUNING len=%u", len);
     CHECK(p[6] == 50u && p[7] == 0u, "thrMid/thrExpo = %u/%u", p[6], p[7]);
     for (int axis = 0; axis < 3; ++axis) {
         const uint16_t lim = (uint16_t)(p[16 + 2 * axis] | (p[17 + 2 * axis] << 8));
         CHECK(lim == 1998u, "rate_limit[%d]=%u", axis, lim);
     }
-    CHECK(p[22] == 0u, "rates_type");
+    CHECK(p[22] == 0u && p[23] == 0u, "rates_type/throttle_HOVER");
+}
+
+static void test_set_rc_tuning_limits(void)
+{
+    uint8_t len; bool err;
+    uint8_t payload[23] = {0};
+    uint8_t values[5] = {0};
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    latest_snapshot.rc_base_rate_dps = 200u;
+
+    /* Minimo de RC rate y expo/super-rate en cero: debe aceptarse. */
+    payload[0] = 1u;
+    CHECK(request_v1(204u, payload, sizeof(payload)), "SET_RC_TUNING minimo sin respuesta");
+    (void)reply_v1(204u, &len, &err);
+    CHECK(!err && len == 0u, "SET_RC_TUNING minimo rechazado");
+    CHECK(msp_usb_take_rate_update(values), "SET_RC_TUNING no publico mailbox");
+    CHECK(values[0] == 1u && values[1] == 0u, "SET_RC_TUNING mailbox incorrecto");
+
+    /* 76% de super-rate: 200 * 2 / (1 - .76) = 1666.7 dps, bajo el 85% FS. */
+    payload[0] = 200u;
+    payload[2] = payload[3] = payload[4] = 76u;
+    CHECK(request_v1(204u, payload, sizeof(payload)), "SET_RC_TUNING limite valido sin respuesta");
+    (void)reply_v1(204u, &len, &err);
+    CHECK(!err, "SET_RC_TUNING limite fisico valido rechazado");
+    CHECK(msp_usb_take_rate_update(values), "SET_RC_TUNING limite valido sin mailbox");
+
+    /* 77% supera 85% del fondo de escala con la base y RC rate actuales. */
+    payload[2] = payload[3] = payload[4] = 77u;
+    CHECK(request_v1(204u, payload, sizeof(payload)), "SET_RC_TUNING fuera de limite sin respuesta");
+    (void)reply_v1(204u, &len, &err);
+    CHECK(err, "SET_RC_TUNING debe rechazar tasa maxima fuera de margen");
+    CHECK(!msp_usb_take_rate_update(values), "SET_RC_TUNING invalido publico mailbox");
+
+    latest_snapshot.armed = true;
+    payload[2] = payload[3] = payload[4] = 0u;
+    CHECK(request_v1(204u, payload, sizeof(payload)), "SET_RC_TUNING armado sin respuesta");
+    (void)reply_v1(204u, &len, &err);
+    CHECK(err, "SET_RC_TUNING debe rechazar cambios armado");
+}
+
+static void test_msp_set_pid(void)
+{
+    uint8_t len; bool err;
+    uint8_t payload[15] = {
+        145u, 95u, 4u, 145u, 95u, 4u, 175u, 80u, 0u,
+        11u, 12u, 13u, 14u, 15u, 16u
+    };
+    uint8_t mailbox[9] = {0u};
+    const uint8_t applied[3] = {0u, 0u, 0u};
+    const uint8_t readback[9] = {0u};
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    CHECK(request_v1(202u, payload, sizeof(payload)), "SET_PID sin respuesta");
+    (void)reply_v1(202u, &len, &err);
+    CHECK(!err && len == 0u, "SET_PID debe aceptar tripletas legacy");
+    CHECK(msp_usb_take_pid_update(mailbox), "SET_PID no publicó mailbox");
+    CHECK(memcmp(mailbox, payload, sizeof(mailbox)) == 0,
+          "SET_PID mailbox no conserva los tres ejes");
+    msp_usb_mark_pid_diag_consumed();
+    msp_usb_publish_pid_diag(applied, readback);
+
+    CHECK(request_v1(112u, NULL, 0u), "PID readback tras SET_PID sin respuesta");
+    const uint8_t *pid = reply_v1(112u, &len, &err);
+    CHECK(!err && len == 15u, "PID readback len=%u", len);
+    CHECK(memcmp(&pid[9], &payload[9], 6u) == 0,
+          "PID readback debe conservar LEVEL/MAG legacy");
+
+    CHECK(request_v1(202u, payload, 14u), "SET_PID longitud inválida sin respuesta");
+    (void)reply_v1(202u, &len, &err);
+    CHECK(err, "SET_PID debe rechazar payload truncado");
+
+    latest_snapshot.armed = true;
+    CHECK(request_v1(202u, payload, sizeof(payload)), "SET_PID armado sin respuesta");
+    (void)reply_v1(202u, &len, &err);
+    CHECK(err, "SET_PID debe rechazar cambios estando armado");
+}
+
+static void test_msp_set_pid_advanced(void)
+{
+    uint8_t len; bool err;
+    uint8_t payload[61] = {0u};
+    uint8_t tuning_config[MSP_TUNING_CONFIG_SIZE] = {0u};
+    msp_parser_init(&parser);
+
+    msp_snapshot_t snapshot;
+    memset(&snapshot, 0, sizeof(snapshot));
+    snapshot.anti_gravity_enabled = true;
+    snapshot.anti_gravity_config_boost_milli = 2000u;
+    snapshot.anti_gravity_throttle_delta = 30u;
+    snapshot.anti_gravity_decay_ms = 100u;
+    snapshot.pid_ff_limit[0] = 200u;
+    snapshot.pid_ff_limit[1] = 200u;
+    snapshot.pid_ff_limit[2] = 120u;
+    snapshot.pid_iterm_relax_rate_dhz[0] = 50u;
+    msp_usb_publish_snapshot(&snapshot);
+    consume_snapshots();
+
+    payload[21] = 0xC4u; payload[22] = 0x09u; /* AG boost 2500 */
+    payload[27] = 2u; /* I-term Relax RP+Yaw */
+    payload[28] = 1u; /* setpoint mode */
+    payload[32] = 0x5Eu; payload[33] = 0x01u; /* Roll FF 350 */
+    payload[34] = 0x90u; payload[35] = 0x01u; /* Pitch FF 400 */
+    payload[36] = 120u; payload[37] = 0u;     /* Yaw FF 120 */
+
+    CHECK(request_v1(95u, payload, sizeof(payload)),
+          "SET_PID_ADVANCED sin respuesta");
+    (void)reply_v1(95u, &len, &err);
+    CHECK(!err && len == 0u, "SET_PID_ADVANCED debe aceptar configuración válida");
+    CHECK(msp_usb_take_tuning_config(tuning_config),
+          "SET_PID_ADVANCED no publicó configuración completa");
+    CHECK(tuning_config[0] == 1u && tuning_config[1] == 0x07u &&
+          tuning_config[2] == 50u && tuning_config[3] == 0u,
+          "SET_PID_ADVANCED I-term Relax schema/mask/threshold");
+    CHECK(tuning_config[4] == 0x5Eu && tuning_config[5] == 0x01u &&
+          tuning_config[8] == 0x90u && tuning_config[9] == 0x01u &&
+          tuning_config[12] == 120u && tuning_config[13] == 0u,
+          "SET_PID_ADVANCED FF por eje");
+    CHECK(tuning_config[16] == 1u && tuning_config[17] == 30u &&
+          tuning_config[18] == 0u && tuning_config[19] == 0xC4u &&
+          tuning_config[20] == 0x09u && tuning_config[21] == 100u &&
+          tuning_config[22] == 0u,
+          "SET_PID_ADVANCED Anti-Gravity completo");
+    CHECK(!msp_usb_take_tuning_config(tuning_config),
+          "SET_PID_ADVANCED debe consumir una sola configuración");
+    msp_usb_complete_tuning_config(false);
+
+    payload[27] = 3u; /* unsupported I-term Relax mode */
+    CHECK(request_v1(95u, payload, sizeof(payload)),
+          "SET_PID_ADVANCED modo inválido sin respuesta");
+    (void)reply_v1(95u, &len, &err);
+    CHECK(err, "SET_PID_ADVANCED debe rechazar modo I-term inválido");
+
+    payload[27] = 2u;
+    payload[46] = 1u; /* unsupported I-term Relax cutoff */
+    CHECK(request_v1(95u, payload, sizeof(payload)),
+          "SET_PID_ADVANCED cutoff no soportado sin respuesta");
+    (void)reply_v1(95u, &len, &err);
+    CHECK(err, "SET_PID_ADVANCED debe rechazar cutoff no soportado");
+
+    payload[46] = 0u;
+    latest_snapshot.armed = true;
+    CHECK(request_v1(95u, payload, sizeof(payload)),
+          "SET_PID_ADVANCED armado sin respuesta");
+    (void)reply_v1(95u, &len, &err);
+    CHECK(err, "SET_PID_ADVANCED debe rechazar cambios estando armado");
 }
 
 static void test_pid_tuning_read_commands(void)
@@ -402,7 +770,7 @@ static void test_pid_tuning_read_commands(void)
 
     CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG sin respuesta");
     p = reply_v1(131u, &len, &err);
-    CHECK(!err && len == 10u, "MOTOR_CONFIG len=%u", len);
+    CHECK(!err && len == 12u, "MOTOR_CONFIG len=%u", len);
     CHECK((uint16_t)(p[0] | ((uint16_t)p[1] << 8)) == 1000u,
           "MOTOR_CONFIG minthrottle legacy");
     CHECK((uint16_t)(p[2] | ((uint16_t)p[3] << 8)) == 2000u,
@@ -413,6 +781,8 @@ static void test_pid_tuning_read_commands(void)
           "MOTOR_CONFIG motor count/poles");
     CHECK(p[8] == (DSHOT_BIDIRECTIONAL ? 1u : 0u) && p[9] == 0u,
           "MOTOR_CONFIG telemetry/ESC sensor");
+    CHECK(p[10] == 0u && p[11] == 0u,
+          "MOTOR_CONFIG motor KV unavailable");
 
     CHECK(request_v1(140u, NULL, 0u), "SIMPLIFIED_TUNING sin respuesta");
     p = reply_v1(140u, &len, &err);
@@ -461,17 +831,133 @@ static void test_pid_tuning_read_commands(void)
     CHECK(err && len == 0u, "SIMPLIFIED_TUNING debe rechazar payload");
 }
 
+static void test_msp_set_filter_config_standard(void)
+{
+    uint8_t payload[49] = {0};
+    uint8_t values[MSP_FILTER_CONFIG_SIZE] = {0};
+    payload[0] = (uint8_t)GYRO_PT1_CUTOFF_HZ;
+    payload[1] = 110u; /* D-term cutoff */
+    payload[17] = 2u;
+    payload[18] = 3u;
+    payload[20] = (uint8_t)GYRO_PT1_CUTOFF_HZ;
+    payload[21] = (uint8_t)((uint16_t)GYRO_PT1_CUTOFF_HZ >> 8);
+    payload[22] = (uint8_t)GYRO_LPF2_CUTOFF_HZ;
+    payload[23] = (uint8_t)((uint16_t)GYRO_LPF2_CUTOFF_HZ >> 8);
+    payload[24] = 0u;
+    payload[25] = 1u;
+#if DYNAMIC_NOTCH_ENABLED
+    payload[39] = 0x58u; payload[40] = 0x02u; /* Q=6.00 */
+    payload[41] = 140u;
+    payload[45] = 144u; payload[46] = 1u; /* 400 Hz */
+    payload[48] = 1u;
+#endif
+#if DSHOT_BIDIRECTIONAL
+    payload[43] = RPM_FILTER_HARMONICS;
+    payload[44] = (uint8_t)RPM_FILTER_MIN_HZ;
+#endif
+
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    CHECK(request_v1(93u, payload, sizeof(payload)),
+          "MSP_SET_FILTER_CONFIG sin respuesta");
+    CHECK(host_tx[2] == '>', "MSP_SET_FILTER_CONFIG ACK");
+    CHECK(msp_usb_take_filter_config(values),
+          "MSP_SET_FILTER_CONFIG no publicó mailbox");
+    CHECK(values[0] == 1u && values[5] == 110u &&
+          values[7] == (DYNAMIC_NOTCH_ENABLED ? 0x58u : (uint8_t)(DYNAMIC_NOTCH_Q * 100.0f)) &&
+          values[8] == (DYNAMIC_NOTCH_ENABLED ? 0x02u : 0u),
+          "MSP_SET_FILTER_CONFIG mapeo de campos");
+    msp_usb_complete_filter_config(false);
+
+    payload[5] = 1u; /* unsupported static notch must not be silently ignored */
+    CHECK(request_v1(93u, payload, sizeof(payload)),
+          "MSP_SET_FILTER_CONFIG notch no soportado sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar cambios de notch estático no aplicado");
+    payload[5] = 0u;
+    latest_snapshot.armed = true;
+    CHECK(request_v1(93u, payload, sizeof(payload)),
+          "MSP_SET_FILTER_CONFIG armado sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar MSP_SET_FILTER_CONFIG armado");
+}
+
+static void test_msp2_filter_config_setter(void)
+{
+    uint8_t payload[MSP_FILTER_CONFIG_SIZE] = {
+        1u,
+        120u, 0u,  /* gyro LPF1 */
+        250u, 0u,  /* gyro LPF2 */
+        100u, 0u,  /* D-term PT2 */
+        0xF4u, 0x01u, /* SDFT Q = 5.00 */
+        130u, 0u,  /* SDFT minimum */
+        164u, 1u   /* SDFT maximum = 420 */
+    };
+    uint8_t values[MSP_FILTER_CONFIG_SIZE] = {0};
+    msp_parser_init(&parser);
+    publish(false, 0u);
+
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "RP2040_SET_FILTER_CONFIG sin respuesta");
+    CHECK(host_tx[2] == '>' && host_tx[4] == 0x16u && host_tx[5] == 0x30u,
+          "SET_FILTER_CONFIG ACK");
+    CHECK(msp_usb_take_filter_config(values),
+          "SET_FILTER_CONFIG no publicó mailbox");
+    CHECK(memcmp(values, payload, sizeof(payload)) == 0,
+          "SET_FILTER_CONFIG mailbox no coincide");
+    msp_usb_complete_filter_config(true);
+    msp_snapshot_t applied = {0};
+    applied.gyro_lpf1_hz = 120u;
+    applied.gyro_lpf2_hz = 250u;
+    applied.dterm_lpf_hz = 100u;
+    applied.dynamic_notch_q_x100 = 500u;
+    applied.dynamic_notch_min_hz = 130u;
+    applied.dynamic_notch_max_hz = 420u;
+    msp_usb_publish_snapshot(&applied);
+    consume_snapshots();
+    uint8_t read_len = 0u;
+    bool read_error = false;
+    CHECK(request_v1(92u, NULL, 0u), "FILTER_CONFIG runtime readback sin respuesta");
+    const uint8_t *readback = reply_v1(92u, &read_len, &read_error);
+    CHECK(!read_error && read_len == 49u &&
+          (uint16_t)(readback[20] | ((uint16_t)readback[21] << 8)) == 120u &&
+          (uint16_t)(readback[22] | ((uint16_t)readback[23] << 8)) == 250u &&
+          (uint16_t)(readback[39] | ((uint16_t)readback[40] << 8)) == 500u &&
+          (uint16_t)(readback[41] | ((uint16_t)readback[42] << 8)) == 130u &&
+          (uint16_t)(readback[45] | ((uint16_t)readback[46] << 8)) == 420u,
+          "FILTER_CONFIG debe devolver filtros runtime aplicados");
+
+    payload[7] = 99u; payload[8] = 0u; /* Q below 1.00 */
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "SET_FILTER_CONFIG Q inválido sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar Q debajo del mínimo");
+
+    payload[7] = 0xF4u; payload[8] = 0x01u;
+    payload[9] = 111u; payload[10] = 0u; /* below SDFT bin 4 */
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "SET_FILTER_CONFIG banda inválida sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar frecuencia debajo del rango SDFT");
+
+    payload[9] = 130u; payload[10] = 0u;
+    payload[11] = 0xF5u; payload[12] = 1u; /* 501 Hz > max bin */
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "SET_FILTER_CONFIG max inválido sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar frecuencia sobre el rango SDFT");
+
+    payload[11] = 164u; payload[12] = 1u;
+    latest_snapshot.armed = true;
+    CHECK(request_v2(0x3016u, payload, sizeof(payload)),
+          "SET_FILTER_CONFIG armado sin respuesta");
+    CHECK(host_tx[2] == '!', "Debe rechazar cambios de filtros armado");
+}
+
 static void test_msp2_pid_tuning_setter(void)
 {
-    uint8_t len;
-    bool err;
     uint8_t payload[16] = {
         1u, 0x03u, 50u, 0u,       /* schema, relax R/P, 5.0 rad/s */
         250u, 0u, 200u, 0u,       /* roll FF gain 0.25, cap 200 */
         250u, 0u, 200u, 0u,       /* pitch */
         120u, 0u, 120u, 0u        /* yaw */
     };
-    uint8_t values[16] = {0};
+    uint8_t values[MSP_TUNING_CONFIG_SIZE] = {0};
     msp_parser_init(&parser);
     publish(false, 0u);
 
@@ -483,10 +969,15 @@ static void test_msp2_pid_tuning_setter(void)
           "RP2040_SET_PID_TUNING ACK framing");
     CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u) == host_tx[8],
           "RP2040_SET_PID_TUNING ACK CRC");
-    CHECK(msp_usb_take_pid_tuning(values), "PID tuning mailbox no publicado");
-    CHECK(memcmp(values, payload, sizeof(payload)) == 0,
-          "PID tuning mailbox no coincide con el payload");
-    CHECK(!msp_usb_take_pid_tuning(values), "PID tuning mailbox no se consumió");
+    CHECK(msp_usb_take_tuning_config(values), "PID tuning mailbox no publicado");
+    CHECK(values[0] == 1u && memcmp(&values[1], &payload[1], 15u) == 0,
+          "PID tuning fields no coinciden con el payload");
+    CHECK(values[16] == 1u && values[17] == 30u && values[18] == 0u &&
+          values[19] == 0xD0u && values[20] == 0x07u &&
+          values[21] == 100u && values[22] == 0u,
+          "PID tuning debe preservar Anti-Gravity activo");
+    CHECK(!msp_usb_take_tuning_config(values), "tuning mailbox no se consumió");
+    msp_usb_complete_tuning_config(false);
 
     payload[0] = 2u; /* schema desconocido */
     CHECK(request_v2(0x3013u, payload, sizeof(payload)),
@@ -587,18 +1078,106 @@ static void test_msp_set_motor(void)
     CHECK(err, "SET_MOTOR debe rechazar FC armado");
 }
 
+static void test_msp_pid_coefficient_mapping(void)
+{
+    /* MSPv1 wire mapping: P/I direct integer units; D in thousandths. */
+    for (uint16_t raw = 0u; raw <= 255u; ++raw) {
+        const uint8_t encoded = (uint8_t)raw;
+        const float pi = fc_msp_pid_decode_pi_u8(encoded);
+        const float d = fc_msp_pid_decode_d_u8(encoded);
+        CHECK(fc_msp_pid_encode_pi_u8(pi) == encoded,
+              "P/I mapping round-trip raw=%u", raw);
+        CHECK(fc_msp_pid_encode_d_u8(d) == encoded,
+              "D mapping round-trip raw=%u", raw);
+    }
+
+    CHECK(fc_msp_pid_encode_pi_u8(0.0f) == 0u &&
+          fc_msp_pid_encode_pi_u8(255.0f) == 255u,
+          "P/I mapping boundaries");
+    CHECK(fc_msp_pid_encode_pi_u8(255.1f) == 255u,
+          "P/I display must saturate above U8");
+    CHECK(fc_msp_pid_encode_pi_u8(NAN) == 0u &&
+          fc_msp_pid_encode_pi_u8(INFINITY) == 0u,
+          "P/I non-finite values must encode as zero");
+
+    CHECK(fc_msp_pid_encode_d_u8(0.0f) == 0u &&
+          fc_msp_pid_encode_d_u8(0.255f) == 255u,
+          "D mapping boundaries");
+    CHECK(fc_msp_pid_encode_d_u8(0.256f) == 255u,
+          "D display must saturate above U8");
+    CHECK(fc_msp_pid_encode_d_u8(NAN) == 0u &&
+          fc_msp_pid_encode_d_u8(INFINITY) == 0u,
+          "D non-finite values must encode as zero");
+
+    CHECK(FC_MSP_PID_D_SCALE == 1000.0f && FC_PID_D_STEP == 0.001f,
+          "MSP D wire scale must remain aligned with internal 0.001 resolution");
+}
+
+
+static void test_msp2_runtime_config_audit(void)
+{
+    msp_parser_init(&parser);
+    publish(false, 0u);
+    latest_snapshot.pid_legacy[0] = 150u;
+    latest_snapshot.pid_legacy[1] = 95u;
+    latest_snapshot.pid_legacy[2] = 40u;
+    latest_snapshot.pid_ff_gain_milli[0] = 250u;
+    latest_snapshot.pid_ff_limit[0] = 200u;
+    latest_snapshot.pid_iterm_relax_rate_dhz[0] = 50u;
+    latest_snapshot.pid_iterm_relax_mask = 0x03u;
+    latest_snapshot.rc_base_rate_dps = 200u;
+    latest_snapshot.rc_rate_percent = 100u;
+    latest_snapshot.rc_expo_percent = 20u;
+    latest_snapshot.rc_super_rate_percent[0] = 70u;
+    latest_snapshot.dynamic_notch_active_mask = 0x05u;
+    latest_snapshot.dynamic_notch_candidate_dhz[0] = 1734u;
+    latest_snapshot.dynamic_notch_center_dhz[0] = 1700u;
+
+    CHECK(request_v2(0xF00Eu, NULL, 0u), "CONFIG_AUDIT sin respuesta");
+    CHECK(host_tx[2] == '>', "CONFIG_AUDIT debe responder sin error");
+    CHECK(host_tx[6] == 110u && host_tx[7] == 0u,
+          "CONFIG_AUDIT debe tener 110 bytes, len=%u", host_tx[6]);
+    const uint8_t *p = &host_tx[8];
+    CHECK(p[0] == 1u && (p[1] & 1u) != 0u && (p[1] & 2u) == 0u,
+          "CONFIG_AUDIT schema/flags");
+    CHECK(p[2] == 150u && p[3] == 95u && p[4] == 40u,
+          "CONFIG_AUDIT PID legacy");
+    CHECK(p[11] == 250u && p[12] == 0u && p[17] == 200u,
+          "CONFIG_AUDIT FF gain/cap");
+    CHECK(p[23] == 0x03u && p[24] == 50u,
+          "CONFIG_AUDIT I-term Relax");
+    CHECK(p[37] == 200u && p[39] == 100u && p[40] == 20u &&
+          p[41] == 70u, "CONFIG_AUDIT rates");
+    CHECK(p[44 + 24] == 0u && p[44 + 25] == 1u,
+          "CONFIG_AUDIT gyro filter types");
+    CHECK(p[93] == 1u && p[94] == 0x05u &&
+          p[95] == 1u && p[96] == (uint8_t)1734u &&
+          p[97] == (uint8_t)(1734u >> 8),
+          "CONFIG_AUDIT dynamic notch status");
+}
+
 int main(void)
 {
+    test_msp_pid_coefficient_mapping();
+    test_msp2_runtime_config_audit();
     test_parser_basic();
     test_parser_resync();
+    test_anti_gravity_limits();
+    test_tuning_mailbox_completion();
+    test_anti_gravity_setter();
     test_arming_flags();
     test_prearm_equivalence();
     test_rx_configuration();
     test_battery_configuration();
     test_analog_rssi();
     test_rc_tuning();
+    test_set_rc_tuning_limits();
+    test_msp_set_pid();
     test_pid_tuning_read_commands();
     test_msp2_pid_tuning_setter();
+    test_msp2_filter_config_setter();
+    test_msp_set_filter_config_standard();
+    test_msp_set_pid_advanced();
     test_msp_set_motor();
     if (failures == 0) { printf("OK: todas las pruebas pasaron\n"); return 0; }
     printf("%d fallo(s)\n", failures);

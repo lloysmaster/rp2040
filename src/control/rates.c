@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include "pico.h"
 #include "config/config.h"
+#include "config/parameter_limits.h"
 
 /*
  * The curve is evaluated only when configuration changes. At runtime each
@@ -21,27 +22,10 @@ static float cached_rate[3];
 
 static bool config_valid(const rates_config_t *c)
 {
-    if (c == NULL ||
-        !isfinite(c->base_rate_dps) ||
-        !isfinite(c->rc_rate) ||
-        !isfinite(c->expo) ||
-        !isfinite(c->super_rate[0]) ||
-        !isfinite(c->super_rate[1]) ||
-        !isfinite(c->super_rate[2])) return false;
-
-    if (c->base_rate_dps <= 0.0f || c->base_rate_dps > 2000.0f ||
-        c->rc_rate <= 0.0f || c->rc_rate > 2.0f ||
-        c->expo < 0.0f || c->expo > 1.0f) return false;
-
-    for (uint8_t axis = 0u; axis < 3u; ++axis) {
-        if (c->super_rate[axis] < 0.0f || c->super_rate[axis] > 0.95f)
-            return false;
-        const float max_dps = c->base_rate_dps * c->rc_rate /
-                              (1.0f - c->super_rate[axis]);
-        if (max_dps >= (0.85f * GYRO_FULL_SCALE_DPS)) return false;
-    }
-    return true;
-
+    if (c == NULL) return false;
+    return fc_rate_config_values_valid(c->base_rate_dps, c->rc_rate,
+                                       c->expo, c->super_rate,
+                                       (float)GYRO_FULL_SCALE_DPS);
 }
 
 static void rebuild_table(void)

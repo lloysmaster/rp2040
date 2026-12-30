@@ -35,6 +35,7 @@ static void pid_clear_state(pid_t *pid) {
     pid->iterm_relax_hold_s = 0.0f;
     pid->iterm_setpoint_primed = false;
     pid->i_gain_boost = 1.0f;
+    pid->mixer_saturation_direction = 0;
 }
 
 void pid_init(pid_t *pid, float kp, float ki, float kd, float max_output, float max_i_term) {
@@ -77,13 +78,41 @@ void pid_set_i_gain_boost(pid_t *pid, float boost) {
     pid->i_gain_boost = boost;
 }
 
+void pid_set_mixer_saturation(pid_t *pid, int8_t direction) {
+    if (pid == NULL) return;
+    if (direction > 0) direction = 1;
+    else if (direction < 0) direction = -1;
+    pid->mixer_saturation_direction = direction;
+}
+
+bool pid_is_dt_acceptable(float dt_s) {
+    return isfinite(dt_s) && dt_s > 0.0f && dt_s <= LOOP_MAX_DT_S;
+}
+float pid_limit_d_scale_hz(float dt_s) {
+    if (!isfinite(dt_s) || dt_s <= 0.0f) return 0.0f;
+    float scale_hz = 1.0f / dt_s;
+    const float max_scale_hz = (float)LOOP_FREQ_HZ * 2.0f;
+    if (scale_hz > max_scale_hz) scale_hz = max_scale_hz;
+    return scale_hz;
+}
+void pid_reset_derivative_state(pid_t *pid) {
+    if (pid == NULL) return;
+    pid->d_lpf[0].y = 0;
+    pid->d_lpf[1].y = 0;
+    pid->d_prev = 0;
+    pid->d_primed = false;
+    pid->ff_filtered = 0.0f;
+    pid->ff_primed = false;
+}
+
 void pid_reset(pid_t *pid) {
     if (pid == NULL) return;
     pid_clear_state(pid);
 }
 
 float pid_update(pid_t *pid, float setpoint, float measurement, float dt_s) {
-    const float d_scale_hz = dt_s > 0.0f ? 1.0f / dt_s : 0.0f;
+    // Keep the compatibility path identical to the production D-term scaling.
+    const float d_scale_hz = pid_limit_d_scale_hz(dt_s);
     return pid_update_fixed(pid, setpoint, measurement,
                             (q16_16)lrintf(measurement * 65536.0f),
                             dt_s, d_scale_hz);
@@ -121,6 +150,13 @@ float __not_in_flash_func(pid_update_fixed)(pid_t *pid, float setpoint, float me
             pid->iterm_relax_hold_s -= dt_s;
             if (pid->iterm_relax_hold_s < 0.0f) pid->iterm_relax_hold_s = 0.0f;
         }
+    }
+    /* Conditional integration: do not accumulate I in the direction that
+     * would deepen the previous mixer saturation. Integration remains
+     * enabled when the error drives the command back toward available range. */
+    if ((pid->mixer_saturation_direction > 0 && error > 0.0f) ||
+        (pid->mixer_saturation_direction < 0 && error < 0.0f)) {
+        integrate = false;
     }
     if (integrate) pid->integral += error * dt_s * pid->i_gain_boost;
     float i_term = pid->ki * pid->integral;

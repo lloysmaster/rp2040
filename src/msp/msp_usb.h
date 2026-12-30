@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #define MSP_SNAPSHOT_CHANNELS 16u
+#define MSP_TUNING_CONFIG_SIZE 23u
+#define MSP_FILTER_CONFIG_SIZE 13u
 typedef struct {
     uint16_t rc_channels[MSP_SNAPSHOT_CHANNELS];
     uint16_t motor_output[4]; /* Core 0 DShot values, copied into the MSP snapshot. */
@@ -29,6 +31,8 @@ typedef struct {
     uint16_t dynamic_notch_candidate_dhz[3];
     uint16_t dynamic_notch_center_dhz[3];
     uint8_t dynamic_notch_active_mask;
+    uint16_t gyro_lpf1_hz, gyro_lpf2_hz, dterm_lpf_hz;
+    uint16_t dynamic_notch_q_x100, dynamic_notch_min_hz, dynamic_notch_max_hz;
     uint16_t pid_ff_gain_milli[3];
     uint16_t pid_ff_limit[3];
     uint16_t pid_iterm_relax_rate_dhz[3];
@@ -39,6 +43,7 @@ typedef struct {
     uint8_t rc_expo_percent;
     uint8_t rc_super_rate_percent[3];
     uint16_t anti_gravity_config_boost_milli;
+    uint16_t anti_gravity_throttle_delta;
     uint16_t anti_gravity_decay_ms;
     bool anti_gravity_enabled;
 } msp_snapshot_t;
@@ -72,10 +77,17 @@ void msp_usb_set_passthrough_state(msp_usb_passthrough_state_t state);
 /* Core 0 producer, Core 1 consumer. A full queue drops snapshots, never blocks Core 0. */
 void msp_usb_publish_snapshot(const msp_snapshot_t *snapshot);
 bool msp_usb_take_pid_update(uint8_t values[9]);
+/* Core 0 publishes the result of the last consumed MSP_SET_PID request. */
+void msp_usb_mark_pid_diag_consumed(void);
+void msp_usb_publish_pid_diag(const uint8_t result[3], const uint8_t readback[9]);
 /* MSP_SET_RC_TUNING mailbox: first five Betaflight rate fields, Core 1 -> Core 0. */
 bool msp_usb_take_rate_update(uint8_t values[5]);
-/* Private MSPv2 PID tuning payload, schema v1 (16 bytes). */
-bool msp_usb_take_pid_tuning(uint8_t values[16]);
+/* Unified advanced tuning mailbox: FF, I-term Relax and Anti-Gravity (23 bytes). */
+bool msp_usb_take_tuning_config(uint8_t values[MSP_TUNING_CONFIG_SIZE]);
+/* Report Core-0 apply result; Core 1 releases only after a matching runtime snapshot. */
+void msp_usb_complete_tuning_config(bool applied);
+bool msp_usb_take_filter_config(uint8_t values[MSP_FILTER_CONFIG_SIZE]);
+void msp_usb_complete_filter_config(bool applied);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
 /* ESC command mailbox: legacy private CLI bridge and standard MSP2_SEND_DSHOT_COMMAND; motor 0..3 or 255=all. */

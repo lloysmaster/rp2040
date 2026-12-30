@@ -4,12 +4,15 @@
 #include "pico/time.h"
 #include "attitude.h"
 #include "control/pid.h"
+#include "control/pid_saturation.h"
+#include "control/iterm_throttle.h"
 #include "control/rates.h"
 #include "control/mixer.h"
 #include "control/gyro_filter.h"
 #include "control/dynamic_sdft.h"
 #include "hal/esc/dshot.h"
 #include "config/config.h"
+#include "config/parameter_limits.h"
 
 // El filtro RPM necesita la telemetría eRPM: solo existe con DShot bidireccional.
 #if DSHOT_BIDIRECTIONAL
@@ -23,6 +26,8 @@ static pid_t roll_pid;
 static pid_t pitch_pid;
 static pid_t yaw_pid;
 static bool attitude_ready = false;
+static bool runtime_armed = false;
+static iterm_throttle_state_t iterm_throttle_state = { false };
 #if CONTROL_LOOP_DIAGNOSTIC_MODE
 static bool diagnostic_dynamic_notch_enabled = true;
 #endif
@@ -51,6 +56,13 @@ void attitude_get_loop_timing(attitude_loop_timing_t *timing) {
 static flight_mode_t current_mode = FLIGHT_MODE_STABILIZED;
 static pt1_t gyro_pt1[3];
 static biquad_t gyro_lpf2[3];
+static uint16_t runtime_gyro_lpf1_hz = GYRO_PT1_CUTOFF_HZ;
+static uint16_t runtime_gyro_lpf2_hz = GYRO_LPF2_CUTOFF_HZ;
+static uint16_t runtime_dterm_lpf_hz = PID_D_FILTER_CUTOFF_HZ;
+static uint16_t runtime_dynamic_notch_q_x100 = (uint16_t)(DYNAMIC_NOTCH_Q * 100.0f + 0.5f);
+static float runtime_dynamic_notch_q = DYNAMIC_NOTCH_Q;
+static uint16_t runtime_dynamic_notch_min_hz = DYNAMIC_NOTCH_MIN_HZ;
+static uint16_t runtime_dynamic_notch_max_hz = DYNAMIC_NOTCH_MAX_HZ;
 #if DYNAMIC_NOTCH_ENABLED
 typedef struct {
     uint32_t candidate_hz_q16;
@@ -76,6 +88,16 @@ static q16_16 dynamic_notch_diag_output[DYN_SDFT_AXIS_COUNT];
 // no a la frecuencia del bucle PID.
 static uint16_t anti_gravity_last_throttle = 0xFFFFu;
 static float anti_gravity_remaining_s = 0.0f;
+static bool runtime_anti_gravity_enabled = (ANTI_GRAVITY_ENABLED != 0);
+static uint16_t runtime_anti_gravity_throttle_delta = ANTI_GRAVITY_THROTTLE_DELTA;
+static uint16_t runtime_anti_gravity_boost_milli =
+    (uint16_t)(ANTI_GRAVITY_I_BOOST * 1000.0f + 0.5f);
+static uint16_t runtime_anti_gravity_decay_ms =
+    (uint16_t)(ANTI_GRAVITY_DECAY_S * 1000.0f);
+/* Precomputed on configuration changes: no runtime float division in PID loop. */
+static float runtime_anti_gravity_decay_s = ANTI_GRAVITY_DECAY_S;
+static float runtime_anti_gravity_inv_decay_s = 1.0f / ANTI_GRAVITY_DECAY_S;
+static float runtime_anti_gravity_boost_delta = ANTI_GRAVITY_I_BOOST - 1.0f;
 
 #if DSHOT_BIDIRECTIONAL
 static rpm_filter_t rpm_filter;
@@ -86,7 +108,7 @@ static uint16_t motor_hz_age[RPM_FILTER_MOTORS];
 static pid_t * const axis_pid[3] = { &roll_pid, &pitch_pid, &yaw_pid };
 static float ff_gain[3] = { ATT_FF_ROLL, ATT_FF_PITCH, ATT_FF_YAW };
 // Tope de la contribución FF de cada eje
-static float ff_max[3]  = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
+static float ff_max[3]  = { FC_ROLL_MAX_FF, FC_PITCH_MAX_FF, FC_YAW_MAX_FF };
 static uint8_t runtime_iterm_relax_mask = (ITERM_RELAX_MODE == 1 ? 0x03u : (ITERM_RELAX_MODE == 2 ? 0x07u : 0u));
 static float runtime_iterm_relax_rate = ITERM_RELAX_SETPOINT_RATE_RAD_S;
 
@@ -111,12 +133,88 @@ static float __not_in_flash_func(q16_to_float)(q16_16 value) {
     return (float)value / 65536.0f;
 }
 
+void attitude_set_mixer_saturation(uint8_t saturation_mask) {
+    const int8_t roll_dir = pid_saturation_direction(
+        saturation_mask, MIXER_SAT_ROLL_POS, MIXER_SAT_ROLL_NEG);
+    const int8_t pitch_dir = pid_saturation_direction(
+        saturation_mask, MIXER_SAT_PITCH_POS, MIXER_SAT_PITCH_NEG);
+    const int8_t yaw_dir = pid_saturation_direction(
+        saturation_mask, MIXER_SAT_YAW_POS, MIXER_SAT_YAW_NEG);
+    pid_set_mixer_saturation(&roll_pid, roll_dir);
+    pid_set_mixer_saturation(&pitch_pid, pitch_dir);
+    pid_set_mixer_saturation(&yaw_pid, yaw_dir);
+}
+
+void attitude_reset_derivative_state(void) {
+    pid_reset_derivative_state(&roll_pid);
+    pid_reset_derivative_state(&pitch_pid);
+    pid_reset_derivative_state(&yaw_pid);
+}
+
 void attitude_reset_pids(void) {
     pid_reset(&roll_pid);
     pid_reset(&pitch_pid);
     pid_reset(&yaw_pid);
+    iterm_throttle_state.throttle_raised = false;
     // El filtro del giro no se resetea acá: sigue corriendo estando desarmado.
 }
+
+void attitude_set_armed(bool armed) {
+    runtime_armed = armed;
+    if (!armed) {
+        iterm_throttle_state.throttle_raised = false;
+    }
+}
+bool attitude_get_filter_config(attitude_filter_config_t *config)
+{
+    if (config == NULL) return false;
+    config->gyro_lpf1_hz = runtime_gyro_lpf1_hz;
+    config->gyro_lpf2_hz = runtime_gyro_lpf2_hz;
+    config->dterm_lpf_hz = runtime_dterm_lpf_hz;
+    config->dynamic_notch_q_x100 = runtime_dynamic_notch_q_x100;
+    config->dynamic_notch_min_hz = runtime_dynamic_notch_min_hz;
+    config->dynamic_notch_max_hz = runtime_dynamic_notch_max_hz;
+    return true;
+}
+
+bool attitude_set_filter_config(const attitude_filter_config_t *config)
+{
+    if (config == NULL ||
+        !fc_filter_config_valid(config->gyro_lpf1_hz, config->gyro_lpf2_hz,
+            config->dterm_lpf_hz, config->dynamic_notch_q_x100,
+            config->dynamic_notch_min_hz, config->dynamic_notch_max_hz)) {
+        return false;
+    }
+
+    /* Coefficients are recalculated only on this disarmed configuration path.
+     * The 2 kHz hot path keeps exactly the same number of filter operations. */
+    runtime_gyro_lpf1_hz = config->gyro_lpf1_hz;
+    runtime_gyro_lpf2_hz = config->gyro_lpf2_hz;
+    runtime_dterm_lpf_hz = config->dterm_lpf_hz;
+    runtime_dynamic_notch_q_x100 = config->dynamic_notch_q_x100;
+    runtime_dynamic_notch_q = (float)config->dynamic_notch_q_x100 * 0.01f;
+    runtime_dynamic_notch_min_hz = config->dynamic_notch_min_hz;
+    runtime_dynamic_notch_max_hz = config->dynamic_notch_max_hz;
+
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        pt1_init(&gyro_pt1[axis], (float)runtime_gyro_lpf1_hz, (float)LOOP_FREQ_HZ);
+        biquad_reset(&gyro_lpf2[axis]);
+        biquad_set_lowpass(&gyro_lpf2[axis], (float)runtime_gyro_lpf2_hz,
+                           (float)LOOP_FREQ_HZ);
+        pid_set_d_filter(axis_pid[axis], (float)runtime_dterm_lpf_hz,
+                         (float)LOOP_FREQ_HZ);
+#if DYNAMIC_NOTCH_ENABLED
+        dynamic_notch_state[axis].stable_scans = 0u;
+        dynamic_notch_state[axis].missed_scans = 0u;
+        dynamic_notch_state[axis].active = 0u;
+        dynamic_notch_state[axis].candidate_hz_q16 = 0u;
+        dynamic_notch_state[axis].center_hz = 0.0f;
+        biquad_reset(&dynamic_notch[axis]);
+#endif
+    }
+    return true;
+}
+
 bool attitude_set_rate_config(const rates_config_t *config) {
     return rates_set_config(config);
 }
@@ -125,15 +223,37 @@ void attitude_get_rate_config(rates_config_t *config) {
     rates_get_config(config);
 }
 
+bool attitude_set_anti_gravity_config(bool enabled, uint16_t throttle_delta,
+                                      uint16_t boost_milli, uint16_t decay_ms) {
+    attitude_msp_tuning_config_t config;
+    if (!attitude_get_msp_tuning_config(&config)) return false;
+    config.anti_gravity_enabled = enabled;
+    config.anti_gravity_throttle_delta = throttle_delta;
+    config.anti_gravity_boost_milli = boost_milli;
+    config.anti_gravity_decay_ms = decay_ms;
+    return attitude_set_msp_tuning_config(&config);
+}
+
+void attitude_get_anti_gravity_config(bool *enabled, uint16_t *throttle_delta,
+                                      uint16_t *boost_milli, uint16_t *decay_ms) {
+    if (enabled != NULL) *enabled = runtime_anti_gravity_enabled;
+    if (throttle_delta != NULL) *throttle_delta = runtime_anti_gravity_throttle_delta;
+    if (boost_milli != NULL) *boost_milli = runtime_anti_gravity_boost_milli;
+    if (decay_ms != NULL) *decay_ms = runtime_anti_gravity_decay_ms;
+}
+
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) {
     if (axis > 2) return PID_STATUS_BAD_AXIS;
     if (!isfinite(kp) || !isfinite(ki) || !isfinite(kd) || !isfinite(kff) ||
-        kp < 0.0f || kp > PID_KP_MAX ||
-        ki < 0.0f || ki > PID_KI_MAX ||
-        kd < 0.0f || kd > PID_KD_MAX ||
-        kff < 0.0f || kff > PID_KFF_MAX) {
+        kp < 0.0f || ki < 0.0f || kd < 0.0f ||
+        kff < 0.0f || kff > FC_PID_KFF_MAX) {
         return PID_STATUS_BAD_RANGE;
     }
+
+    /* Quantize once at configuration time, never in the 2 kHz PID path. */
+    kp = floorf(kp / FC_PID_PI_STEP + 0.5f) * FC_PID_PI_STEP;
+    ki = floorf(ki / FC_PID_PI_STEP + 0.5f) * FC_PID_PI_STEP;
+    kd = floorf(kd / FC_PID_D_STEP + 0.5f) * FC_PID_D_STEP;
     ff_gain[axis] = kff;
     // Mismos límites que en attitude_init(); pid_init además resetea el integrador
     switch (axis) {
@@ -142,6 +262,8 @@ uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff) 
         case 2: pid_init(&yaw_pid,   kp, ki, kd, YAW_MAX_OUTPUT, YAW_MAX_I); break;
     }
         // pid_init puso kff en 0: se vuelve a aplicar el feedforward de ese eje
+    pid_set_d_filter(axis_pid[axis], (float)runtime_dterm_lpf_hz,
+                     (float)LOOP_FREQ_HZ);
     pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
 pid_set_iterm_relax(axis_pid[axis],
         (runtime_iterm_relax_mask & (uint8_t)(1u << axis)) != 0u,
@@ -162,29 +284,16 @@ bool attitude_set_msp_pid_tuning(const uint16_t ff_gain_milli[3],
                                  const uint16_t ff_limit[3],
                                  uint8_t iterm_relax_mask,
                                  uint16_t iterm_relax_rate_dhz) {
-    if (ff_gain_milli == NULL || ff_limit == NULL ||
-        (iterm_relax_mask & 0xF8u) != 0u ||
-        iterm_relax_rate_dhz < 1u || iterm_relax_rate_dhz > 1000u) {
-        return false;
-    }
-    const float axis_limit[3] = { ROLL_MAX_FF, PITCH_MAX_FF, YAW_MAX_FF };
+    if (ff_gain_milli == NULL || ff_limit == NULL) return false;
+    attitude_msp_tuning_config_t config;
+    if (!attitude_get_msp_tuning_config(&config)) return false;
     for (uint8_t axis = 0u; axis < 3u; ++axis) {
-        if (ff_gain_milli[axis] > (uint16_t)(PID_KFF_MAX * 1000.0f) ||
-            ff_limit[axis] == 0u || ff_limit[axis] > (uint16_t)axis_limit[axis]) {
-            return false;
-        }
+        config.ff_gain_milli[axis] = ff_gain_milli[axis];
+        config.ff_limit[axis] = ff_limit[axis];
     }
-    runtime_iterm_relax_mask = iterm_relax_mask;
-    runtime_iterm_relax_rate = (float)iterm_relax_rate_dhz / 10.0f;
-    for (uint8_t axis = 0u; axis < 3u; ++axis) {
-        ff_gain[axis] = (float)ff_gain_milli[axis] / 1000.0f;
-        ff_max[axis] = (float)ff_limit[axis];
-        pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
-        pid_set_iterm_relax(axis_pid[axis],
-            (runtime_iterm_relax_mask & (uint8_t)(1u << axis)) != 0u,
-            runtime_iterm_relax_rate);
-    }
-    return true;
+    config.iterm_relax_mask = iterm_relax_mask;
+    config.iterm_relax_rate_dhz = iterm_relax_rate_dhz;
+    return attitude_set_msp_tuning_config(&config);
 }
 
 bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
@@ -217,6 +326,81 @@ bool attitude_get_pid_msp_state(uint8_t axis, uint16_t *ff_gain_milli,
     return true;
 }
 
+bool attitude_get_msp_tuning_config(attitude_msp_tuning_config_t *config) {
+    if (config == NULL) return false;
+
+    config->iterm_relax_mask = 0u;
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        bool relax_enabled = false;
+        if (!attitude_get_pid_msp_state(axis, &config->ff_gain_milli[axis],
+                                        &config->ff_limit[axis],
+                                        &relax_enabled,
+                                        axis == 0u ? &config->iterm_relax_rate_dhz : NULL,
+                                        NULL)) {
+            return false;
+        }
+        if (relax_enabled) {
+            config->iterm_relax_mask |= (uint8_t)(1u << axis);
+        }
+    }
+
+    attitude_get_anti_gravity_config(&config->anti_gravity_enabled,
+        &config->anti_gravity_throttle_delta,
+        &config->anti_gravity_boost_milli,
+        &config->anti_gravity_decay_ms);
+    return true;
+}
+
+bool attitude_set_msp_tuning_config(const attitude_msp_tuning_config_t *config) {
+    if (config == NULL ||
+        (config->iterm_relax_mask & 0xF8u) != 0u ||
+        config->iterm_relax_rate_dhz < FC_PID_ITERM_RELAX_RATE_MIN_DHZ ||
+        config->iterm_relax_rate_dhz > FC_PID_ITERM_RELAX_RATE_MAX_DHZ ||
+        !fc_anti_gravity_config_valid(config->anti_gravity_throttle_delta,
+                                      config->anti_gravity_boost_milli,
+                                      config->anti_gravity_decay_ms)) {
+        return false;
+    }
+
+    const uint16_t axis_limit[3] = {
+        (uint16_t)FC_ROLL_MAX_FF,
+        (uint16_t)FC_PITCH_MAX_FF,
+        (uint16_t)FC_YAW_MAX_FF
+    };
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        if (config->ff_gain_milli[axis] > (uint16_t)FC_PID_FF_GAIN_MAX_MILLI ||
+            config->ff_limit[axis] == 0u ||
+            config->ff_limit[axis] > axis_limit[axis]) {
+            return false;
+        }
+    }
+
+    /* Validate the complete block before mutating any active runtime field. */
+    runtime_iterm_relax_mask = config->iterm_relax_mask;
+    runtime_iterm_relax_rate = (float)config->iterm_relax_rate_dhz / 10.0f;
+    for (uint8_t axis = 0u; axis < 3u; ++axis) {
+        ff_gain[axis] = (float)config->ff_gain_milli[axis] / 1000.0f;
+        ff_max[axis] = (float)config->ff_limit[axis];
+        pid_set_ff(axis_pid[axis], ff_gain[axis], ff_max[axis]);
+        pid_set_iterm_relax(axis_pid[axis],
+            (runtime_iterm_relax_mask & (uint8_t)(1u << axis)) != 0u,
+            runtime_iterm_relax_rate);
+    }
+
+    runtime_anti_gravity_enabled = config->anti_gravity_enabled;
+    runtime_anti_gravity_throttle_delta = config->anti_gravity_throttle_delta;
+    runtime_anti_gravity_boost_milli = config->anti_gravity_boost_milli;
+    runtime_anti_gravity_decay_ms = config->anti_gravity_decay_ms;
+    runtime_anti_gravity_decay_s =
+        (float)config->anti_gravity_decay_ms * 0.001f;
+    runtime_anti_gravity_inv_decay_s = 1.0f / runtime_anti_gravity_decay_s;
+    runtime_anti_gravity_boost_delta =
+        (float)config->anti_gravity_boost_milli * 0.001f - 1.0f;
+    anti_gravity_remaining_s = 0.0f;
+    anti_gravity_last_throttle = 0xFFFFu;
+    return true;
+}
+
 // Cadena (todas las etapas se alimentan en todos los modos para que el estado
 // esté al día):
 //   DShot bidireccional: filtro RPM -> [notch estático] -> PT1 -> biquad pasa-bajos
@@ -246,8 +430,8 @@ static void __not_in_flash_func(dynamic_notch_update_axis)(uint8_t axis) {
         return;
     }
 
-    const uint32_t min_hz_q16 = DYNAMIC_NOTCH_MIN_HZ << 16;
-    const uint32_t max_hz_q16 = DYNAMIC_NOTCH_MAX_HZ << 16;
+    const uint32_t min_hz_q16 = (uint32_t)runtime_dynamic_notch_min_hz << 16;
+    const uint32_t max_hz_q16 = (uint32_t)runtime_dynamic_notch_max_hz << 16;
     const uint64_t min_bin_magnitude =
         ((uint64_t)DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16 * DYN_SDFT_WINDOW) / 2u;
 
@@ -291,7 +475,7 @@ static void __not_in_flash_func(dynamic_notch_update_axis)(uint8_t axis) {
     if (!state->active) {
         state->center_hz = target_hz;
         biquad_set_notch(&dynamic_notch[axis], state->center_hz,
-                         DYNAMIC_NOTCH_Q, (float)LOOP_FREQ_HZ);
+                         runtime_dynamic_notch_q, (float)LOOP_FREQ_HZ);
         state->active = 1u;
         return;
     }
@@ -535,6 +719,8 @@ void attitude_set_motor_hz(uint8_t motor, bool valid, float mech_hz) {
 }
 
 void attitude_init(void) {
+    runtime_armed = false;
+    iterm_throttle_state.throttle_raised = false;
     rates_init(RC_BASE_RATE_DPS, RC_RATE, RC_EXPO, RC_SUPER_RATE);
     pid_init(&roll_pid, ROLL_KP, ROLL_KI, ROLL_KD, ROLL_MAX_OUTPUT, ROLL_MAX_I);
     pid_init(&pitch_pid, PITCH_KP, PITCH_KI, PITCH_KD, PITCH_MAX_OUTPUT, PITCH_MAX_I);
@@ -560,9 +746,9 @@ pid_set_iterm_relax(axis_pid[i],
     }
 #endif
     for (int i = 0; i < 3; ++i) {
-        pt1_init(&gyro_pt1[i], GYRO_PT1_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+        pt1_init(&gyro_pt1[i], (float)runtime_gyro_lpf1_hz, (float)LOOP_FREQ_HZ);
         biquad_reset(&gyro_lpf2[i]);
-        biquad_set_lowpass(&gyro_lpf2[i], GYRO_LPF2_CUTOFF_HZ, (float)LOOP_FREQ_HZ);
+        biquad_set_lowpass(&gyro_lpf2[i], (float)runtime_gyro_lpf2_hz, (float)LOOP_FREQ_HZ);
 #if GYRO_STATIC_NOTCH_HZ > 0
         biquad_reset(&gyro_notch[i]);
         biquad_set_notch(&gyro_notch[i], (float)GYRO_STATIC_NOTCH_HZ,
@@ -747,7 +933,7 @@ void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad) {
 void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_16 gyro[3],
                     attitude_cmd_t *output, float dt_s) {
     if (!attitude_ready || rc_data == NULL || gyro == NULL || output == NULL ||
-        dt_s <= 0.0f) {
+        !isfinite(dt_s) || dt_s <= 0.0f) {
         return;
     }
 
@@ -784,51 +970,65 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
 
     const uint16_t rc_throttle = rc_data->channels[RC_CHANNEL_THROTTLE];
 
-#if ANTI_GRAVITY_ENABLED
-    if (anti_gravity_last_throttle == 0xFFFFu) {
-        anti_gravity_last_throttle = rc_throttle;
-    } else if (rc_throttle != anti_gravity_last_throttle) {
-        const uint16_t delta = (rc_throttle > anti_gravity_last_throttle)
-            ? (uint16_t)(rc_throttle - anti_gravity_last_throttle)
-            : (uint16_t)(anti_gravity_last_throttle - rc_throttle);
-        if (delta >= ANTI_GRAVITY_THROTTLE_DELTA) {
-            anti_gravity_remaining_s = ANTI_GRAVITY_DECAY_S;
-            // Actualiza la referencia solo al disparar: acumula movimientos
-            // graduales del stick hasta alcanzar el umbral.
+if (runtime_anti_gravity_enabled) {
+        if (anti_gravity_last_throttle == 0xFFFFu) {
             anti_gravity_last_throttle = rc_throttle;
+        } else if (rc_throttle != anti_gravity_last_throttle) {
+            const uint16_t delta = (rc_throttle > anti_gravity_last_throttle)
+                ? (uint16_t)(rc_throttle - anti_gravity_last_throttle)
+                : (uint16_t)(anti_gravity_last_throttle - rc_throttle);
+            if (delta >= runtime_anti_gravity_throttle_delta) {
+                anti_gravity_remaining_s = runtime_anti_gravity_decay_s;
+                anti_gravity_last_throttle = rc_throttle;
+            }
         }
-    }
 
-    if (rc_throttle < THROTTLE_I_RESET) {
+        if (rc_throttle < THROTTLE_I_RESET) {
+            anti_gravity_remaining_s = 0.0f;
+        } else if (anti_gravity_remaining_s > 0.0f) {
+            anti_gravity_remaining_s -= dt_s;
+            if (anti_gravity_remaining_s < 0.0f) anti_gravity_remaining_s = 0.0f;
+        }
+
+        float i_boost = 1.0f;
+        if (anti_gravity_remaining_s > 0.0f) {
+            const float envelope = anti_gravity_remaining_s * runtime_anti_gravity_inv_decay_s;
+            i_boost += runtime_anti_gravity_boost_delta * envelope;
+        }
+        pid_set_i_gain_boost(&roll_pid, i_boost);
+        pid_set_i_gain_boost(&pitch_pid, i_boost);
+    } else {
         anti_gravity_remaining_s = 0.0f;
-    } else if (anti_gravity_remaining_s > 0.0f) {
-        anti_gravity_remaining_s -= dt_s;
-        if (anti_gravity_remaining_s < 0.0f) anti_gravity_remaining_s = 0.0f;
+        pid_set_i_gain_boost(&roll_pid, 1.0f);
+        pid_set_i_gain_boost(&pitch_pid, 1.0f);
     }
 
-    float i_boost = 1.0f;
-    if (anti_gravity_remaining_s > 0.0f && ANTI_GRAVITY_DECAY_S > 0.0f) {
-        const float envelope = anti_gravity_remaining_s / ANTI_GRAVITY_DECAY_S;
-        i_boost += (ANTI_GRAVITY_I_BOOST - 1.0f) * envelope;
-    }
-    pid_set_i_gain_boost(&roll_pid, i_boost);
-    pid_set_i_gain_boost(&pitch_pid, i_boost);
-#else
-    (void)rc_throttle;
-    pid_set_i_gain_boost(&roll_pid, 1.0f);
-    pid_set_i_gain_boost(&pitch_pid, 1.0f);
-#endif
+    /*
+     * Betaflight-style zero-throttle I-term handling:
+     * - disarmed: always reset;
+     * - Airmode: latch once throttle crosses the configured activation point;
+     * - after activation, low throttle alone does not erase I;
+     * - low throttle + centered roll/pitch sticks is treated as ground idle.
+     */
+    const uint16_t airmode_activation_threshold = (uint16_t)(
+        CRSF_CHANNEL_MIN +
+        (((uint32_t)(CRSF_CHANNEL_MAX - CRSF_CHANNEL_MIN) *
+          AIRMODE_ACTIVATION_THROTTLE_PERCENT) / 100u));
+    const bool reset_iterm = iterm_throttle_reset_required(
+        &iterm_throttle_state, runtime_armed, AIRMODE_ENABLED != 0,
+        rc_throttle, airmode_activation_threshold, THROTTLE_I_RESET,
+        rc_data->channels[RC_CHANNEL_ROLL],
+        rc_data->channels[RC_CHANNEL_PITCH],
+        CRSF_CHANNEL_MID, ITERM_GROUND_STICK_DEADBAND);
 
-    // Con el throttle abajo el dron está apoyado y no puede corregir: sin esto
-    // el término I se acumula y sale de golpe al acelerar.
-    if (rc_throttle < THROTTLE_I_RESET) {
+    if (reset_iterm) {
         roll_pid.integral = 0.0f;
         pitch_pid.integral = 0.0f;
         yaw_pid.integral = 0.0f;
     }
 
     /* One reciprocal per control sample, shared by all three D terms. */
-    const float d_scale_hz = 1.0f / dt_s;
+    const float d_scale_hz = pid_limit_d_scale_hz(dt_s);
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_DIAG_ATTITUDE_ENABLED
     const uint32_t pid_start_us = time_us_32();
 #endif
@@ -838,6 +1038,13 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
         &pitch_pid, desired_pitch, pitch_rate, filtered_q[1], dt_s, d_scale_hz);
     output->yaw_output = (int32_t)pid_update_fixed(
         &yaw_pid, desired_yaw, yaw_rate, filtered_q[2], dt_s, d_scale_hz);
+    /* pid_update_fixed integrates its current sample; keep stored I exactly
+     * zero while the disarmed/ground-idle reset policy is active. */
+    if (reset_iterm) {
+        roll_pid.integral = 0.0f;
+        pitch_pid.integral = 0.0f;
+        yaw_pid.integral = 0.0f;
+    }
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_DIAG_ATTITUDE_ENABLED
     attitude_loop_timing.pid_us = time_us_32() - pid_start_us;
 #endif
