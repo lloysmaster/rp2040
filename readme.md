@@ -14,7 +14,7 @@ No es un port de Betaflight: es un firmware independiente que incorpora una capa
 - **Receptor:** CRSF a 420 kbaud, con DMA, validación de tramas y supervisión del enlace.
 - **Motores:** cuatro salidas DShot bidireccionales generadas por PIO, con telemetría eRPM.
 - **Protecciones:** calibración de IMU, prearm, failsafe de enlace y comprobación de respuesta de ESC al armar.
-- **Telemetría:** batería y estado de vuelo por CRSF; datos de sensores, RC, actitud y motores mediante MSP.
+- **Telemetría:** batería y estado de vuelo por CRSF; datos de sensores, RC, actitud y motores mediante MSP. El estimador integra a 500 Hz, refresca ángulos Euler a 125 Hz y publica snapshots MSP a 100 Hz nominales.
 - **Configuración:** parámetros de hardware, control y filtros centralizados en `config/config.h`.
 
 ## Arquitectura actual de adquisición y control
