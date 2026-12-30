@@ -132,7 +132,7 @@ El proyecto incluye sketches ESP32 en `working examples/` para el puente ESP-NOW
 - La telemetría eRPM alimenta el filtro RPM y el chequeo de respuesta de motores durante el armado.
 - El firmware verifica que los cuatro motores respondan y giren de forma sostenida; si un motor no cumple los criterios configurados, aborta el armado.
 
-La configuración de polos del motor debe corresponder al motor instalado (`DSHOT_MOTOR_POLE_COUNT`), porque afecta la conversión de eRPM a frecuencia mecánica.
+La configuración de polos del motor debe corresponder al motor instalado (`DSHOT_MOTOR_POLE_COUNT`), porque afecta la conversión de eRPM a frecuencia mecánica.\n\nEl firmware también integra programación de dirección por `MSP2_SEND_DSHOT_COMMAND(0x3003)` y passthrough 4-Way por MSP. El procedimiento, secuencias y límites de seguridad están documentados en [Programación de dirección de motores](motor-direction.md). La integración de 4-Way en el código no equivale a validar físicamente lectura, borrado o flasheo de ESC.
 
 ## 9. Batería y telemetría
 
@@ -143,7 +143,7 @@ La configuración de polos del motor debe corresponder al motor instalado (`DSHO
 
 ## 10. USB y Betaflight Configurator
 
-USB CDC/MSP se ejecuta en Core 1. La implementación cubre un subconjunto de MSP v1/v2 y presenta datos reales disponibles a través de snapshots de Core 0.
+USB CDC/MSP se ejecuta en Core 1. La implementación anuncia API 1.49 y cubre un subconjunto de MSP v1/v2, incluyendo consultas y setters runtime de PID, rates, PID avanzado y filtros. Los datos de telemetría llegan mediante snapshots de Core 0; los setters usan mailboxes y requieren estado desarmado.
 
 El firmware utiliza el identificador de variante que necesita la interfaz web de Betaflight Configurator para habilitar sus vistas. Esto no convierte al firmware en Betaflight ni garantiza soporte de todas sus páginas, ajustes o comandos.
 
