@@ -6,7 +6,7 @@ Esta carpeta contiene la documentación técnica y de funcionamiento del firmwar
 
 - [Arquitectura y funcionamiento del firmware](FLIGHT_FIRMWARE.md) — hardware, adquisición del MPU6500, cadencia del control, filtros, PID, mixer, receptor, DShot, seguridad, compilación y puesta en marcha.
 - [Diagnóstico de IMU y control](IMU_DIAGNOSTICS.md) — adquisición DRDY/SPI-DMA sin FIFO del MPU, cadencia, instrumentación de loop/attitude/DShot y distinción del FIFO PIO de telemetría ESC.
-- [MSP / USB y Betaflight Configurator](BETAFLIGHT_MSP_CORE1.md) — arquitectura dual-core, comandos MSP implementados, campos expuestos, limitaciones, pruebas y pendientes de compatibilidad.
+- [MSP / USB y Betaflight Configurator](BETAFLIGHT_MSP_CORE1.md) — API 1.49, arquitectura dual-core, comandos estándar/privados, setters, auditoría runtime, limitaciones y validaciones.\n- [Programación de dirección de motores](motor-direction.md) — secuencias MSPv2 del asistente Betaflight, comandos DShot persistentes/temporales, coordinación entre cores y seguridad.
 
 ## Alcance
 
