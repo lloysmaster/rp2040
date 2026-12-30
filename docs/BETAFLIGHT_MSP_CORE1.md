@@ -20,7 +20,7 @@
 | FC_VERSION | 3 | Versión provisional 0.1.0 |
 | LOOP_TIME | 73 | Periodo nominal del lazo en microsegundos (`TARGET_LOOP_US`, actualmente 500 us) |
 | BLACKBOX_CONFIG | 80 | 11 bytes API 1.46; declara Blackbox no soportado y sin dispositivo/configuración |
-| FILTER_CONFIG | 92 | 49 bytes API 1.46; informa gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz, Dynamic Notch SDFT (Q 5, 130–420 Hz, un notch por eje) y RPM notch (3 armónicos, mínimo 80 Hz con DShot bidireccional); solo lectura |
+| FILTER_CONFIG | 92 | 49 bytes; informa la cadena real gyro/D-term, Dynamic Notch SDFT y filtro RPM; lectura |\n| SET_FILTER_CONFIG | 93 | Setter estándar Betaflight de 49 bytes; aplica solo campos soportados, desarmado, preservando los campos no equivalentes |
 | NAME | 10 | `RP2040-FC` |
 | BOARD_INFO | 4 | Identidad estática disponible incluso antes del primer snapshot; flags dinámicos de calibración/DShot e IMU se informan cuando hay snapshot |
 | BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
@@ -59,13 +59,13 @@
 | MSP2_RP2040_PID_STATUS | 0xF00C | Extensión privada, 44 bytes; Feedforward por eje, límite FF, estado/umbral I-term Relax y multiplicador I actual; Anti-Gravity habilitado, ganancia configurada y decaimiento |
 | MSP2_RP2040_SET_MOTOR_DIRECTION | 0xF00D | Extensión privada heredada; reubicada para liberar el ID estándar `MSP2_GYRO_SENSOR_ACTIVE` |
 | MSP2_COMMON_SERIAL_CONFIG | 0x1009 | API 1.49: lista VCP (ID 20) y UART0 (ID 0), con máscaras de función en cero porque la asignación pasa a ajustes por función; no implementa asignación configurable ni SET_SERIAL_CONFIG |
-| MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
+| MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |\n| MSP2_SEND_DSHOT_COMMAND | 0x3003 | Comando estándar usado por Motors para dirección Normal/Reversed; operación blocking coordinada con Core 0 |\n| MSP2_CLI_COMMAND | 0x3012 | CLI ASCII restringida para diagnóstico DShot; no es una CLI Betaflight completa |
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
 | SET_PID | 202 | P/I/D para Roll/Pitch/Yaw; 15 bytes estándar (LEVEL/MAG se conservan como shadow readback) o 9 bytes de diagnóstico; Core 0 aplica desarmado |
 | SET_RC_TUNING | 204 | RC rate, expo y super-rate independiente por eje; Core 0 aplica desarmado |
-| SET_PID_ADVANCED | 95 | FF por eje, modo I-term Relax y enable/boost Anti-Gravity; campos no soportados se rechazan |
+| SET_PID_ADVANCED | 95 | FF por eje, modo I-term Relax y enable/boost Anti-Gravity; campos no soportados se rechazan |\n| SET_MOTOR | 214 | Control MSP de prueba de motores, sujeto a estado/validaciones de seguridad |\n| SET_PASSTHROUGH | 245 | Handoff a ESC 4-Way; desarmado y con condiciones de seguridad satisfechas |
 | MSP2_RP2040_SET_PID_TUNING | 0x3013 | Setter privado schema v1, 16 bytes: máscara I-term Relax, umbral en 0.1 rad/s y FF gain/cap por eje |
 | MSP2_RP2040_SET_ANTI_GRAVITY | 0x3014 | Setter privado schema v1, 8 bytes: enable, throttle delta, boost y decay |
 
