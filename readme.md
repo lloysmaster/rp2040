@@ -46,7 +46,8 @@ Cadena aplicada al giroscopio con DShot bidireccional:
 
 | Etapa | Configuración actual |
 |---|---|
-| RPM filter | Hasta 12 notches por eje (4 motores × 3 armónicos), según telemetría eRPM válida. Frecuencia mínima 80 Hz. |\n| Dynamic Notch SDFT | Un notch por eje; SDFT de 72 muestras, bins 4–16, rango 130–420 Hz, Q=5. Actualización/estabilidad y umbral configurables. |
+| RPM filter | Hasta 12 notches por eje (4 motores × 3 armónicos), según telemetría eRPM válida. Frecuencia mínima 80 Hz. |
+| Dynamic Notch SDFT | Un notch por eje; SDFT de 72 muestras, bins 4–16, rango 130–420 Hz, Q=5. Actualización/estabilidad y umbral configurables. |
 | Notch estático | Desactivado por defecto (`GYRO_STATIC_NOTCH_HZ = 0`). |
 | Gyro PT1 | 100 Hz. |
 | Gyro biquad LPF | 220 Hz. |
