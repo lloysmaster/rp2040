@@ -29,7 +29,7 @@ that the firmware does not apply.
 ### Standard Betaflight command
 
 - `MSP_FILTER_CONFIG` (92) reports the active gyro LPF1/LPF2, D-term cutoff,
-  and SDFT Q/min/max through the existing 49-byte API 1.46 layout.
+  and SDFT Q/min/max through the existing 49-byte Betaflight payload layout (the controller currently announces API 1.49).
 - `MSP_SET_FILTER_CONFIG` (93) accepts that 49-byte layout. The firmware
   applies only the supported fields above and requires unsupported fields to
   remain identical to the current readback.
