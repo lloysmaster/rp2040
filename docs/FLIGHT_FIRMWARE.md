@@ -29,7 +29,7 @@ Esta separación evita que el tráfico USB o una consulta MSP bloquee el lazo de
 
 - Frecuencia nominal del control: **2 kHz** (500 µs por iteración).
 - El `dt` usado por PID y filtros se mide entre muestras. Si supera `LOOP_MAX_DT_S` (2 ms), se omite esa iteración de control y se rearman los estados derivativos; no se intenta compensar un intervalo anormal con una integración grande.
-- El estimador complementario de actitud corre a **500 Hz**, usando el promedio de cuatro ciclos de control. El housekeeping está configurado a **1 kHz**; la medición de batería se actualiza a **50 Hz**.
+- La integración del estimador de actitud corre a **500 Hz**, usando el promedio de cuatro ciclos de control. La conversión del cuaternión a ángulos Euler se refresca a **125 Hz** (cada cuatro actualizaciones del estimador); esos ángulos alimentan MSP/CRSF. El housekeeping está configurado a **1 kHz**; la medición de batería se actualiza a **50 Hz**.
 
 ## 4. Cadena de filtros
 
