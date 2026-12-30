@@ -4,7 +4,7 @@
 
 Firmware propio para quadcopter Quad-X sobre Raspberry Pi Pico (RP2040), escrito en C con Pico SDK. El modo de vuelo activo en el arranque es **Acro**: los sticks definen velocidades angulares y el controlador PID intenta seguirlas usando el giroscopio.
 
-La configuración activa está centralizada en `config/config.h`. Esta guía describe los valores y rutas de ejecución de la rama `feature/betaflight-msp-core1`.
+La configuración activa está centralizada en `config/config.h`. Esta guía describe la rama principal `master` en la revisión documentada. Los valores efectivos se toman de `config/config.h`; las mediciones reales pueden variar respecto de las cadencias nominales.
 
 ## 2. Arquitectura de ejecución
 
@@ -29,7 +29,7 @@ Esta separación evita que el tráfico USB o una consulta MSP bloquee el lazo de
 
 - Frecuencia nominal del control: **2 kHz** (500 µs por iteración).
 - El `dt` usado por PID y filtros se mide entre muestras; el periodo nominal es respaldo ante primera muestra o pausa anormal.
-- El estimador complementario de actitud corre a **500 Hz**, usando el promedio de cuatro ciclos de control.
+- El estimador complementario de actitud corre a **500 Hz**, usando el promedio de cuatro ciclos de control. El housekeeping está configurado a **1 kHz**; la medición de batería se actualiza a **50 Hz**.
 
 ## 4. Cadena de filtros
 
@@ -56,7 +56,7 @@ Configuración relevante:
 | `RPM_FILTER_HARMONICS` | 3 | Fundamental + segundo + tercer armónico por motor. |
 | `RPM_FILTER_MIN_HZ` | 80 Hz | Por debajo de este valor se desactiva el notch correspondiente. |
 | `RPM_FILTER_Q_H1/H2/H3` | 3 / 4 / 5 | Q por armónico. |
-| `GYRO_STATIC_NOTCH_HZ` | 0 | 0 desactiva el notch estático. |
+| `DYNAMIC_NOTCH_ENABLED` | 1 | Dynamic Notch SDFT activo por defecto. |\n| `DYNAMIC_NOTCH_MIN_HZ` / `MAX_HZ` | 130 / 420 Hz | Ventana de búsqueda SDFT. |\n| `DYNAMIC_NOTCH_Q` | 5 | Q del notch dinámico por eje. |\n| `DYNAMIC_NOTCH_UPDATE_DIV` | 4 | Actualización del análisis según divisor configurado. |\n| `GYRO_STATIC_NOTCH_HZ` | 0 | 0 desactiva el notch estático. |
 | `GYRO_PT1_CUTOFF_HZ` | 100 Hz | Primer pasa-bajos del gyro. |
 | `GYRO_LPF2_CUTOFF_HZ` | 220 Hz | Segundo pasa-bajos del gyro (biquad). |
 
@@ -64,7 +64,7 @@ El filtro RPM recibe la frecuencia mecánica estimada de cada motor a partir de 
 
 Con DShot unidireccional no existe telemetría eRPM y, por tanto, no se aplica el filtro RPM. En la configuración actual el modo bidireccional está habilitado.
 
-No hay un notch dinámico adicional implementado en la ruta actual.
+El Dynamic Notch SDFT es una implementación propia: ventana de 72 muestras y bins 4–16, con estimación/interpolación de pico y estabilidad antes de mover el notch. No debe describirse como una copia del algoritmo Betaflight.
 
 ### Término D y feedforward
 
@@ -82,7 +82,7 @@ Hay un controlador por eje: roll, pitch y yaw. La curva de sticks utiliza parám
 - `RC_SUPER_RATE = 0.70`
 - `RC_BASE_RATE_DPS = 200`
 
-El máximo teórico resultante es aproximadamente 667 °/s. Las ganancias PID iniciales, límites de salida, feedforward y límites de actualización por radio también se definen en `config/config.h`. Los cambios de PID recibidos por CRSF o MSP son volátiles: no se guardan en flash y se pierden al reiniciar.
+El máximo teórico resultante es aproximadamente 667 °/s. Las ganancias PID iniciales, límites de salida, feedforward y límites de actualización por radio también se definen en `config/config.h`. Los cambios de PID/rates recibidos por CRSF o MSP son volátiles: no se guardan en flash y se pierden al reiniciar. FF e I-term Relax también tienen una extensión MSP2 privada para ajuste runtime; no existe persistencia flash.
 
 ## 6. Mixer Quad-X
 
@@ -130,7 +130,7 @@ La configuración de polos del motor debe corresponder al motor instalado (`DSHO
 - Tensión de batería medida por ADC en GP26, con divisor resistivo.
 - El sensor de corriente en GP27 está deshabilitado por defecto (`BATTERY_CURRENT_SENSOR_ENABLED = 0`); no se debe interpretar la corriente reportada como una medición real.
 - Batería actual configurada como 3S.
-- La telemetría CRSF incluye batería y modo de vuelo. El estimador de actitud y GPS tienen periodos configurados, pero la inicialización/actualización GPS está actualmente comentada en `main.c`.
+- La telemetría CRSF incluye batería y modo de vuelo; attitude tiene periodo configurado. Aunque hay parámetros y driver GPS en el árbol, la inicialización/actualización GPS no está integrada en el ciclo principal actual.
 
 ## 10. USB y Betaflight Configurator
 
