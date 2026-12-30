@@ -53,7 +53,7 @@ Cadena aplicada al giroscopio con DShot bidireccional:
 | D-term | Dos etapas PT1 en cascada (PT2), 100 Hz. |
 | Feedforward | PT1, 40 Hz. |
 
-Las frecuencias son los valores de configuración de esta rama, no parámetros ajustables desde Betaflight Configurator. El filtro dinámico de RPM depende de la telemetría DShot; sin ella no se aplican sus notches. Además del filtro RPM existe un Dynamic Notch propio basado en SDFT. No es el algoritmo Dynamic Notch de Betaflight.
+El filtro RPM depende de la telemetría DShot; sin eRPM válida no se aplican sus notches. El Dynamic Notch SDFT es independiente del RPM filter y observa la señal después de éste. Utiliza una ventana de 72 muestras y bins 4–16, busca entre 130 y 420 Hz (Q=5) y aplica un notch por eje solo cuando la detección supera los umbrales de magnitud/estabilidad. Es una implementación propia, no el algoritmo de Betaflight.
 
 ## Mixer
 
@@ -67,9 +67,9 @@ La asignación física de motores y el sentido de yaw se detallan en la document
 
 ## Betaflight Configurator / MSP
 
-La placa expone USB CDC y una implementación parcial de **MSP v1 y MSP v2**, atendida en Core 1. Permite consultar información de firmware, estado, sensores, actitud, RC, PID, filtros, batería, mixer, motores y telemetría disponible. También admite el envío de parámetros PID mediante el mecanismo seguro de mailbox hacia Core 0, sujeto a las validaciones del firmware.
+La placa expone USB CDC y una implementación parcial de **MSP v1 y MSP v2**, atendida en Core 1 (API anunciada 1.49). Permite consultar información de firmware, estado, sensores, actitud, RC, PID, filtros, batería, mixer, motores y telemetría disponible. También admite setters runtime para PID, rates, PID avanzado (FF/I-term Relax/Anti-Gravity) y parámetros de filtro, mediante mailboxes validados hacia Core 0. Las extensiones privadas MSP2 cubren ajustes que no tienen equivalente estándar.
 
-El identificador de variante usado para habilitar la interfaz del Configurator es un requisito de compatibilidad de la aplicación; **no significa que este firmware sea Betaflight ni que implemente todas sus funciones**. Blackbox y OSD no están implementados. Los cambios runtime de PID/rates/FF/I-term Relax no tienen persistencia flash; el soporte MSP es parcial y algunos setters son extensiones privadas.
+El identificador de variante usado para habilitar la interfaz del Configurator es un requisito de compatibilidad de la aplicación; **no significa que este firmware sea Betaflight ni que implemente todas sus funciones**. Blackbox y OSD no están implementados. Los cambios runtime de PID/rates/FF/I-term Relax/Anti-Gravity/filtros no tienen persistencia flash; el soporte MSP es parcial y algunos setters son extensiones privadas. Ver `docs/BETAFLIGHT_MSP_CORE1.md` para API 1.49, comandos y límites.
 
 Documentación y matriz de comandos: [MSP / USB y Betaflight Configurator](docs/BETAFLIGHT_MSP_CORE1.md).
 
