@@ -10,7 +10,7 @@ La configuración activa está centralizada en `config/config.h`. Esta guía des
 
 - **Core 0 — vuelo:** IMU/DRDY, SPI + DMA, promedio de muestras, calibración, estimador de actitud, filtros, PID, mixer, CRSF, DShot, failsafe y publicación de snapshots.
 - **Core 1 — USB/MSP:** propietario de TinyUSB; ejecuta el servicio USB CDC, parser MSP y respuestas del Configurator.
-- **Core 0 → Core 1:** cola SPSC acotada con snapshots coherentes. Core 0 no espera a USB ni entrega punteros a estructuras mutables. Si la cola está llena, descarta la nueva publicación.
+- **Core 0 → Core 1:** cola SPSC acotada con snapshots coherentes. Se solicita un snapshot cada 10 ciclos de housekeeping (100 Hz nominales) y se publica fuera de la rutina de control. Core 0 no espera a USB ni entrega punteros a estructuras mutables. Si la cola está llena, descarta la nueva publicación.
 
 Esta separación evita que el tráfico USB o una consulta MSP bloquee el lazo de vuelo.
 
