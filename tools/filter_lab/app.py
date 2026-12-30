@@ -152,8 +152,8 @@ class FilterLab:
         self.spec_info = ttk.Label(spec_tools, text="")
         self.spec_info.pack(side="left", padx=12)
 
-        self.spec_fig = Figure(figsize=(12, 6), dpi=110, layout="constrained")
-        self.spec_ax = self.spec_fig.add_subplot(111)
+        self.spec_fig = Figure(figsize=(12, 8), dpi=110, layout="constrained")
+        self.spec_axes = self.spec_fig.subplots(2, 1, sharex=True, sharey=True)
         self.spec_canvas = FigureCanvasTkAgg(self.spec_fig, master=self.spec_tab)
         self._canvas_with_toolbar(self.spec_canvas, self.spec_tab)
 
@@ -280,39 +280,60 @@ class FilterLab:
         self.fft_canvas.draw_idle()
 
     def draw_spectrogram(self):
-        if self.x is None:
+        if self.x is None or self.y is None:
             return
         if self.spec_colorbar is not None:
             self.spec_colorbar.remove()
             self.spec_colorbar = None
-        self.spec_ax.clear()
+        for ax in self.spec_axes:
+            ax.clear()
+
         requested = int(self.spec_window.get().split()[0])
-        nperseg = min(requested, len(self.x))
+        nperseg = min(requested, len(self.x), len(self.y))
         if nperseg < 16:
             self.spec_info.config(text="Señal demasiado corta")
             return
-        # Keep a 16 ms frame hop at every resolution. Higher overlap reduces
-        # visible time-blocking without changing the FFT frequency resolution.
+
+        # Same STFT settings and color scale for input and filtered output.
+        # This makes attenuation directly comparable instead of autoscaling
+        # each panel independently.
         hop = max(1, int(round(nperseg * 0.016)))
         noverlap = nperseg - hop
-        f, t, z = signal.stft(self.x, FS, window="hann", nperseg=nperseg,
-                              noverlap=noverlap, boundary="zeros", padded=True)
-        db = 20 * np.log10(np.maximum(np.abs(z), 1e-7))
+        options = dict(fs=FS, window="hann", nperseg=nperseg,
+                       noverlap=noverlap, boundary="zeros", padded=True)
+        f, t, zx = signal.stft(self.x, **options)
+        _, _, zy = signal.stft(self.y, **options)
+        db_in = 20 * np.log10(np.maximum(np.abs(zx), 1e-7))
+        db_out = 20 * np.log10(np.maximum(np.abs(zy), 1e-7))
+
         df = FS / nperseg
         half_hop = hop / (2 * FS)
-        extent = [max(0.0, t[0] - half_hop), min(len(self.x) / FS, t[-1] + half_hop),
-                  max(0.0, f[0] - df / 2), min(FS / 2, f[-1] + df / 2)]
-        mesh = self.spec_ax.imshow(
-            db, origin="lower", aspect="auto", extent=extent,
-            interpolation="bilinear", cmap="viridis", vmin=-100, vmax=-20)
+        extent = [max(0.0, t[0] - half_hop),
+                  min(len(self.x) / FS, t[-1] + half_hop),
+                  max(0.0, f[0] - df / 2),
+                  min(FS / 2, f[-1] + df / 2)]
         limits = {"0–250 Hz": 250, "0–500 Hz": 500, "0–1000 Hz": 1000}
-        self.spec_ax.set(title=f"Espectrograma · {nperseg} muestras · Δf={df:.2f} Hz",
-                         xlabel="Tiempo (s)", ylabel="Frecuencia (Hz)")
-        self.spec_ax.set_xlim(0, len(self.x) / FS)
-        self.spec_ax.set_ylim(0, limits[self.spec_range.get()])
-        self.spec_colorbar = self.spec_fig.colorbar(mesh, ax=self.spec_ax, label="Amplitud (dBFS)")
+        images = []
+        for ax, db, label in zip(self.spec_axes, (db_in, db_out),
+                                 ("ENTRADA · antes del filtro", "SALIDA · después del filtro")):
+            im = ax.imshow(db, origin="lower", aspect="auto", extent=extent,
+                           interpolation="bilinear", cmap="viridis",
+                           vmin=-100, vmax=0)
+            images.append(im)
+            ax.set_ylabel("Frecuencia (Hz)")
+            ax.set_ylim(0, limits[self.spec_range.get()])
+            ax.set_xlim(0, len(self.x) / FS)
+            ax.set_title(label, loc="left", fontsize=10, fontweight="bold")
+            ax.grid(False)
+
+        self.spec_axes[-1].set_xlabel("Tiempo (s)")
+        self.spec_fig.suptitle(
+            f"Comparación espectral · {nperseg} muestras · Δf={df:.2f} Hz")
+        self.spec_colorbar = self.spec_fig.colorbar(
+            images[-1], ax=list(self.spec_axes), label="Amplitud (dBFS)", pad=0.02)
         self.spec_info.config(
-            text=f"Ventana {nperseg/FS*1000:.0f} ms · paso {hop/FS*1000:.1f} ms · Δf {df:.2f} Hz · interpolación visual")
+            text=f"Ventana {nperseg/FS*1000:.0f} ms · paso {hop/FS*1000:.1f} ms · "
+                 f"Δf {df:.2f} Hz · escala común −100 a 0 dBFS")
         self.spec_canvas.draw_idle()
 
     def open_wav(self):
