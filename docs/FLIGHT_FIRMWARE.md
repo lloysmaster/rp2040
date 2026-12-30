@@ -132,7 +132,9 @@ El proyecto incluye sketches ESP32 en `working examples/` para el puente ESP-NOW
 - La telemetría eRPM alimenta el filtro RPM y el chequeo de respuesta de motores durante el armado.
 - El firmware verifica que los cuatro motores respondan y giren de forma sostenida; si un motor no cumple los criterios configurados, aborta el armado.
 
-La configuración de polos del motor debe corresponder al motor instalado (`DSHOT_MOTOR_POLE_COUNT`), porque afecta la conversión de eRPM a frecuencia mecánica.\n\nEl firmware también integra programación de dirección por `MSP2_SEND_DSHOT_COMMAND(0x3003)` y passthrough 4-Way por MSP. El procedimiento, secuencias y límites de seguridad están documentados en [Programación de dirección de motores](motor-direction.md). La integración de 4-Way en el código no equivale a validar físicamente lectura, borrado o flasheo de ESC.
+La configuración de polos del motor debe corresponder al motor instalado (`DSHOT_MOTOR_POLE_COUNT`), porque afecta la conversión de eRPM a frecuencia mecánica.
+
+El firmware también integra programación de dirección por `MSP2_SEND_DSHOT_COMMAND(0x3003)` y passthrough 4-Way por MSP. El procedimiento, secuencias y límites de seguridad están documentados en [Programación de dirección de motores](motor-direction.md). La integración de 4-Way en el código no equivale a validar físicamente lectura, borrado o flasheo de ESC.
 
 ## 9. Batería y telemetría
 
