@@ -57,7 +57,15 @@ Configuración relevante:
 | `RPM_FILTER_HARMONICS` | 3 | Fundamental + segundo + tercer armónico por motor. |
 | `RPM_FILTER_MIN_HZ` | 80 Hz | Por debajo de este valor se desactiva el notch correspondiente. |
 | `RPM_FILTER_Q_H1/H2/H3` | 3 / 4 / 5 | Q por armónico. |
-| `DYNAMIC_NOTCH_ENABLED` | 1 | Dynamic Notch SDFT activo por defecto. |\n| `DYNAMIC_NOTCH_MIN_HZ` / `MAX_HZ` | 130 / 420 Hz | Ventana de búsqueda SDFT. |\n| `DYNAMIC_NOTCH_Q` | 5 | Q del notch dinámico por eje. |\n| `DYNAMIC_NOTCH_UPDATE_DIV` | 4 | Actualización del análisis según divisor configurado. |\n| `GYRO_STATIC_NOTCH_HZ` | 0 | 0 desactiva el notch estático. |
+| `DYNAMIC_NOTCH_ENABLED` | 1 | Dynamic Notch SDFT activo por defecto. |
+| `DYNAMIC_NOTCH_MIN_HZ` / `MAX_HZ` | 130 / 420 Hz | Ventana de búsqueda SDFT. |
+| `DYNAMIC_NOTCH_Q` | 5 | Q del notch dinámico por eje. |
+| `DYNAMIC_NOTCH_UPDATE_DIV` | 4 | Divisor de actualización del análisis. |
+| `DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16` | 9830 | Umbral de magnitud aproximado a 0,15 rad/s. |
+| `DYNAMIC_NOTCH_STABILITY_SCANS` | 3 | Escaneos estables requeridos antes de aceptar frecuencia. |
+| `DYNAMIC_NOTCH_STABILITY_BAND_HZ` | 25 Hz | Banda de estabilidad de frecuencia. |
+| `DYNAMIC_NOTCH_MAX_SLEW_HZ` | 5 Hz | Máximo desplazamiento por actualización. |
+| `GYRO_STATIC_NOTCH_HZ` | 0 | 0 desactiva el notch estático. |
 | `GYRO_PT1_CUTOFF_HZ` | 100 Hz | Primer pasa-bajos del gyro. |
 | `GYRO_LPF2_CUTOFF_HZ` | 220 Hz | Segundo pasa-bajos del gyro (biquad). |
 
