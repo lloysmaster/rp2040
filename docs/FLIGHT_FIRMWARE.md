@@ -4,13 +4,13 @@
 
 Firmware propio para quadcopter Quad-X sobre Raspberry Pi Pico (RP2040), escrito en C con Pico SDK. El modo de vuelo activo en el arranque es **Acro**: los sticks definen velocidades angulares y el controlador PID intenta seguirlas usando el giroscopio.
 
-La configuración activa está centralizada en `config/config.h`. Esta guía describe los valores y rutas de ejecución de la rama `feature/betaflight-msp-core1`.
+La configuración activa está centralizada en `config/config.h`. Esta guía describe la rama principal `master` en la revisión documentada. Los valores efectivos se toman de `config/config.h`; las mediciones reales pueden variar respecto de las cadencias nominales.
 
 ## 2. Arquitectura de ejecución
 
 - **Core 0 — vuelo:** IMU/DRDY, SPI + DMA, promedio de muestras, calibración, estimador de actitud, filtros, PID, mixer, CRSF, DShot, failsafe y publicación de snapshots.
 - **Core 1 — USB/MSP:** propietario de TinyUSB; ejecuta el servicio USB CDC, parser MSP y respuestas del Configurator.
-- **Core 0 → Core 1:** cola SPSC acotada con snapshots coherentes. Core 0 no espera a USB ni entrega punteros a estructuras mutables. Si la cola está llena, descarta la nueva publicación.
+- **Core 0 → Core 1:** cola SPSC acotada con snapshots coherentes. Se solicita un snapshot cada 10 ciclos de housekeeping (100 Hz nominales) y se publica fuera de la rutina de control. Core 0 no espera a USB ni entrega punteros a estructuras mutables. Si la cola está llena, descarta la nueva publicación.
 
 Esta separación evita que el tráfico USB o una consulta MSP bloquee el lazo de vuelo.
 
@@ -28,8 +28,8 @@ Esta separación evita que el tráfico USB o una consulta MSP bloquee el lazo de
 ### Lazo y estimador
 
 - Frecuencia nominal del control: **2 kHz** (500 µs por iteración).
-- El `dt` usado por PID y filtros se mide entre muestras; el periodo nominal es respaldo ante primera muestra o pausa anormal.
-- El estimador complementario de actitud corre a **500 Hz**, usando el promedio de cuatro ciclos de control.
+- El `dt` usado por PID y filtros se mide entre muestras. Si supera `LOOP_MAX_DT_S` (2 ms), se omite esa iteración de control y se rearman los estados derivativos; no se intenta compensar un intervalo anormal con una integración grande.
+- La integración del estimador de actitud corre a **500 Hz**, usando el promedio de cuatro ciclos de control. La conversión del cuaternión a ángulos Euler se refresca a **125 Hz** (cada cuatro actualizaciones del estimador); esos ángulos alimentan MSP/CRSF. El housekeeping está configurado a **1 kHz**; la medición de batería se actualiza a **50 Hz**.
 
 ## 4. Cadena de filtros
 
@@ -41,6 +41,7 @@ Con `DSHOT_BIDIRECTIONAL = 1`, la ruta efectiva por eje es:
 MPU6500 (8 kHz)
   → promedio/decimación 4:1
   → RPM dynamic notches (hasta 4 motores × 3 armónicos)
+  → Dynamic Notch SDFT (un notch por eje, adaptativo)
   → notch estático (opcional; desactivado por defecto)
   → PT1 low-pass 100 Hz
   → biquad low-pass 220 Hz
@@ -56,6 +57,14 @@ Configuración relevante:
 | `RPM_FILTER_HARMONICS` | 3 | Fundamental + segundo + tercer armónico por motor. |
 | `RPM_FILTER_MIN_HZ` | 80 Hz | Por debajo de este valor se desactiva el notch correspondiente. |
 | `RPM_FILTER_Q_H1/H2/H3` | 3 / 4 / 5 | Q por armónico. |
+| `DYNAMIC_NOTCH_ENABLED` | 1 | Dynamic Notch SDFT activo por defecto. |
+| `DYNAMIC_NOTCH_MIN_HZ` / `MAX_HZ` | 130 / 420 Hz | Ventana de búsqueda SDFT. |
+| `DYNAMIC_NOTCH_Q` | 5 | Q del notch dinámico por eje. |
+| `DYNAMIC_NOTCH_UPDATE_DIV` | 4 | Divisor de actualización del análisis. |
+| `DYNAMIC_NOTCH_MIN_AMPLITUDE_Q16` | 9830 | Umbral de magnitud aproximado a 0,15 rad/s. |
+| `DYNAMIC_NOTCH_STABILITY_SCANS` | 3 | Escaneos estables requeridos antes de aceptar frecuencia. |
+| `DYNAMIC_NOTCH_STABILITY_BAND_HZ` | 25 Hz | Banda de estabilidad de frecuencia. |
+| `DYNAMIC_NOTCH_MAX_SLEW_HZ` | 5 Hz | Máximo desplazamiento por actualización. |
 | `GYRO_STATIC_NOTCH_HZ` | 0 | 0 desactiva el notch estático. |
 | `GYRO_PT1_CUTOFF_HZ` | 100 Hz | Primer pasa-bajos del gyro. |
 | `GYRO_LPF2_CUTOFF_HZ` | 220 Hz | Segundo pasa-bajos del gyro (biquad). |
@@ -64,7 +73,7 @@ El filtro RPM recibe la frecuencia mecánica estimada de cada motor a partir de 
 
 Con DShot unidireccional no existe telemetría eRPM y, por tanto, no se aplica el filtro RPM. En la configuración actual el modo bidireccional está habilitado.
 
-No hay un notch dinámico adicional implementado en la ruta actual.
+El Dynamic Notch SDFT es una implementación propia: ventana de 72 muestras y bins 4–16, con estimación/interpolación de pico y estabilidad antes de mover el notch. No debe describirse como una copia del algoritmo Betaflight.
 
 ### Término D y feedforward
 
@@ -82,7 +91,7 @@ Hay un controlador por eje: roll, pitch y yaw. La curva de sticks utiliza parám
 - `RC_SUPER_RATE = 0.70`
 - `RC_BASE_RATE_DPS = 200`
 
-El máximo teórico resultante es aproximadamente 667 °/s. Las ganancias PID iniciales, límites de salida, feedforward y límites de actualización por radio también se definen en `config/config.h`. Los cambios de PID recibidos por CRSF o MSP son volátiles: no se guardan en flash y se pierden al reiniciar.
+El máximo teórico resultante es aproximadamente 667 °/s. Las ganancias PID iniciales, límites de salida, feedforward y límites de actualización por radio también se definen en `config/config.h`. Los cambios de PID/rates recibidos por CRSF o MSP son volátiles: no se guardan en flash y se pierden al reiniciar. FF e I-term Relax también tienen una extensión MSP2 privada para ajuste runtime; no existe persistencia flash.
 
 ## 6. Mixer Quad-X
 
@@ -125,16 +134,18 @@ El proyecto incluye sketches ESP32 en `working examples/` para el puente ESP-NOW
 
 La configuración de polos del motor debe corresponder al motor instalado (`DSHOT_MOTOR_POLE_COUNT`), porque afecta la conversión de eRPM a frecuencia mecánica.
 
+El firmware también integra programación de dirección por `MSP2_SEND_DSHOT_COMMAND(0x3003)` y passthrough 4-Way por MSP. El procedimiento, secuencias y límites de seguridad están documentados en [Programación de dirección de motores](motor-direction.md). La integración de 4-Way en el código no equivale a validar físicamente lectura, borrado o flasheo de ESC.
+
 ## 9. Batería y telemetría
 
 - Tensión de batería medida por ADC en GP26, con divisor resistivo.
 - El sensor de corriente en GP27 está deshabilitado por defecto (`BATTERY_CURRENT_SENSOR_ENABLED = 0`); no se debe interpretar la corriente reportada como una medición real.
 - Batería actual configurada como 3S.
-- La telemetría CRSF incluye batería y modo de vuelo. El estimador de actitud y GPS tienen periodos configurados, pero la inicialización/actualización GPS está actualmente comentada en `main.c`.
+- La telemetría CRSF tiene periodos objetivo de attitude 10 Hz, batería 5 Hz, GPS 2 Hz y modo 1 Hz. El planificador usa prioridades `else if`, por lo que no garantiza que todos los tipos se transmitan a sus frecuencias nominales si una trama prioritaria permanece pendiente. GPS no se inicializa ni actualiza desde `main.c`, así que su periodo es solo una constante configurada, no una función operativa.
 
 ## 10. USB y Betaflight Configurator
 
-USB CDC/MSP se ejecuta en Core 1. La implementación cubre un subconjunto de MSP v1/v2 y presenta datos reales disponibles a través de snapshots de Core 0.
+USB CDC/MSP se ejecuta en Core 1. La implementación anuncia API 1.49 y cubre un subconjunto de MSP v1/v2, incluyendo consultas y setters runtime de PID, rates, PID avanzado y filtros. Los datos de telemetría llegan mediante snapshots de Core 0; los setters usan mailboxes y requieren estado desarmado.
 
 El firmware utiliza el identificador de variante que necesita la interfaz web de Betaflight Configurator para habilitar sus vistas. Esto no convierte al firmware en Betaflight ni garantiza soporte de todas sus páginas, ajustes o comandos.
 

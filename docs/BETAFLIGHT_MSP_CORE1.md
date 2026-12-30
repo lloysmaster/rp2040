@@ -6,7 +6,7 @@
 
 - Core 0 conserva IMU/DRDY, SPI/DMA, filtros, PID, mixer, DShot, failsafe, calibración y generación de snapshots.
 - Core 1 es propietario de TinyUSB y ejecuta `tusb_init()`, `tud_task()`, parser MSP y TX/RX CDC.
-- Core 0 publica snapshots mediante una cola SPSC acotada; si está llena descarta la muestra nueva y nunca espera al USB.
+- Core 0 publica snapshots mediante una cola SPSC acotada; la solicitud se genera cada 10 ciclos de housekeeping (100 Hz nominales) y la publicación se hace fuera de la rutina de control. Si la cola está llena descarta la muestra nueva y nunca espera al USB.
 - Core 1 no lee estructuras internas mutables del control, MPU, RC ni batería.
 - La cadena RC usa `CRSF_CHANNELS_PACKED` para los 16 canales y `LINK_STATISTICS` para validar el enlace ESP-NOW real. El receptor ESP32 continúa enviando canales de failsafe cuando pierde el emisor; por eso un flujo RC fresco no basta para considerar conectado el enlace.
 - No se usa `stdio_init_all()` ni `printf` USB en el camino de vuelo.
@@ -20,7 +20,8 @@
 | FC_VERSION | 3 | Versión provisional 0.1.0 |
 | LOOP_TIME | 73 | Periodo nominal del lazo en microsegundos (`TARGET_LOOP_US`, actualmente 500 us) |
 | BLACKBOX_CONFIG | 80 | 11 bytes API 1.46; declara Blackbox no soportado y sin dispositivo/configuración |
-| FILTER_CONFIG | 92 | 49 bytes API 1.46; informa gyro PT1 100 Hz + biquad 220 Hz, D-term PT2 100 Hz, Dynamic Notch SDFT (Q 5, 130–420 Hz, un notch por eje) y RPM notch (3 armónicos, mínimo 80 Hz con DShot bidireccional); solo lectura |
+| FILTER_CONFIG | 92 | 49 bytes; informa la cadena real gyro/D-term, Dynamic Notch SDFT y filtro RPM; lectura |
+| SET_FILTER_CONFIG | 93 | Setter estándar Betaflight de 49 bytes; aplica solo campos soportados, desarmado, preservando los campos no equivalentes |
 | NAME | 10 | `RP2040-FC` |
 | BOARD_INFO | 4 | Identidad estática disponible incluso antes del primer snapshot; flags dinámicos de calibración/DShot e IMU se informan cuando hay snapshot |
 | BUILD_INFO | 5 | Fecha/hora de compilacion y revision local `local00` |
@@ -53,16 +54,23 @@
 | MSP2_MCU_INFO | 0x300C | Nombre de MCU `RP2040`; ID 254 (`MCU_TYPE_ID_PROVIDED_BY_NAME`) |
 | MSP2_GYRO_SENSOR_ACTIVE | 0x300D | Cantidad e ID del gyro detectado (MPU6500/MPU9250) |
 | MSP2_RP2040_FILTER_STATUS | 0x300B | Extensión propia, 17 bytes; estado por eje del Dynamic Notch SDFT: activo, frecuencia candidata y frecuencia central en décimas de Hz |
+| MSP2_RP2040_CONFIG_AUDIT | 0xF00E | Consulta privada de solo lectura, 110 bytes schema 1; snapshot consolidado de PID, rates, filtros, FF, I-term Relax, Anti-Gravity y flags de armado |
+| MSP2_RP2040_SET_FILTER_CONFIG | 0x3016 | Setter privado schema 1, 13 bytes; LPF gyro1/gyro2, LPF D-term, Q y rango del Dynamic Notch; solo desarmado |
+| MSP2_RP2040_PID_APPLY_DIAG | 0x3015 | Consulta privada de diagnóstico del flujo PID apply; etapa, request, estado de setter y readback |
 | MSP2_RP2040_PID_STATUS | 0xF00C | Extensión privada, 44 bytes; Feedforward por eje, límite FF, estado/umbral I-term Relax y multiplicador I actual; Anti-Gravity habilitado, ganancia configurada y decaimiento |
 | MSP2_RP2040_SET_MOTOR_DIRECTION | 0xF00D | Extensión privada heredada; reubicada para liberar el ID estándar `MSP2_GYRO_SENSOR_ACTIVE` |
 | MSP2_COMMON_SERIAL_CONFIG | 0x1009 | API 1.49: lista VCP (ID 20) y UART0 (ID 0), con máscaras de función en cero porque la asignación pasa a ajustes por función; no implementa asignación configurable ni SET_SERIAL_CONFIG |
 | MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
+| MSP2_SEND_DSHOT_COMMAND | 0x3003 | Comando estándar usado por Motors para dirección Normal/Reversed; operación blocking coordinada con Core 0 |
+| MSP2_CLI_COMMAND | 0x3012 | CLI ASCII restringida para diagnóstico DShot; no es una CLI Betaflight completa |
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
 | SET_PID | 202 | P/I/D para Roll/Pitch/Yaw; 15 bytes estándar (LEVEL/MAG se conservan como shadow readback) o 9 bytes de diagnóstico; Core 0 aplica desarmado |
 | SET_RC_TUNING | 204 | RC rate, expo y super-rate independiente por eje; Core 0 aplica desarmado |
 | SET_PID_ADVANCED | 95 | FF por eje, modo I-term Relax y enable/boost Anti-Gravity; campos no soportados se rechazan |
+| SET_MOTOR | 214 | Control MSP de prueba de motores, sujeto a estado/validaciones de seguridad |
+| SET_PASSTHROUGH | 245 | Handoff a ESC 4-Way; desarmado y con condiciones de seguridad satisfechas |
 | MSP2_RP2040_SET_PID_TUNING | 0x3013 | Setter privado schema v1, 16 bytes: máscara I-term Relax, umbral en 0.1 rad/s y FF gain/cap por eje |
 | MSP2_RP2040_SET_ANTI_GRAVITY | 0x3014 | Setter privado schema v1, 8 bytes: enable, throttle delta, boost y decay |
 
@@ -121,8 +129,8 @@ No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el f
 ## Limitaciones
 
 - `MSP_FC_VARIANT` devuelve `BTFL` porque la webapp oficial bloquea la interfaz completa para cualquier otro identificador y deriva a CLI. Es una declaración de compatibilidad de interfaz/MSP, no equivale a ejecutar Betaflight ni garantiza que todas sus páginas u operaciones estén implementadas. El identificador de placa en `MSP_BOARD_INFO` permanece `RPFC` y el nombre de placa sigue siendo `RP2040-FC`.
-- No están implementados calibración/configuración de sensores, OSD, Blackbox, GPS, modos Betaflight ni persistencia de parámetros.
-- `MSP_FILTER_CONFIG` (92) es solo lectura: informa los cortes y tipos de la cadena real del gyro/D-term, el rango/Q/cantidad configurados para Dynamic Notch y los parámetros del filtro RPM. La implementación SDFT es propia, no el algoritmo de Dynamic Notch de Betaflight; las frecuencias candidatas/centrales y el estado activo por eje se consultan con MSP2 `0x300B`. Los campos de yaw LPF, notches estáticos no configurados y LPF dinámicos se informan en cero. `MSP_SET_FILTER_CONFIG` (93) no está implementado.
+- No están implementados calibración/configuración de sensores, OSD, Blackbox, GPS operativo en el ciclo principal, modos Betaflight completos ni persistencia de parámetros.
+- `MSP_FILTER_CONFIG` (92) es solo lectura: informa los cortes y tipos de la cadena real del gyro/D-term, el rango/Q/cantidad configurados para Dynamic Notch y los parámetros del filtro RPM. La implementación SDFT es propia, no el algoritmo de Dynamic Notch de Betaflight; las frecuencias candidatas/centrales y el estado activo por eje se consultan con MSP2 `0x300B`. Los campos de yaw LPF, notches estáticos no configurados y LPF dinámicos se informan en cero. `MSP_SET_FILTER_CONFIG(93)` sí está implementado: acepta el payload Betaflight de 49 bytes, solo desarmado, y aplica únicamente los campos con equivalencia real en el firmware; los campos no soportados deben conservar su readback actual. La extensión privada `MSP2_RP2040_SET_FILTER_CONFIG(0x3016)` acepta schema 1 de 13 bytes para escribir LPF1/LPF2 gyro, LPF D-term, Q y rango SDFT. Ambos caminos usan validación/mailbox hacia Core 0; un ACK no equivale a persistencia.
 - `MSP_MOTOR` refleja los últimos valores de throttle solicitados a DShot por Core 0; el valor 0 representa motor detenido y los valores activos se convierten desde el rango DShot de throttle 48–2047 a la escala externa MSP 1000–2000. No es una medición física de RPM ni confirma que el ESC haya ejecutado la orden.
 - `MSP_MOTOR_TELEMETRY` (139) publica el último RPM mecánico válido decodificado por DShot bidireccional mediante el snapshot Core 0→Core 1. Temperatura, voltaje, corriente y consumo ESC no están disponibles. `invalidPct=10000` indica que no se implementan estadísticas de validez, siguiendo el valor por defecto de Betaflight cuando estas estadísticas no están compiladas; no debe interpretarse como una medición estadística real de pérdida. La trama de consulta fue verificada por USB: cuatro entradas, RPM cero en reposo y campos ESC extendidos en cero.
 - `MSP_FILTER_CONFIG` (92) informa la cadena real. El campo `gyro_hardware_lpf=3` corresponde al modo experimental de Betaflight, que en MPU6500 aplica `DLPF_CFG=7` (bypass); no confundirlo con LPF normal de 256 Hz.
