@@ -822,8 +822,8 @@ static void test_pid_tuning_read_commands(void)
     CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG sin respuesta");
     p = reply_v1(131u, &len, &err);
     CHECK(!err && len == 12u, "MOTOR_CONFIG len=%u", len);
-    CHECK((uint16_t)(p[0] | ((uint16_t)p[1] << 8)) == 1000u,
-          "MOTOR_CONFIG minthrottle legacy");
+    CHECK((uint16_t)(p[0] | ((uint16_t)p[1] << 8)) == 0u,
+          "MOTOR_CONFIG API 1.49 reserved minthrottle field");
     CHECK((uint16_t)(p[2] | ((uint16_t)p[3] << 8)) == 2000u,
           "MOTOR_CONFIG maxthrottle legacy");
     CHECK((uint16_t)(p[4] | ((uint16_t)p[5] << 8)) == 1000u,
