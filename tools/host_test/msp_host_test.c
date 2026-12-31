@@ -247,6 +247,21 @@ static void test_parser_basic(void)
           board_info[69] == 0u && board_info[70] == 0u && board_info[71] == 0u,
           "BOARD_INFO must clear ACC calibration problem when MPU calibration is valid");
 
+    /* A failed MPU calibration is ACC_CALIBRATION (bit 23), not the
+     * transient CALIBRATING state (bit 12). */
+    gyro_snap.arming_block_flags = PREARM_FLAG_CAL;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v1(150u, NULL, 0u), "STATUS_EX calibration flag sin respuesta");
+    const uint8_t *cal_status = reply_v1(150u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 27u &&
+          cal_status[17] == 0u && cal_status[18] == 0u &&
+          cal_status[19] == 0x80u && cal_status[20] == 0u,
+          "STATUS_EX must report ACC_CALIBRATION bit 23, not CALIBRATING bit 12");
+    gyro_snap.arming_block_flags = 0u;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+
     /* Legacy IMU and attitude replies must preserve signed little-endian values. */
     gyro_snap.raw_imu[0] = -512;
     gyro_snap.raw_imu[1] = 256;
