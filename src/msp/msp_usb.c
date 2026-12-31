@@ -1681,7 +1681,7 @@ static void on_msp_request(void *context,
                 if (used < sizeof(inventory))
                     send_cli_command_text(inventory, 0u);
                 else
-                    send_cli_command_text("ERROR: peripheral inventory overflow\\r\\n", 0u);
+                    send_cli_command_text("ERROR: peripheral inventory overflow\r\n", 0u);
                 break;
             }
             if (strcmp(line, "sensor_hardware") == 0) {
