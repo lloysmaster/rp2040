@@ -24,6 +24,8 @@ static jmp_buf power_cut_env;
 static bool power_cut_enabled;
 static size_t power_cut_after_bytes;
 static bool reject_flash_operation;
+static unsigned erase_calls;
+static unsigned program_calls;
 
 bool fc_config_capture(fc_config_t *out)
 {
@@ -50,6 +52,7 @@ void flash_range_erase(uint32_t offset, size_t count)
     assert(offset % FLASH_SECTOR_SIZE == 0);
     assert(count == FLASH_SECTOR_SIZE);
     assert(offset + count <= FLASH_BYTES);
+    erase_calls++;
     memset(sim_flash + offset, 0xFF, count);
 }
 
@@ -58,6 +61,7 @@ void flash_range_program(uint32_t offset, const uint8_t *data, size_t count)
     assert(offset % FLASH_PAGE_SIZE == 0);
     assert(count == FLASH_PAGE_SIZE);
     assert(offset + count <= FLASH_BYTES);
+    program_calls++;
     if (power_cut_enabled) {
         const size_t partial = power_cut_after_bytes < count ? power_cut_after_bytes : count;
         for (size_t i=0;i<partial;i++) sim_flash[offset+i] &= data[i];
@@ -239,9 +243,29 @@ static void test_invalid_numeric_values(void)
     runtime_config.rates.expo = 1.0e20f;
     assert(!fc_config_flash_save(true));
 
+    /* Structurally invalid configs must be rejected before any erase/program. */
+    unsigned erases_before = erase_calls;
+    unsigned programs_before = program_calls;
+
+    runtime_config = make_config(51.0f);
+    runtime_config.schema_version++;
+    assert(!fc_config_flash_save(true));
+    assert(erase_calls == erases_before && program_calls == programs_before);
+
+    runtime_config = make_config(51.0f);
+    runtime_config.advanced.ff_limit[1] = 0;
+    assert(!fc_config_flash_save(true));
+    assert(erase_calls == erases_before && program_calls == programs_before);
+
+    runtime_config = make_config(51.0f);
+    runtime_config.filters.dynamic_notch_min_hz = 500;
+    runtime_config.filters.dynamic_notch_max_hz = 100;
+    assert(!fc_config_flash_save(true));
+    assert(erase_calls == erases_before && program_calls == programs_before);
+
     runtime_config = make_config(50.0f);
     simulate_reboot_and_check(&runtime_config);
-    puts("[PASS] input validation: negative, NaN, infinity and out-of-range scaled values rejected");
+    puts("[PASS] input validation: numeric and structural invalid configs rejected before Flash erase/program");
 }
 
 static void test_corrupt_record_fields(void)
