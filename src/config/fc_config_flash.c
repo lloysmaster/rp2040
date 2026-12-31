@@ -25,13 +25,15 @@
 #define FC_PAYLOAD_BYTES 106u
 #define FC_HEADER_BYTES  12u
 #define FC_CRC_OFFSET    (FC_HEADER_BYTES + FC_PAYLOAD_BYTES)
-#define FC_COMMIT_OFFSET (FC_CRC_OFFSET + 4u)
-#define FC_RECORD_BYTES  (FC_COMMIT_OFFSET + 4u)
+#define FC_RECORD_BYTES  (FC_CRC_OFFSET + 4u)
+#define FC_COMMIT_PAGE_OFFSET FC_FLASH_PAGE_SIZE
 
 _Static_assert((PICO_FLASH_SIZE_BYTES % FC_FLASH_SECTOR_SIZE) == 0,
                "Board Flash size must be erase-sector aligned");
 _Static_assert(FC_RECORD_BYTES <= FC_FLASH_PAGE_SIZE,
-               "Configuration record must fit in one Flash program page");
+               "Configuration data must fit in one Flash program page");
+_Static_assert((FC_FLASH_PAGE_SIZE * 2u) <= FC_FLASH_SECTOR_SIZE,
+               "Configuration data and commit pages must fit in one erase sector");
 
 typedef struct {
     uint32_t offset;
@@ -155,14 +157,13 @@ static uint32_t slot_offset(uint8_t slot)
     return (uint32_t)PICO_FLASH_SIZE_BYTES - FC_FLASH_RESERVED +
            (uint32_t)slot * FC_FLASH_SECTOR_SIZE;
 }
-static bool read_slot(uint8_t slot, slot_record_t *out)
+static bool read_slot_data(uint8_t slot, slot_record_t *out)
 {
     const uint32_t offset=slot_offset(slot);
     const uint8_t *raw=(const uint8_t *)(XIP_BASE+offset);
     if (read_u32(raw)!=FC_FLASH_MAGIC ||
         read_u16(raw+4)!=FC_FLASH_FORMAT ||
         read_u16(raw+6)!=FC_PAYLOAD_BYTES ||
-        read_u32(raw+FC_COMMIT_OFFSET)!=FC_FLASH_COMMIT ||
         read_u32(raw+FC_CRC_OFFSET)!=crc32(raw,FC_CRC_OFFSET)) return false;
     fc_config_t candidate;
     if (!decode_config(&candidate,raw+FC_HEADER_BYTES)) return false;
@@ -171,6 +172,12 @@ static bool read_slot(uint8_t slot, slot_record_t *out)
     out->slot=slot;
     out->config=candidate;
     return true;
+}
+static bool read_slot(uint8_t slot, slot_record_t *out)
+{
+    const uint32_t commit_offset=slot_offset(slot)+FC_COMMIT_PAGE_OFFSET;
+    const uint8_t *commit=(const uint8_t *)(XIP_BASE+commit_offset);
+    return read_u32(commit)==FC_FLASH_COMMIT && read_slot_data(slot,out);
 }
 static bool sequence_newer(uint32_t a,uint32_t b)
 {
@@ -186,10 +193,15 @@ bool fc_config_flash_load(fc_config_t *config)
     *config=chosen->config;
     return true;
 }
-static void __not_in_flash_func(program_flash_page)(void *param)
+static void __not_in_flash_func(erase_and_program_data_page)(void *param)
 {
     flash_write_args_t *args=(flash_write_args_t *)param;
     flash_range_erase(args->offset,FC_FLASH_SECTOR_SIZE);
+    flash_range_program(args->offset,args->page,FC_FLASH_PAGE_SIZE);
+}
+static void __not_in_flash_func(program_flash_page)(void *param)
+{
+    flash_write_args_t *args=(flash_write_args_t *)param;
     flash_range_program(args->offset,args->page,FC_FLASH_PAGE_SIZE);
 }
 bool fc_config_flash_save(bool disarmed)
@@ -217,9 +229,21 @@ bool fc_config_flash_save(bool disarmed)
     put_u32(args.page+8,sequence);
     if (!encode_config(args.page+FC_HEADER_BYTES,&config)) return false;
     put_u32(args.page+FC_CRC_OFFSET,crc32(args.page,FC_CRC_OFFSET));
-    put_u32(args.page+FC_COMMIT_OFFSET,FC_FLASH_COMMIT);
     args.offset=slot_offset(target_slot);
 
+    /* Phase 1: erase the inactive slot and program only the data page. */
+    if (flash_safe_execute(erase_and_program_data_page,&args,FC_FLASH_WRITE_TIMEOUT_MS)!=0)
+        return false;
+
+    /* Verify structure, CRC and semantics before making the record valid. */
+    slot_record_t data_verify={0};
+    if (!read_slot_data(target_slot,&data_verify) || data_verify.sequence!=sequence)
+        return false;
+
+    /* Phase 2: commit in a separate, previously erased Flash page. */
+    memset(args.page,0xFF,sizeof(args.page));
+    put_u32(args.page,FC_FLASH_COMMIT);
+    args.offset=slot_offset(target_slot)+FC_COMMIT_PAGE_OFFSET;
     if (flash_safe_execute(program_flash_page,&args,FC_FLASH_WRITE_TIMEOUT_MS)!=0)
         return false;
 
