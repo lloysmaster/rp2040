@@ -736,6 +736,13 @@ static void test_pid_tuning_read_commands(void)
     tuning_snapshot.pid_ff_gain_milli[1] = 250u;
     tuning_snapshot.pid_ff_gain_milli[2] = 120u;
     tuning_snapshot.pid_iterm_relax_mask = 0x03u;
+    /* This snapshot is also the source for the subsequent FILTER_CONFIG read. */
+    tuning_snapshot.gyro_lpf1_hz = GYRO_PT1_CUTOFF_HZ;
+    tuning_snapshot.gyro_lpf2_hz = GYRO_LPF2_CUTOFF_HZ;
+    tuning_snapshot.dterm_lpf_hz = PID_D_FILTER_CUTOFF_HZ;
+    tuning_snapshot.dynamic_notch_q_x100 = (uint16_t)(DYNAMIC_NOTCH_Q * 100.0f);
+    tuning_snapshot.dynamic_notch_min_hz = DYNAMIC_NOTCH_MIN_HZ;
+    tuning_snapshot.dynamic_notch_max_hz = DYNAMIC_NOTCH_MAX_HZ;
     msp_usb_publish_snapshot(&tuning_snapshot);
     consume_snapshots();
 
