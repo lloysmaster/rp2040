@@ -226,6 +226,24 @@ static void test_parser_basic(void)
           status_ex[13] == 1u && status_ex[14] == 0u && status_ex[24] == 1u,
           "STATUS_EX API 1.49 PID/rate profile fields");
 
+    /* BOARD_INFO bit 0 is ACC calibration, not gyro-bias calibration.
+     * This target has no independent ACC calibration record, so it remains
+     * flagged regardless of gyro calibration or transient DShot health. */
+    CHECK(request_v1(4u, NULL, 0u), "BOARD_INFO sin respuesta");
+    const uint8_t *board_info = reply_v1(4u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 74u, "BOARD_INFO API 1.49 len=%u", status_len);
+    CHECK(board_info[68] == 1u && board_info[69] == 0u &&
+          board_info[70] == 0u && board_info[71] == 0u,
+          "BOARD_INFO ACC calibration problem bit only");
+    gyro_snap.calibration_valid = true;
+    gyro_snap.dshot_ok = true;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v1(4u, NULL, 0u), "BOARD_INFO tras calibracion gyro sin respuesta");
+    board_info = reply_v1(4u, &status_len, &status_err);
+    CHECK(!status_err && board_info[68] == 1u && board_info[69] == 0u,
+          "BOARD_INFO must not map gyro calibration/DShot runtime state to ACC/motor config problems");
+
     /* Legacy IMU and attitude replies must preserve signed little-endian values. */
     gyro_snap.raw_imu[0] = -512;
     gyro_snap.raw_imu[1] = 256;
