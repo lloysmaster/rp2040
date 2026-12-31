@@ -152,6 +152,7 @@ static volatile bool usb_connected;
 static volatile uint32_t core1_heartbeat_us;
 /* Minimal Betaflight Configurator CLI transport for the DShot direction wizard. */
 static bool usb_cli_mode;
+static bool usb_app_cli_mode;
 static char usb_cli_line[96];
 static uint8_t usb_cli_line_length;
 static bool usb_cli_last_was_cr;
@@ -522,6 +523,65 @@ static void usb_cli_prompt(void)
     usb_cli_write("# ");
 }
 
+/* Betaflight App CLI transport is a raw CDC envelope, not MSP2 command
+ * 0x3012: STX, ASCII command + LF, ETX. Its reply is STX, text + LF, ETX. */
+static void usb_app_cli_send_reply(const char *text)
+{
+    if (text == NULL || !tud_cdc_n_connected(0u)) return;
+    const uint32_t length = (uint32_t)strlen(text);
+    uint8_t frame[162];
+    if (length > sizeof(frame) - 2u ||
+        tud_cdc_n_write_available(0u) < length + 2u) return;
+    frame[0] = 0x02u;
+    memcpy(&frame[1], text, length);
+    frame[length + 1u] = 0x03u;
+    tud_cdc_n_write(0u, frame, length + 2u);
+    tud_cdc_n_write_flush(0u);
+}
+
+static void usb_app_cli_execute_line(void)
+{
+    char output[160];
+    usb_cli_line[usb_cli_line_length] = '\\0';
+
+    if (strcmp(usb_cli_line, "peripherals") == 0) {
+        uint16_t used = (uint16_t)snprintf(output, sizeof(output),
+            "serial VCP: msp_1*\\r\\n"
+            "serial " CRSF_PORT_NAME ": rx*\\r\\n");
+        if (latest_snapshot_valid && latest_snapshot.imu_detected &&
+            used < sizeof(output)) {
+            const char *imu_name = "MPU6500";
+            if (latest_snapshot.imu_who_am_i == 0x71u ||
+                latest_snapshot.imu_who_am_i == 0x73u) {
+                imu_name = "MPU9250";
+            }
+            const int n = snprintf(&output[used], sizeof(output) - used,
+                "gyro 0: %s* on SPI0\\r\\n"
+                "acc: %s* on SPI0\\r\\n", imu_name, imu_name);
+            if (n < 0 || (size_t)n >= sizeof(output) - used) {
+                usb_app_cli_send_reply("###ERROR IN cli: peripheral inventory overflow###\\r\\n");
+                return;
+            }
+            used = (uint16_t)(used + (uint16_t)n);
+        }
+        if (used < sizeof(output)) usb_app_cli_send_reply(output);
+        else usb_app_cli_send_reply("###ERROR IN cli: peripheral inventory overflow###\\r\\n");
+    } else if (strcmp(usb_cli_line, "get rx_uart") == 0) {
+        snprintf(output, sizeof(output), "rx_uart = %s\\r\\n", CRSF_PORT_NAME);
+        usb_app_cli_send_reply(output);
+    } else if (strcmp(usb_cli_line, "sensor_hardware") == 0) {
+        usb_app_cli_send_reply(
+            "gyro: MPU6500, MPU9250\\r\\n"
+            "acc: MPU6500, MPU9250\\r\\n"
+            "baro: NONE\\r\\nmag: NONE\\r\\n"
+            "rangefinder: NONE\\r\\nopticalflow: NONE\\r\\npitot: NONE\\r\\n");
+    } else {
+        usb_app_cli_send_reply("###ERROR IN cli: UNKNOWN COMMAND###\\r\\n");
+    }
+
+    usb_cli_line_length = 0u;
+}
+
 static void usb_cli_execute_line(void)
 {
     uint8_t motor = 0u, command = 0u;
@@ -673,7 +733,9 @@ static void on_msp_request(void *context,
     /* La webapp oficial solo habilita la interfaz completa para el identificador BTFL.
      * Esto declara compatibilidad MSP/UI; no implica implementar todo Betaflight. */
     static const uint8_t fc_variant[4] = { 'B', 'T', 'F', 'L' };
-    static const uint8_t fc_version[3] = { 0u, 1u, 0u };
+    /* Betaflight App gates its MSP CLI transport at 4.5.4. This is the
+     * minimum UI/CLI compatibility floor, not a claim of full BF feature parity. */
+    static const uint8_t fc_version[3] = { 4u, 5u, 4u };
     static const uint8_t name[] = "RP2040-FC";
 
     switch (command) {
@@ -2716,6 +2778,7 @@ void msp_usb_core1(void)
             __atomic_store_n(&motor_test_pending, 0u, __ATOMIC_RELEASE);
             __atomic_store_n(&motor_direction_pending, 0u, __ATOMIC_RELEASE);
             usb_cli_mode = false;
+            usb_app_cli_mode = false;
             usb_cli_line_length = 0u;
             usb_cli_last_was_cr = false;
         }
@@ -2733,7 +2796,23 @@ void msp_usb_core1(void)
             const uint32_t count = tud_cdc_n_read(0, rx, sizeof(rx));
             for (uint32_t i = 0u; i < count; ++i) {
                 const uint8_t byte = rx[i];
-                if (usb_cli_mode) {
+                if (usb_app_cli_mode) {
+                    if (byte == 0x03u) {
+                        usb_app_cli_mode = false;
+                        usb_app_cli_execute_line();
+                    } else if (byte >= 0x20u && byte <= 0x7Eu) {
+                        if (usb_cli_line_length < sizeof(usb_cli_line) - 1u)
+                            usb_cli_line[usb_cli_line_length++] = (char)byte;
+                        else {
+                            usb_app_cli_mode = false;
+                            usb_cli_line_length = 0u;
+                            usb_app_cli_send_reply("###ERROR IN cli: command too long###\\r\\n");
+                        }
+                    }
+                } else if (!usb_cli_mode && parser.used == 0u && byte == 0x02u) {
+                    usb_app_cli_mode = true;
+                    usb_cli_line_length = 0u;
+                } else if (usb_cli_mode) {
                     usb_cli_feed_byte(byte);
                 } else if (parser.used == 0u && byte == '#') {
                     usb_cli_mode = true;
