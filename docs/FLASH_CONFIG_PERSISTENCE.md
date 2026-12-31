@@ -66,7 +66,7 @@ sh tests/host_flash/run.sh
 The test compiles the production `fc_config.c` and `fc_config_flash.c` with
 mock Pico SDK / Flash functions. Coverage includes round-trip and quantization,
 A/B alternation, disarmed guard, data-page interruption, partial commit-page
-programming, simplified partial erase, safe-execute rejection, invalid numeric
+programming, simplified partial erase, safe-execute rejection both before erase and between data verification and commit, injected data-page readback corruption, invalid numeric
 inputs, structural and semantic corruption, sequence wraparound and invalid
 storage handling.
 
