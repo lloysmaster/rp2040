@@ -60,6 +60,7 @@ _Static_assert(MPU_SAMPLE_HZ % LOOP_FREQ_HZ == 0,
 
 // Receptor CRSF (UART)
 #define CRSF_UART        uart0
+#define CRSF_PORT_NAME   "UART0"  // Identificador Betaflight API 1.49 para el CLI/Ports
 #define CRSF_BAUD        420000
 #define CRSF_PIN_TX      0
 #define CRSF_PIN_RX      1
