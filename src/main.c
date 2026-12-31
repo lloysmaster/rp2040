@@ -15,6 +15,8 @@
 #include "hal/battery/battery.h"
 #include "telemetry/telemetry.h"
 #include "config/config.h"
+#include "config/fc_config.h"
+#include "config/fc_config_flash.h"
 #include "config/pid_parameter_mapping.h"
 #include "diag/prearm.h"
 #include "control/motor_check.h"
@@ -216,6 +218,11 @@ int main(void) {
     battery_init();
     telemetry_init();
     attitude_init();
+    /* Restore a CRC-checked saved configuration before the FC can arm. */
+    fc_config_t saved_config;
+    if (fc_config_flash_load(&saved_config)) {
+        (void)fc_config_apply(&saved_config);
+    }
     attitude_set_mode(FLIGHT_MODE_ACRO);
     mixer_init();
     
@@ -1622,6 +1629,15 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         if (filter_config_taken) msp_usb_complete_filter_config(filter_config_applied);
         msp_usb_publish_snapshot(&msp_snapshot);
         if (tuning_config_taken) msp_usb_complete_tuning_config(tuning_config_applied);
+
+        /* MSP_EEPROM_WRITE is serviced only after this loop has consumed the
+         * pending configuration mailboxes. Flash access is disarmed-only and
+         * flash_safe_execute parks Core 1 while Core 0 performs the write. */
+        if (msp_usb_take_config_save_request()) {
+            const bool saved = !esc_armed && msp_usb_is_flash_safe_ready() &&
+                               fc_config_flash_save(true);
+            msp_usb_complete_config_save(saved);
+        }
 
         if (!esc_armed) {
             const uint32_t status_now = time_us_32();
