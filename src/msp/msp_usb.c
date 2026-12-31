@@ -47,6 +47,8 @@
 #define MSP_CMD_SET_ACC_TRIM 239u
 #define MSP_CMD_ACC_TRIM 240u
 #define MSP_CMD_SET_SENSOR_ALIGNMENT 220u
+#define MSP_CMD_COMPASS_CONFIG 133u
+#define MSP_CMD_SET_COMPASS_CONFIG 224u
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
 #define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
 /* 0x300C/0x300D became standard MSP2_MCU_INFO/GYRO_SENSOR_ACTIVE in API 1.47.
@@ -1200,6 +1202,36 @@ static void on_msp_request(void *context,
                 (uint8_t)(enabled_features >> 24)
             };
             send_response(version, command, feature_config, sizeof(feature_config), false);
+            break;
+        }
+        case MSP_CMD_COMPASS_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+
+            /*
+             * No magnetometer is fitted. Betaflight App requests this
+             * configuration during Sensors-tab initialization for API >= 1.46,
+             * even when no MAG sensor is active. Report neutral declination
+             * so the tab can finish loading without advertising a magnetometer.
+             */
+            static const uint8_t compass_config[2] = { 0u, 0u };
+            send_response(version, command, compass_config,
+                          sizeof(compass_config), false);
+            break;
+        }
+        case MSP_CMD_SET_COMPASS_CONFIG: {
+            /*
+             * There is no compass to configure. Accept only the unchanged
+             * neutral declination returned above; reject unsupported values.
+             */
+            if (payload == NULL || payload_len != 2u ||
+                payload[0] != 0u || payload[1] != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            send_response(version, command, NULL, 0u, false);
             break;
         }
         case MSP_CMD_SENSOR_CONFIG: {
