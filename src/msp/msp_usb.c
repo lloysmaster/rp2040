@@ -1440,8 +1440,10 @@ static void on_msp_request(void *context,
              */
             static const uint8_t serial_config[] = {
                 2u,
-                20u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
-                0u,  0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u
+                /* USB VCP: identifier 20, zero function mask, four baud indexes. */
+                20u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+                /* RP2040 hardware UART0: Betaflight MSP identifier 50. */
+                50u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u
             };
             send_response(version, command, serial_config,
                           sizeof(serial_config), false);
