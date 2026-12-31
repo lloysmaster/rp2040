@@ -11,6 +11,8 @@
 #define RESERVED_BYTES (2u * FLASH_SECTOR_SIZE)
 #define SLOT0_OFFSET (FLASH_BYTES - RESERVED_BYTES)
 #define SLOT1_OFFSET (FLASH_BYTES - FLASH_SECTOR_SIZE)
+/* Keep the simulated power cut before the record's commit marker. */
+#define TEST_RECORD_COMMIT_OFFSET (12u + 106u + 4u)
 
 uint8_t sim_flash[FLASH_BYTES];
 static fc_config_t runtime_config;
@@ -52,8 +54,8 @@ void flash_range_program(uint32_t offset, const uint8_t *data, size_t count)
     assert(count == FLASH_PAGE_SIZE);
     assert(offset + count <= FLASH_BYTES);
     if (power_cut_enabled) {
-        /* Simulate loss of power after only part of the page was programmed. */
-        for (size_t i=0;i<count/2;i++) sim_flash[offset+i] &= data[i];
+        /* Simulate power loss before the commit marker is programmed. */
+        for (size_t i=0;i<TEST_RECORD_COMMIT_OFFSET;i++) sim_flash[offset+i] &= data[i];
         longjmp(power_cut_env, 1);
     }
     for (size_t i=0;i<count;i++) {
