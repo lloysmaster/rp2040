@@ -197,7 +197,7 @@ bool fc_config_flash_save(bool disarmed)
     if (!disarmed || FC_RECORD_BYTES>FC_FLASH_PAGE_SIZE ||
         (PICO_FLASH_SIZE_BYTES<FC_FLASH_RESERVED)) return false;
     fc_config_t config;
-    if (!fc_config_capture(&config)) return false;
+    if (!fc_config_capture(&config) || !fc_config_validate(&config)) return false;
 
     slot_record_t a={0},b={0};
     const bool va=read_slot(0u,&a), vb=read_slot(1u,&b);
