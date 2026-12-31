@@ -1576,6 +1576,19 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         int16_t yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
         if (yaw_deg < 0) yaw_deg = (int16_t)(yaw_deg + 360);
         msp_snapshot.attitude_yaw_deg = yaw_deg;
+
+        /* MSP 167 uses Q15 (32767 = 1.0). Convert the estimator's
+         * world->body quaternion to Betaflight's axis/sign convention.
+         * This is telemetry snapshot work, outside the 2 kHz PID path. */
+        float attitude_quaternion[4];
+        attitude_get_quaternion(attitude_quaternion);
+        const float msp_quaternion[4] = { attitude_quaternion[0], attitude_quaternion[1], -attitude_quaternion[2], -attitude_quaternion[3] };
+        for (uint8_t i = 0u; i < 4u; ++i) {
+            const float scaled = msp_quaternion[i] * 32767.0f;
+            const int32_t rounded = (int32_t)(scaled + (scaled >= 0.0f ? 0.5f : -0.5f));
+            msp_snapshot.attitude_quaternion[i] = msp_clamp_i16(rounded);
+        }
+
         for (uint8_t i = 0; i < 9u; ++i) msp_snapshot.raw_imu[i] = msp_raw_imu[i];
         for (uint8_t axis = 0u; axis < 3u; ++axis) {
             bool active = false;
