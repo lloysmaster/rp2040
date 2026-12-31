@@ -90,8 +90,9 @@
 #define MSP_CMD_SET_PASSTHROUGH 245u
 #define MSP_CMD_EEPROM_WRITE 250u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
-#define MSP_SENSOR_ACC   0x0002u
-#define MSP_SENSOR_GYRO  0x0001u
+/* MSP_STATUS sensor-mask bit positions used by Betaflight App. */
+#define MSP_SENSOR_ACC   (1u << 0)
+#define MSP_SENSOR_GYRO  (1u << 5)
 #define MSP_FLAG_ARMED  0x00000001u
 #define MSP_RATE_LIMIT_NONE 1998u /* CONTROL_RATE_CONFIG_RATE_LIMIT_MAX de Betaflight */
 
