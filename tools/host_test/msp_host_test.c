@@ -1465,6 +1465,23 @@ static void test_cli_rx_uart_readback(void)
     CHECK(memcmp(&host_tx[11], expected, sizeof(expected) - 1u) == 0,
           "MSP2_CLI_COMMAND get rx_uart debe informar UART0");
 
+    /* Betaflight App 2026.12 requires the separate peripherals inventory. */
+    static const char inventory_command[] = "peripherals";
+    static const char expected_inventory[] =
+        "serial VCP: msp_1*\\r\\n"
+        "serial UART0: rx*\\r\\n";
+    msp_parser_init(&parser);
+    CHECK(request_v2(0x3012u, (const uint8_t *)inventory_command,
+                     (uint16_t)(sizeof(inventory_command) - 1u)),
+          "MSP2_CLI_COMMAND peripherals sin respuesta");
+    CHECK(host_tx[2] == '>', "MSP2_CLI_COMMAND peripherals rechazado");
+    CHECK(host_tx[8] == (uint8_t)(sizeof(expected_inventory) - 1u) &&
+          host_tx[9] == 0u && host_tx[10] == 0u,
+          "peripherals payload header incorrecto");
+    CHECK(host_tx_len == 9u + 3u + sizeof(expected_inventory) - 1u &&
+          memcmp(&host_tx[11], expected_inventory, sizeof(expected_inventory) - 1u) == 0,
+          "peripherals debe enumerar VCP/MSP y UART0/CRSF en formato App");
+
     /* Keep the legacy interactive CLI covered as a separate path. */
     host_tx_len = 0u;
     memcpy(usb_cli_line, command, sizeof(command));
