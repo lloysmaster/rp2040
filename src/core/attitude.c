@@ -127,7 +127,7 @@ static int32_t board_alignment_matrix_q16[3][3] = {
 };
 static int16_t board_alignment_degrees[3] = { 0, 0, 0 };
 
-static void board_alignment_rotate(const q16_16 input[3], q16_16 output[3])
+static void __not_in_flash_func(board_alignment_rotate)(const q16_16 input[3], q16_16 output[3])
 {
     for (uint8_t row = 0u; row < 3u; ++row) {
         int64_t sum = 0;
