@@ -8,9 +8,10 @@ sh tests/host_flash/run.sh
 
 The test compiles the production `src/config/fc_config.c` and
 `src/config/fc_config_flash.c` with C11, `-Wall -Wextra -Werror`, and mock
-Pico SDK / Flash functions. The attitude runtime getters are test doubles, so
-the capture and validation logic is production code but the attitude subsystem
-itself is not exercised.
+Pico SDK / Flash functions. The attitude runtime API is represented by test doubles. Production capture,
+validation and apply code are exercised; setter doubles mutate a complete runtime
+snapshot and can inject one-shot failures to verify rollback. This does not
+execute the real `attitude.c` implementation.
 
 ## Test categories
 
@@ -27,6 +28,8 @@ itself is not exercised.
 | semantic integrity | A payload with a recomputed valid CRC is still rejected when configuration semantics are invalid | `decode_config` and `fc_config_validate` |
 | sequence | Sequence wraparound and subsequent save | `sequence_newer` and sequence increment |
 | invalid storage | Both slots invalid; load fails without modifying the caller's output | `fc_config_flash_load` |
+| apply integration | Production `fc_config_apply` updates PID, advanced tuning, filters and rates through runtime API doubles | `fc_config_apply` and runtime setters |
+| apply rollback | One-shot failures at PID, tuning, filter and rate setter stages restore the complete prior runtime snapshot | rollback sequence in `fc_config_apply` |
 
 ## Storage transaction
 
@@ -54,8 +57,8 @@ It does **not** prove:
 - multicore lockout timing, XIP behavior or real Flash-controller behavior;
 - physical brownout/erase behavior (the partial erase model is deliberately
   simplified and is not a hardware failure model);
-- MSP command integration, Core 0/Core 1 handoff, or boot-time application
-  through the real attitude subsystem.
+- MSP command integration and Core 0/Core 1 handoff;
+- boot-time application through the real attitude subsystem;
 
 No physical power-cut test is required for the next planned validation stage.
 
@@ -68,4 +71,5 @@ No physical power-cut test is required for the next planned validation stage.
    partial erase behavior is only a simplified software model.
 5. **input validation**: inspect production validator limits and numeric conversions.
 6. **integrity/semantic fallback**: inspect CRC span, payload offsets and semantic validation.
-7. **target integration**: inspect Pico SDK build, linker map, flash-safe multicore path and MSP/boot flow.
+7. **apply/rollback**: inspect `fc_config_apply`, the failing setter stage and the rollback setter results.
+8. **target integration**: inspect Pico SDK build, linker map, flash-safe multicore path and MSP/boot flow.
