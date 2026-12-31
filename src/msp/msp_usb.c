@@ -42,8 +42,11 @@
 #define MSP_CMD_MOTOR_TELEMETRY 139u
 #define MSP_CMD_RX_MAP       64u
 #define MSP_CMD_FEATURE_CONFIG 36u
-#define MSP_CMD_ACC_TRIM 240u
+#define MSP_CMD_SET_SENSOR_CONFIG 97u
 #define MSP_CMD_SENSOR_CONFIG 96u
+#define MSP_CMD_SET_ACC_TRIM 239u
+#define MSP_CMD_ACC_TRIM 240u
+#define MSP_CMD_SET_SENSOR_ALIGNMENT 220u
 #define MSP2_CMD_SENSOR_CONFIG_ACTIVE 0x300Au
 #define MSP2_CMD_RP2040_FILTER_STATUS 0x300Bu
 /* 0x300C/0x300D became standard MSP2_MCU_INFO/GYRO_SENSOR_ACTIVE in API 1.47.
@@ -1262,6 +1265,60 @@ static void on_msp_request(void *context,
             /* ACK means queued; readback changes only after Core 0 confirms apply. */
             __atomic_store_n(&board_alignment_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
+            break;
+        }
+        case MSP_CMD_SET_SENSOR_CONFIG: {
+            /*
+             * The RP2040 target has fixed sensor hardware. Configurator sends
+             * this group on every Sensors-tab save, so accept an unchanged
+             * configuration but never ACK a hardware change we cannot apply.
+             */
+            uint8_t expected[6] = {
+                1u, 1u, 1u, 0u, 0u, 1u
+            };
+            if (latest_snapshot_valid && latest_snapshot.imu_detected) {
+                switch (latest_snapshot.imu_who_am_i) {
+                    case 0x70u: expected[0] = 4u; break;
+                    case 0x71u:
+                    case 0x73u: expected[0] = 5u; break;
+                    default: break;
+                }
+            }
+            const bool unchanged = version == MSP_PROTOCOL_V1 &&
+                payload != NULL && payload_len == sizeof(expected) &&
+                latest_snapshot_valid && !latest_snapshot.armed &&
+                memcmp(payload, expected, sizeof(expected)) == 0;
+            send_response(version, command, NULL, 0u, !unchanged);
+            break;
+        }
+        case MSP_CMD_SET_SENSOR_ALIGNMENT: {
+            /*
+             * The sensor-axis transform is fixed in the MPU driver. The
+             * Configurator sends this group on every save; only the current
+             * transform, one enabled gyro, and neutral MAG offsets are valid.
+             * Payload: gyro, acc, mag, gyro mask, MAG roll/pitch/yaw (S16 x3).
+             */
+            static const uint8_t expected[10] = {
+                8u, 8u, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u
+            };
+            const bool unchanged = version == MSP_PROTOCOL_V1 &&
+                payload != NULL && payload_len == sizeof(expected) &&
+                latest_snapshot_valid && !latest_snapshot.armed &&
+                memcmp(payload, expected, sizeof(expected)) == 0;
+            send_response(version, command, NULL, 0u, !unchanged);
+            break;
+        }
+        case MSP_CMD_SET_ACC_TRIM: {
+            /*
+             * No runtime accelerometer trim is implemented. Preserve the
+             * neutral readback and ACK only the unchanged zero-trim payload.
+             */
+            const bool unchanged = version == MSP_PROTOCOL_V1 &&
+                payload != NULL && payload_len == 4u &&
+                latest_snapshot_valid && !latest_snapshot.armed &&
+                payload[0] == 0u && payload[1] == 0u &&
+                payload[2] == 0u && payload[3] == 0u;
+            send_response(version, command, NULL, 0u, !unchanged);
             break;
         }
         case MSP2_CMD_MOTOR_OUTPUT_REORDERING: {
