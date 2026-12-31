@@ -96,6 +96,12 @@ void msp_usb_set_dshotprog_status(msp_dshotprog_status_t status);
 bool msp_usb_is_connected(void);
 /* Timestamp of the Core 1 service loop, used by Core 0 as a fail-stop watchdog. */
 uint32_t msp_usb_get_heartbeat_us(void);
+/* Core-1 MSP_EEPROM_WRITE request, completed by Core 0 after Flash verification. */
+bool msp_usb_take_config_save_request(void);
+void msp_usb_complete_config_save(bool saved);
+bool msp_usb_request_config_save(void);
+bool msp_usb_wait_config_save(void);
+bool msp_usb_is_flash_safe_ready(void);
 void msp_usb_start_core1(void);
 bool msp_usb_is_ready(void);
 /* Diagnostic-only text mailbox. Isolated diagnostic builds stream it as CDC text. */
