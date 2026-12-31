@@ -72,9 +72,9 @@ static uint32_t crc32(const uint8_t *data, size_t length)
 }
 static bool put_scaled_u32(uint8_t *dst, float value, float scale)
 {
-    if (!(value >= 0.0f) || value > 4294960000.0f / scale) return false;
-    const float scaled = value * scale + 0.5f;
-    if (!(scaled >= 0.0f) || scaled > 4294967295.0f) return false;
+    if (!(value >= 0.0f)) return false;
+    const double scaled = (double)value * (double)scale + 0.5;
+    if (!(scaled >= 0.0) || scaled > 4294967295.0) return false;
     put_u32(dst, (uint32_t)scaled);
     return true;
 }
