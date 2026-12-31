@@ -29,6 +29,30 @@ static bool reject_flash_operation;
 static unsigned erase_calls;
 static unsigned program_calls;
 
+static uint32_t test_crc32(const uint8_t *data, size_t length)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i=0u; i<length; ++i) {
+        crc ^= data[i];
+        for (uint8_t bit=0u; bit<8u; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
+    }
+    return ~crc;
+}
+
+static void write_u32_le(uint8_t *p, uint32_t value)
+{
+    p[0]=(uint8_t)value; p[1]=(uint8_t)(value>>8);
+    p[2]=(uint8_t)(value>>16); p[3]=(uint8_t)(value>>24);
+}
+
+static void rewrite_slot_sequence(size_t slot_offset, uint32_t sequence)
+{
+    uint8_t *slot = sim_flash + slot_offset;
+    write_u32_le(slot + 8u, sequence);
+    write_u32_le(slot + RECORD_CRC_OFFSET, test_crc32(slot, RECORD_CRC_OFFSET));
+}
+
 /* Runtime API doubles: production fc_config_capture/validate are compiled below. */
 bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff)
 {
@@ -284,6 +308,9 @@ static void test_invalid_numeric_values(void)
 {
     memset(sim_flash, 0xFF, sizeof(sim_flash));
     save_config(50.0f);
+    /* Every rejected candidate, including numeric failures, must be side-effect free. */
+    unsigned erases_before = erase_calls;
+    unsigned programs_before = program_calls;
 
     runtime_config = make_config(51.0f);
     runtime_config.pid[0].kp = -1.0f;
@@ -301,9 +328,6 @@ static void test_invalid_numeric_values(void)
     runtime_config.rates.expo = 1.0e20f;
     assert(!fc_config_flash_save(true));
 
-    /* Structurally invalid configs must be rejected before any erase/program. */
-    unsigned erases_before = erase_calls;
-    unsigned programs_before = program_calls;
 
     runtime_config = make_config(51.0f);
     runtime_config.schema_version++;
@@ -321,6 +345,7 @@ static void test_invalid_numeric_values(void)
     assert(!fc_config_flash_save(true));
     assert(erase_calls == erases_before && program_calls == programs_before);
 
+    assert(erase_calls == erases_before && program_calls == programs_before);
     runtime_config = make_config(50.0f);
     simulate_reboot_and_check(&runtime_config);
     puts("[PASS] input validation: production validator rejects PID, FF, I-term, Anti-Gravity, filter and rate bounds");
@@ -357,6 +382,41 @@ static void test_corrupt_record_fields(void)
     }
 }
 
+static void test_semantically_invalid_payload_with_valid_crc(void)
+{
+    memset(sim_flash, 0xFF, sizeof(sim_flash));
+    save_config(62.0f); /* older slot 0 */
+    save_config(63.0f); /* newer slot 1 */
+
+    /* Payload offset 70 is gyro_lpf1_hz. Keep CRC valid but violate its range. */
+    uint8_t *newest = sim_flash + SLOT1_OFFSET;
+    newest[RECORD_HEADER_BYTES + 70u] = 0u;
+    newest[RECORD_HEADER_BYTES + 71u] = 0u;
+    write_u32_le(newest + RECORD_CRC_OFFSET,
+                 test_crc32(newest, RECORD_CRC_OFFSET));
+
+    runtime_config = make_config(62.0f);
+    simulate_reboot_and_check(&runtime_config);
+    puts("[PASS] semantic integrity: valid CRC cannot bypass production config validation");
+}
+
+static void test_sequence_wraparound(void)
+{
+    memset(sim_flash, 0xFF, sizeof(sim_flash));
+    save_config(80.0f); /* slot 0 */
+    save_config(81.0f); /* slot 1 */
+    rewrite_slot_sequence(SLOT0_OFFSET, UINT32_MAX);
+    rewrite_slot_sequence(SLOT1_OFFSET, 0u);
+
+    runtime_config = make_config(81.0f);
+    simulate_reboot_and_check(&runtime_config);
+
+    runtime_config = make_config(82.0f);
+    assert(fc_config_flash_save(true));
+    simulate_reboot_and_check(&runtime_config);
+    puts("[PASS] sequence: wraparound from UINT32_MAX to zero and subsequent save");
+}
+
 static void test_both_slots_invalid(void)
 {
     fc_config_t restored;
@@ -365,7 +425,6 @@ static void test_both_slots_invalid(void)
     save_config(71.0f);
     sim_flash[SLOT0_OFFSET] ^= 0x01u;
     sim_flash[SLOT1_OFFSET] ^= 0x01u;
-    assert(!fc_config_flash_load(&restored));
     memset(&restored, 0xA5, sizeof(restored));
     fc_config_t sentinel = restored;
     assert(!fc_config_flash_load(&restored));
@@ -380,6 +439,8 @@ int main(void)
     test_flash_safe_rejection();
     test_invalid_numeric_values();
     test_corrupt_record_fields();
+    test_semantically_invalid_payload_with_valid_crc();
+    test_sequence_wraparound();
     test_both_slots_invalid();
 
     puts("HOST FLASH TESTS: PASS");
