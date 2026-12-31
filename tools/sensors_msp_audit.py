@@ -240,7 +240,18 @@ def inspect_sensor_payloads(frames: dict[tuple[int, int], Frame],
         check(all(-180 <= value <= 360 for value in values),
               "board alignment values are in supported range", failures)
 
-    print("\n[7] Live attitude/model input")
+    print("\n[7] 3D model prerequisites (MSP_MIXER_CONFIG / MSP_MOTOR_CONFIG)")
+    mixer = payload(1, MSP_MIXER_CONFIG, 2)
+    if mixer is not None:
+        print(f"  mixer_mode={mixer[0]}, yaw_motor_direction={mixer[1]}")
+        check(mixer[0] == 3, "mixer mode is QUADX (non-zero model type)", failures)
+    motor_config = payload(1, MSP_MOTOR_CONFIG, 12)
+    if motor_config is not None:
+        print(f"  motor_count={motor_config[6]}, pole_count={motor_config[7]}, "
+              f"bidirectional_dshot={motor_config[8]}, esc_sensor={motor_config[9]}")
+        check(motor_config[6] == 4, "four motor outputs are advertised to the model loader", failures)
+
+    print("\n[8] Live attitude/model input")
     attitude = payload(1, MSP_ATTITUDE, 6)
     if attitude is not None:
         roll, pitch, yaw = struct.unpack("<hhh", attitude)
@@ -269,7 +280,7 @@ def inspect_sensor_payloads(frames: dict[tuple[int, int], Frame],
         check(altitude == b"\0" * 6,
               "no altitude source: MSP_ALTITUDE is neutral zero", failures)
 
-    print("\n[8] CLI sensor_hardware discovery used by Betaflight App API >= 1.48")
+    print("\n[9] CLI sensor_hardware discovery used by Betaflight App API >= 1.48")
     cli = frames.get((2, MSP2_CLI_COMMAND))
     if cli is None:
         check(False, "missing MSP2_CLI_COMMAND sensor_hardware response", failures)
@@ -352,6 +363,8 @@ def self_test() -> int:
         (1, MSP_SENSOR_ALIGNMENT): Frame(1, MSP_SENSOR_ALIGNMENT,
                                          bytes((8, 8, 0, 1, 1, 0, 0, 0, 0, 0, 0))),
         (1, MSP_BOARD_ALIGNMENT_CONFIG): Frame(1, MSP_BOARD_ALIGNMENT_CONFIG, bytes(6)),
+        (1, MSP_MIXER_CONFIG): Frame(1, MSP_MIXER_CONFIG, bytes((3, 0))),
+        (1, MSP_MOTOR_CONFIG): Frame(1, MSP_MOTOR_CONFIG, bytes((0, 0, 0xD0, 7, 0xE8, 3, 4, 12, 0, 0, 0, 0))),
         (1, MSP_ATTITUDE): Frame(1, MSP_ATTITUDE, struct.pack("<hhh", 0, 0, 0)),
         (1, 167): Frame(1, 167, struct.pack("<hhhh", 32767, 0, 0, 0)),
         (1, MSP_RAW_IMU): Frame(1, MSP_RAW_IMU, bytes(18)),
