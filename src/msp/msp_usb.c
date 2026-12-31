@@ -1595,8 +1595,8 @@ static void on_msp_request(void *context,
                  * CLI response buffer limit (160 bytes). */
                 char inventory[160];
                 uint16_t used = (uint16_t)snprintf(inventory, sizeof(inventory),
-                    "serial VCP: msp_1*\\r\\n"
-                    "serial " CRSF_PORT_NAME ": rx*\\r\\n");
+                    "serial VCP: msp_1*\r\n"
+                    "serial " CRSF_PORT_NAME ": rx*\r\n");
                 if (latest_snapshot_valid && latest_snapshot.imu_detected &&
                     used < sizeof(inventory)) {
                     const char *imu_name = "MPU6500";
@@ -1605,8 +1605,8 @@ static void on_msp_request(void *context,
                         imu_name = "MPU9250";
                     }
                     const int n = snprintf(&inventory[used], sizeof(inventory) - used,
-                        "gyro 0: %s* on SPI0\\r\\n"
-                        "acc: %s* on SPI0\\r\\n", imu_name, imu_name);
+                        "gyro 0: %s* on SPI0\r\n"
+                        "acc: %s* on SPI0\r\n", imu_name, imu_name);
                     if (n > 0 && (size_t)n < sizeof(inventory) - used)
                         used = (uint16_t)(used + (uint16_t)n);
                 }
