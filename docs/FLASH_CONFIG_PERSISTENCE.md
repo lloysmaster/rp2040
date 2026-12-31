@@ -43,3 +43,27 @@ The storage implementation must then provide:
 No flash erase/program operation is called by this phase. This avoids changing
 the linker layout or stalling the flight loop before the storage region and
 multicore execution path have been verified.
+
+
+## Flash implementation status
+
+The current draft now includes the dual-sector storage path and MSP save handshake:
+
+- The linker region is shortened by two 4 KiB sectors using the selected board's
+  `PICO_FLASH_SIZE_BYTES` value. The firmware image therefore cannot occupy the
+  reserved sectors.
+- Each slot stores a fixed-format little-endian payload, format version,
+  sequence number, CRC32 and commit marker. PID and rate floats are quantized to
+  explicit integer scales; C struct layout is never written to Flash.
+- A save erases/programs only the inactive slot, runs through
+  `flash_safe_execute`, and reads the slot back before reporting success.
+- The Core-1 MSP handler queues `MSP_EEPROM_WRITE`; Core 0 consumes it after
+  configuration mailboxes, and only while disarmed. Core 1 is initialized as a
+  Flash lockout victim before USB starts.
+- Boot restores a record only if its header, format, CRC and semantic
+  configuration validation all pass. Otherwise compiled defaults remain active.
+
+The two-slot design preserves the previous valid slot if power is lost while
+writing the new one. The payload format is versioned independently from the
+runtime C structures. Hardware power-cut testing and a real Pico SDK build are
+still required before this draft should be merged.
