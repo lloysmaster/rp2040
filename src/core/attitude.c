@@ -930,6 +930,14 @@ void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad) {
     if (yaw_rad != NULL) *yaw_rad = angle_yaw;
 }
 
+void attitude_get_quaternion(float quaternion[4]) {
+    if (quaternion == NULL) return;
+    quaternion[0] = attitude_q[0];
+    quaternion[1] = attitude_q[1];
+    quaternion[2] = attitude_q[2];
+    quaternion[3] = attitude_q[3];
+}
+
 void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_16 gyro[3],
                     attitude_cmd_t *output, float dt_s) {
     if (!attitude_ready || rc_data == NULL || gyro == NULL || output == NULL ||
