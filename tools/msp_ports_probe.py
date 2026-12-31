@@ -171,6 +171,9 @@ def main() -> int:
         print(f"MSP API: {api[0]}.{api[1]}.{api[2]}")
         print(f"FC variant: {variant.decode('ascii', errors='replace')}")
         print(f"FC version: {version[0]}.{version[1]}.{version[2]}")
+        if tuple(version) < (4, 5, 4):
+            print("FAIL: FC_VERSION está por debajo del gate CLI 4.5.4 de Betaflight App.")
+            return 1
 
         # MSP2_COMMON_SERIAL_CONFIG is MSPv2, built explicitly here.
         command = 0x1009
