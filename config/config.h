@@ -334,12 +334,12 @@ _Static_assert(GYRO_PT1_CUTOFF_HZ < LOOP_FREQ_HZ / 2 &&
 // ===========================================================================
 // Ganancias iniciales (los cambios por radio no se guardan al reiniciar)
 #define ROLL_KP   162.0f
-#define ROLL_KI   105.0f
-#define ROLL_KD   0.008f
+#define ROLL_KI   110.0f
+#define ROLL_KD   0.006f
 
 #define PITCH_KP  162.0f
-#define PITCH_KI  105.0f
-#define PITCH_KD  0.008f
+#define PITCH_KI  110.0f
+#define PITCH_KD  0.006f
 
 #define YAW_KP    175.0f
 #define YAW_KI    90.0f
