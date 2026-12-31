@@ -8,6 +8,7 @@ on:
       - 'src/msp/**'
       - 'src/main.c'
       - 'tools/host_test/**'
+      - 'tools/msp_ports_probe.py'
       - 'tests/host_flash/include/**'
       - '.github/workflows/msp-host-test.yml'
   pull_request:
@@ -34,3 +35,5 @@ jobs:
             -o msp_host_test
       - name: Run MSP host test
         run: ./msp_host_test
+      - name: Check live Ports probe syntax
+        run: python3 -m py_compile tools/msp_ports_probe.py
