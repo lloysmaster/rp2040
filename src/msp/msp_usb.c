@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "pico/multicore.h"
+#include "pico/flash.h"
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
 #include "tusb.h"
@@ -81,6 +82,7 @@
 #define MSP_CMD_SET_RC_TUNING 204u
 #define MSP_CMD_SET_MOTOR   214u
 #define MSP_CMD_SET_PASSTHROUGH 245u
+#define MSP_CMD_EEPROM_WRITE 250u
 #define MSP_SNAPSHOT_QUEUE_SIZE 4u
 #define MSP_SENSOR_ACC   0x0001u
 #define MSP_SENSOR_GYRO  0x0020u
@@ -140,6 +142,9 @@ static char usb_cli_line[96];
 static uint8_t usb_cli_line_length;
 static bool usb_cli_last_was_cr;
 static volatile uint32_t passthrough_state;
+/* Save state: 0 idle, 1 queued, 2 Core-0 executing, 3 success, 4 failure. */
+static volatile uint32_t config_save_state;
+static volatile bool core1_flash_safe_ready;
 static msp_protocol_version_t passthrough_request_version = MSP_PROTOCOL_V1;
 
 #if FILTER_DIAGNOSTIC_MODE || CONTROL_LOOP_DIAGNOSTIC_MODE || ARM_DSHOT_DIAGNOSTIC_MODE || ARMING_RUNTIME_DIAGNOSTIC || IMU_DIAG_LOOP_ENABLED || IMU_DIAG_AGE_ENABLED || IMU_DIAG_LOAD_ENABLED
@@ -651,6 +656,16 @@ static void on_msp_request(void *context,
     static const uint8_t name[] = "RP2040-FC";
 
     switch (command) {
+        case MSP_CMD_EEPROM_WRITE: {
+            if (payload_len != 0u || !msp_usb_request_config_save()) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            /* Core 1 waits for Core 0 to save and verify the Flash record. */
+            const bool saved = msp_usb_wait_config_save();
+            send_response(version, command, NULL, 0u, !saved);
+            break;
+        }
         case MSP_CMD_UID: {
             if (payload_len != 0u) {
                 send_response(version, command, NULL, 0u, true);
@@ -2415,6 +2430,7 @@ static void service_passthrough(void)
 void msp_usb_core1(void)
 {
     msp_parser_init(&parser);
+    core1_flash_safe_ready = flash_safe_execute_core_init();
 
     if (!tusb_init()) {
         usb_ready = false;
@@ -2640,6 +2656,42 @@ bool msp_usb_take_pid_update(uint8_t values[9])
     __atomic_store_n(&pid_update_pending, 0u, __ATOMIC_RELEASE);
     return true;
 }
+bool msp_usb_request_config_save(void)
+{
+    uint32_t expected = 0u;
+    return __atomic_compare_exchange_n(&config_save_state, &expected, 1u,
+                                       false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+bool msp_usb_take_config_save_request(void)
+{
+    uint32_t expected = 1u;
+    return __atomic_compare_exchange_n(&config_save_state, &expected, 2u,
+                                       false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+void msp_usb_complete_config_save(bool saved)
+{
+    __atomic_store_n(&config_save_state, saved ? 3u : 4u, __ATOMIC_RELEASE);
+}
+
+bool msp_usb_wait_config_save(void)
+{
+    for (;;) {
+        const uint32_t state = __atomic_load_n(&config_save_state, __ATOMIC_ACQUIRE);
+        if (state == 3u || state == 4u) {
+            __atomic_store_n(&config_save_state, 0u, __ATOMIC_RELEASE);
+            return state == 3u;
+        }
+        tight_loop_contents();
+    }
+}
+
+bool msp_usb_is_flash_safe_ready(void)
+{
+    return __atomic_load_n(&core1_flash_safe_ready, __ATOMIC_ACQUIRE);
+}
+
 void msp_usb_start_core1(void)
 {
     usb_ready = false;
