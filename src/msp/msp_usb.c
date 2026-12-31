@@ -538,8 +538,10 @@ static void usb_cli_execute_line(void)
         usb_cli_write("Leaving CLI\r\n");
         return;
     }
-    if (strcmp(usb_cli_line, "help") == 0) {
-        usb_cli_write("Supported commands: help, dshotstatus, dshotprog <motor 0..3|255> <beep 1..5|stored direction 7|8 [12]|temporary direction 20|21>, exit\r\n");
+    if (strcmp(usb_cli_line, "sensor_hardware") == 0) {
+        usb_cli_write("gyro: MPU6500, MPU9250\r\nacc: MPU6500, MPU9250\r\nbaro: NONE\r\nmag: NONE\r\nrangefinder: NONE\r\nopticalflow: NONE\r\npitot: NONE\r\n");
+    } else if (strcmp(usb_cli_line, "help") == 0) {
+        usb_cli_write("Supported commands: help, sensor_hardware, dshotstatus, dshotprog <motor 0..3|255> <beep 1..5|stored direction 7|8 [12]|temporary direction 20|21>, exit\r\n");
     } else if (strcmp(usb_cli_line, "dshotstatus") == 0) {
         char output[128];
         const uint32_t status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
@@ -1570,6 +1572,17 @@ static void on_msp_request(void *context,
             }
             memcpy(line, payload, payload_len);
             line[payload_len] = '\0';
+            if (strcmp(line, "sensor_hardware") == 0) {
+                send_cli_command_text(
+                    "gyro: MPU6500, MPU9250\r\n"
+                    "acc: MPU6500, MPU9250\r\n"
+                    "baro: NONE\r\n"
+                    "mag: NONE\r\n"
+                    "rangefinder: NONE\r\n"
+                    "opticalflow: NONE\r\n"
+                    "pitot: NONE\r\n", 0u);
+                break;
+            }
             if (strcmp(line, "dshotstatus") == 0) {
                 char output[160];
                 const uint32_t status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
