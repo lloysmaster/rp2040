@@ -37,6 +37,8 @@
 #define MSP_CMD_SIMPLIFIED_TUNING 140u
 #define MSP_CMD_RC_DEADBAND 125u
 #define MSP_CMD_SENSOR_ALIGNMENT 126u
+#define MSP_CMD_BOARD_ALIGNMENT_CONFIG 38u
+#define MSP_CMD_SET_BOARD_ALIGNMENT_CONFIG 39u
 #define MSP_CMD_MOTOR_TELEMETRY 139u
 #define MSP_CMD_RX_MAP       64u
 #define MSP_CMD_FEATURE_CONFIG 36u
@@ -127,6 +129,10 @@ static uint8_t tuning_config_mailbox[MSP_TUNING_CONFIG_SIZE];
 static volatile uint32_t tuning_config_pending;
 static uint8_t filter_config_mailbox[MSP_FILTER_CONFIG_SIZE];
 static volatile uint32_t filter_config_pending;
+/* Board alignment is volatile until the configuration persistence layer is extended. */
+static int16_t board_alignment_shadow[3];
+static int16_t board_alignment_mailbox[3];
+static volatile uint32_t board_alignment_pending;
 static uint16_t motor_test_mailbox[4];
 static volatile uint32_t motor_test_pending;
 static uint8_t motor_direction_mailbox[3]; /* motor, DShot command 7/8, save */
@@ -1193,9 +1199,59 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_SENSOR_CONFIG: {
-            /* API 1.49: ACC, BARO, MAG, RANGEFINDER, OPTICALFLOW and PITOT. */
-            static const uint8_t sensor_config[6] = { 0u, 0u, 0u, 0u, 0u, 0u };
+            /* Betaflight API 1.49 order: ACC, BARO, MAG, RANGEFINDER,
+             * OPTICALFLOW, PITOT. DEFAULT is not NONE: report the actual
+             * supported hardware configuration explicitly. */
+            static const uint8_t sensor_config[6] = {
+                4u, /* ACC_MPU6500 */
+                1u, /* BARO_NONE */
+                1u, /* MAG_NONE */
+                0u, /* RANGEFINDER_NONE */
+                0u, /* OPTICALFLOW_NONE */
+                1u  /* PITOT_NONE */
+            };
             send_response(version, command, sensor_config, sizeof(sensor_config), false);
+            break;
+        }
+        case MSP_CMD_BOARD_ALIGNMENT_CONFIG: {
+            if (payload_len != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            uint8_t alignment[6];
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                const uint16_t value = (uint16_t)board_alignment_shadow[axis];
+                alignment[axis * 2u] = (uint8_t)value;
+                alignment[axis * 2u + 1u] = (uint8_t)(value >> 8);
+            }
+            send_response(version, command, alignment, sizeof(alignment), false);
+            break;
+        }
+        case MSP_CMD_SET_BOARD_ALIGNMENT_CONFIG: {
+            if (payload == NULL || payload_len != 6u || version != MSP_PROTOCOL_V1 ||
+                !latest_snapshot_valid || latest_snapshot.armed ||
+                __atomic_load_n(&board_alignment_pending, __ATOMIC_ACQUIRE) != 0u) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            int16_t candidate[3];
+            bool valid = true;
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                const uint16_t raw = (uint16_t)(payload[axis * 2u] |
+                    ((uint16_t)payload[axis * 2u + 1u] << 8));
+                candidate[axis] = (int16_t)raw;
+                if (candidate[axis] < -180 || candidate[axis] > 360) valid = false;
+            }
+            if (!valid) {
+                send_response(version, command, NULL, 0u, true);
+                break;
+            }
+            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+                board_alignment_mailbox[axis] = candidate[axis];
+                board_alignment_shadow[axis] = candidate[axis];
+            }
+            __atomic_store_n(&board_alignment_pending, 1u, __ATOMIC_RELEASE);
+            send_response(version, command, NULL, 0u, false);
             break;
         }
         case MSP2_CMD_MOTOR_OUTPUT_REORDERING: {
@@ -2637,6 +2693,19 @@ bool msp_usb_take_filter_config(uint8_t values[MSP_FILTER_CONFIG_SIZE])
 void msp_usb_complete_filter_config(bool applied)
 {
     __atomic_store_n(&filter_config_pending, applied ? 4u : 0u, __ATOMIC_RELEASE);
+}
+
+bool msp_usb_take_board_alignment(int16_t values[3])
+{
+    uint32_t expected = 1u;
+    if (values == NULL ||
+        !__atomic_compare_exchange_n(&board_alignment_pending, &expected, 2u,
+                                     false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+        return false;
+    }
+    memcpy(values, board_alignment_mailbox, sizeof(board_alignment_mailbox));
+    __atomic_store_n(&board_alignment_pending, 0u, __ATOMIC_RELEASE);
+    return true;
 }
 
 void msp_usb_mark_pid_diag_consumed(void)
