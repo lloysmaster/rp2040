@@ -207,7 +207,14 @@ def main() -> int:
         ports = decode_serial_config(serial_payload)
         print(f"COMMON_SERIAL_CONFIG: {len(serial_payload)} bytes, {len(ports)} puertos")
         for identifier, fields in ports:
-            print(f"  identifier={identifier}, function_mask={int.from_bytes(fields[:4], 'little'):#010x}")
+            mask = int.from_bytes(fields[:4], "little")
+            print(f"  identifier={identifier}, function_mask={mask:#010x}")
+            if mask != 0:
+                print("FAIL: API 1.49 espera máscaras de función en cero.")
+                return 1
+        if {identifier for identifier, _ in ports} != {20, 50}:
+            print("FAIL: se esperaban los identificadores VCP=20 y UART0=50.")
+            return 1
 
         print("\nCLI peripherals:")
         peripherals = cli_command(connected, "peripherals")
