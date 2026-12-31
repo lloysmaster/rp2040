@@ -2041,7 +2041,8 @@ static void on_msp_request(void *context,
         }
         case MSP_CMD_STATUS:
         case MSP_CMD_STATUS_EX: {
-            uint8_t status[25] = {0};
+            /* MSP_STATUS_EX API 1.49 includes rate and battery profile counts. */
+            uint8_t status[27] = {0};
             const uint16_t cycle_time = TARGET_LOOP_US;
             /* MSP_STATUS reports registered sensors, not transient runtime health.
              * Betaflight's sensors() mask remains set while a detected sensor is
@@ -2081,6 +2082,10 @@ static void on_msp_request(void *context,
             status[22] = 0u;  /* CPU temperature unavailable */
             status[23] = 0u;
             status[24] = 1u; /* CONTROL_RATE_PROFILE_COUNT (API 1.46+). */
+            status[25] = 1u; /* BATTERY_PROFILE_COUNT (API 1.48+). */
+            status[26] = 0u; /* Active battery profile index. */
+            /* MSP_STATUS_EX's API 1.49 payload is 27 bytes. Keep the
+             * extended fields available to legacy STATUS callers too. */
             send_response(version, command, status, sizeof(status), false);
             break;
         }
