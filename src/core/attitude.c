@@ -121,6 +121,21 @@ static uint8_t attitude_euler_update_divider = 0u;
 
 /* Cuaternión mundo->cuerpo: w, x, y, z. */
 static float attitude_q[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+/* Q16.16 body-axis rotation matrix, prepared outside the 2 kHz control path. */
+static int32_t board_alignment_matrix_q16[3][3] = {
+    { 65536, 0, 0 }, { 0, 65536, 0 }, { 0, 0, 65536 }
+};
+static int16_t board_alignment_degrees[3] = { 0, 0, 0 };
+
+static void board_alignment_rotate(const q16_16 input[3], q16_16 output[3])
+{
+    for (uint8_t row = 0u; row < 3u; ++row) {
+        int64_t sum = 0;
+        for (uint8_t col = 0u; col < 3u; ++col)
+            sum += (int64_t)board_alignment_matrix_q16[row][col] * input[col];
+        output[row] = (q16_16)(sum >> 16);
+    }
+}
 
 
 #define PI_F 3.14159265359f
@@ -803,12 +818,16 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
     attitude_estimator_timing = (attitude_estimator_timing_t){0};
     uint32_t estimate_stage_start_us = time_us_32();
 #endif
-    const float ax = q16_to_float(accel[0]);
-    const float ay = q16_to_float(accel[1]);
-    const float az = q16_to_float(accel[2]);
-    float gx = q16_to_float(gyro[0]);
-    float gy = q16_to_float(gyro[1]);
-    float gz = q16_to_float(gyro[2]);
+    q16_16 aligned_accel[3];
+    q16_16 aligned_gyro[3];
+    board_alignment_rotate(accel, aligned_accel);
+    board_alignment_rotate(gyro, aligned_gyro);
+    const float ax = q16_to_float(aligned_accel[0]);
+    const float ay = q16_to_float(aligned_accel[1]);
+    const float az = q16_to_float(aligned_accel[2]);
+    float gx = q16_to_float(aligned_gyro[0]);
+    float gy = q16_to_float(aligned_gyro[1]);
+    float gz = q16_to_float(aligned_gyro[2]);
 
     const float accel_magnitude = sqrtf(ax * ax + ay * ay + az * az);
 #if CONTROL_LOOP_DIAGNOSTIC_MODE || IMU_DIAG_ATTITUDE_ENABLED
@@ -924,6 +943,39 @@ void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s) 
 #endif
 }
 
+bool attitude_set_board_alignment(int16_t roll_deg, int16_t pitch_deg, int16_t yaw_deg)
+{
+    if (runtime_armed || roll_deg < -180 || roll_deg > 360 ||
+        pitch_deg < -180 || pitch_deg > 360 || yaw_deg < -180 || yaw_deg > 360)
+        return false;
+    const float r = (float)roll_deg * DEG_TO_RAD_F;
+    const float p = (float)pitch_deg * DEG_TO_RAD_F;
+    const float y = (float)yaw_deg * DEG_TO_RAD_F;
+    const float cr = cosf(r), sr = sinf(r);
+    const float cp = cosf(p), sp = sinf(p);
+    const float cy = cosf(y), sy = sinf(y);
+    const float matrix[3][3] = {
+        { cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr },
+        { sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr },
+        { -sp, cp * sr, cp * cr }
+    };
+    for (uint8_t row = 0u; row < 3u; ++row)
+        for (uint8_t col = 0u; col < 3u; ++col)
+            board_alignment_matrix_q16[row][col] = (int32_t)(matrix[row][col] * 65536.0f +
+                (matrix[row][col] >= 0.0f ? 0.5f : -0.5f));
+    board_alignment_degrees[0] = roll_deg;
+    board_alignment_degrees[1] = pitch_deg;
+    board_alignment_degrees[2] = yaw_deg;
+    return true;
+}
+
+void attitude_get_board_alignment(int16_t *roll_deg, int16_t *pitch_deg, int16_t *yaw_deg)
+{
+    if (roll_deg != NULL) *roll_deg = board_alignment_degrees[0];
+    if (pitch_deg != NULL) *pitch_deg = board_alignment_degrees[1];
+    if (yaw_deg != NULL) *yaw_deg = board_alignment_degrees[2];
+}
+
 void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad) {
     if (roll_rad != NULL) *roll_rad = angle_roll;
     if (pitch_rad != NULL) *pitch_rad = angle_pitch;
@@ -945,9 +997,12 @@ void __not_in_flash_func(attitude_update)(const crsf_data_t *rc_data, const q16_
         return;
     }
 
+    // Board alignment is a precomputed Q16 matrix; no trigonometry in the loop.
+    q16_16 aligned_gyro[3];
+    board_alignment_rotate(gyro, aligned_gyro);
     // Antes del chequeo de conexión: el filtro no se queda con datos viejos
     q16_16 filtered_q[3];
-    apply_sensor_filter(gyro, filtered_q);
+    apply_sensor_filter(aligned_gyro, filtered_q);
 
     if (!rc_data->is_connected) {
         output->roll_output = 0;
