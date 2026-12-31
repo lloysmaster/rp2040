@@ -1235,6 +1235,7 @@ static void test_sensor_config_and_board_alignment(void)
           "readback adelantado antes de confirmar Core 0");
 
     msp_usb_complete_board_alignment(true);
+    msp_usb_service_board_alignment_result();
     CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG readback sin respuesta");
     alignment = reply_v1(38u, &len, &error);
     CHECK(!error && len == 6u && alignment[0] == 90u && alignment[1] == 0u &&
@@ -1251,6 +1252,7 @@ static void test_sensor_config_and_board_alignment(void)
     CHECK(msp_usb_take_board_alignment(applied),
           "segunda solicitud no llegó al mailbox");
     msp_usb_complete_board_alignment(false);
+    msp_usb_service_board_alignment_result();
     CHECK(request_v1(38u, NULL, 0u), "readback tras fallo sin respuesta");
     alignment = reply_v1(38u, &len, &error);
     CHECK(!error && len == 6u && alignment[0] == 90u && alignment[2] == 0xA6u &&
