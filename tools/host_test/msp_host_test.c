@@ -170,9 +170,9 @@ static void test_parser_basic(void)
     const uint16_t n2 = build_v2(f2, 0x300Au, NULL, 0u);
     host_tx_len = 0;
     msp_parser_feed(&parser, f2, n2, on_msp_request, NULL);
-    CHECK(host_tx_len == 9u + 6u, "v2 sensor config active len=%u", host_tx_len);
+    CHECK(host_tx_len == 9u + 7u, "v2 sensor config active len=%u", host_tx_len);
     CHECK(host_tx[0] == '$' && host_tx[1] == 'X' && host_tx[2] == '>', "v2 cabecera");
-    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 6u) == host_tx[14], "crc v2");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 7u) == host_tx[15], "crc v2");
 
     /* API 1.47 standard MCU/sensor information must no longer collide with private IDs. */
     CHECK(request_v2(0x300Cu, NULL, 0u), "MSP2_MCU_INFO sin respuesta");
@@ -188,10 +188,10 @@ static void test_parser_basic(void)
     CHECK(host_tx[6] == 2u && host_tx[8] == 1u && host_tx[9] == 5u,
           "MSP2_GYRO_SENSOR_ACTIVE MPU6500");
     CHECK(request_v2(0x300Au, NULL, 0u), "MSP2_SENSOR_CONFIG_ACTIVE snapshot sin respuesta");
-    CHECK(host_tx[6] == 6u && host_tx[8] == 5u && host_tx[9] == 4u &&
+    CHECK(host_tx[6] == 7u && host_tx[8] == 5u && host_tx[9] == 4u &&
           host_tx[10] == 0xFFu && host_tx[11] == 0xFFu &&
-          host_tx[12] == 0xFFu && host_tx[13] == 0xFFu,
-          "MSP2_SENSOR_CONFIG_ACTIVE MPU6500 enum values");
+          host_tx[12] == 0xFFu && host_tx[13] == 0xFFu && host_tx[14] == 0xFFu,
+          "MSP2_SENSOR_CONFIG_ACTIVE MPU6500 enum values and API 1.49 pitot slot");
 
     /* API 1.49 serial config has no per-port function mask. */
     CHECK(request_v2(0x1009u, NULL, 0u), "MSP2_COMMON_SERIAL_CONFIG sin respuesta");
@@ -244,6 +244,16 @@ static void test_parser_basic(void)
           att_payload[4] == 0x0Eu && att_payload[5] == 0x01u,
           "ATTITUDE signed values/LE incorrect");
 
+    gyro_snap.attitude_quaternion[0] = 32767;
+    gyro_snap.attitude_quaternion[1] = 16384;
+    gyro_snap.attitude_quaternion[2] = -8192;
+    gyro_snap.attitude_quaternion[3] = -32767;
+    msp_usb_publish_snapshot(&gyro_snap); consume_snapshots();
+    CHECK(request_v1(167u, NULL, 0u), "ATTITUDE_QUATERNION sin respuesta");
+    const uint8_t *quat_payload = reply_v1(167u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 8u, "ATTITUDE_QUATERNION len=%u err=%d", status_len, status_err);
+    CHECK(quat_payload[0] == 0xFFu && quat_payload[1] == 0x7Fu && quat_payload[2] == 0x00u && quat_payload[3] == 0x40u && quat_payload[4] == 0x00u && quat_payload[5] == 0xE0u && quat_payload[6] == 0x01u && quat_payload[7] == 0x80u, "ATTITUDE_QUATERNION signed Q15/little-endian incorrect");
+
     /* API 1.49 additions: MOTOR_CONFIG KV, extended RAW_GPS and PITOT. */
     CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG API 1.49 sin respuesta");
     (void)reply_v1(131u, &len, &err);
@@ -259,7 +269,7 @@ static void test_parser_basic(void)
     CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
     uint8_t v1_len; bool v1_err;
     (void)reply_v1(96u, &v1_len, &v1_err);
-    CHECK(!v1_err && v1_len == 5u, "SENSOR_CONFIG API 1.47 len=%u", v1_len);
+    CHECK(!v1_err && v1_len == 6u, "SENSOR_CONFIG API 1.49 len=%u", v1_len);
     CHECK(request_v1(126u, NULL, 0u), "SENSOR_ALIGNMENT sin respuesta");
     (void)reply_v1(126u, &v1_len, &v1_err);
     CHECK(!v1_err && v1_len == 11u, "SENSOR_ALIGNMENT API 1.47 len=%u", v1_len);
