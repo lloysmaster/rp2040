@@ -757,7 +757,15 @@ static void on_msp_request(void *context,
             /* Static board identity is available before the first Core 0 snapshot. */
             uint8_t info[80] = {0};
             uint16_t offset = 0u;
-            uint32_t problems = 0u;
+            /*
+             * API 1.49 BOARD_INFO problem bits are configuration state:
+             * bit 0 = accelerometer needs calibration; bit 1 = motor protocol
+             * disabled. This target has no independent accelerometer-calibration
+             * state yet, so report it as uncalibrated. Do not substitute the
+             * gyro-bias calibration flag or transient DShot runtime health.
+             * DShot is enabled by this build's motor configuration.
+             */
+            uint32_t problems = 1u;
 
             memcpy(&info[offset], "RPFC", 4u);
             offset += 4u;
@@ -782,8 +790,6 @@ static void on_msp_request(void *context,
             info[offset++] = (uint8_t)MPU_SAMPLE_HZ;
             info[offset++] = (uint8_t)(MPU_SAMPLE_HZ >> 8);
 
-            if (latest_snapshot_valid && !latest_snapshot.calibration_valid) problems |= 1u;
-            if (latest_snapshot_valid && !latest_snapshot.dshot_ok) problems |= 2u;
             info[offset++] = (uint8_t)problems;
             info[offset++] = (uint8_t)(problems >> 8);
             info[offset++] = (uint8_t)(problems >> 16);
@@ -1020,7 +1026,7 @@ static void on_msp_request(void *context,
              * the final U16 is motor KV (unknown on this generic RP2040 target).
              */
             const uint8_t motor_config[12] = {
-                0xE8u, 0x03u, /* minthrottle 1000 */
+                0u, 0u,       /* API 1.49: legacy minthrottle field is reserved/zero */
                 0xD0u, 0x07u, /* maxthrottle 2000 */
                 0xE8u, 0x03u, /* mincommand 1000 */
                 4u,
