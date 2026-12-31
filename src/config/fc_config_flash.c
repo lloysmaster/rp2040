@@ -22,7 +22,7 @@
 #define FC_FLASH_WRITE_TIMEOUT_MS 1000u
 
 /* Serialized payload uses explicit little-endian integer fields; never dump C structs. */
-#define FC_PAYLOAD_BYTES 102u
+#define FC_PAYLOAD_BYTES 106u
 #define FC_HEADER_BYTES  12u
 #define FC_CRC_OFFSET    (FC_HEADER_BYTES + FC_PAYLOAD_BYTES)
 #define FC_COMMIT_OFFSET (FC_CRC_OFFSET + 4u)
@@ -208,7 +208,7 @@ bool fc_config_flash_save(bool disarmed)
     put_u32(args.page+FC_COMMIT_OFFSET,FC_FLASH_COMMIT);
     args.offset=slot_offset(target_slot);
 
-    if (flash_safe_execute(program_flash_page,&args,FC_FLASH_WRITE_TIMEOUT_MS)!=PICO_OK)
+    if (flash_safe_execute(program_flash_page,&args,FC_FLASH_WRITE_TIMEOUT_MS)!=0)
         return false;
 
     slot_record_t verify={0};
