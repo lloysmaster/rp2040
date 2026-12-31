@@ -17,7 +17,7 @@
 |---|---:|---|
 | API_VERSION | 1 | Responde API 1.49 |
 | FC_VARIANT | 2 | `BTFL` como identificador de compatibilidad exigido por la webapp oficial; no certifica compatibilidad funcional completa |
-| FC_VERSION | 3 | Versión provisional 0.1.0 |
+| FC_VERSION | 3 | 4.5.4 como piso de compatibilidad de la UI/CLI: Betaflight App bloquea su transporte CLI por debajo de esa versión; no declara paridad funcional con Betaflight 4.5.4 |
 | LOOP_TIME | 73 | Periodo nominal del lazo en microsegundos (`TARGET_LOOP_US`, actualmente 500 us) |
 | BLACKBOX_CONFIG | 80 | 11 bytes API 1.46; declara Blackbox no soportado y sin dispositivo/configuración |
 | FILTER_CONFIG | 92 | 49 bytes; informa la cadena real gyro/D-term, Dynamic Notch SDFT y filtro RPM; lectura |
@@ -63,7 +63,7 @@
 | MSP2_COMMON_SERIAL_CONFIG | 0x1009 | API 1.49: lista VCP (ID 20) y UART0 (ID 0), con máscaras de función en cero; la asignación fija del receptor se expone mediante `get rx_uart` en CLI |
 | MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
 | MSP2_SEND_DSHOT_COMMAND | 0x3003 | Comando estándar usado por Motors para dirección Normal/Reversed; operación blocking coordinada con Core 0 |
-| MSP2_CLI_COMMAND | 0x3012 | CLI ASCII restringida: `sensor_hardware` devuelve las listas de hardware que admite este firmware; `dshotstatus`/`dshotprog` cubren el diagnóstico y la dirección de motores. No es una CLI Betaflight completa |
+| MSP2_CLI_COMMAND | 0x3012 | Extensión MSPv2 restringida para `get rx_uart`, `peripherals`, `sensor_hardware` y diagnóstico/programación DShot. No es el transporte CLI que usa Betaflight App para Ports |
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
@@ -74,6 +74,40 @@
 | SET_PASSTHROUGH | 245 | Handoff a ESC 4-Way; desarmado y con condiciones de seguridad satisfechas |
 | MSP2_RP2040_SET_PID_TUNING | 0x3013 | Setter privado schema v1, 16 bytes: máscara I-term Relax, umbral en 0.1 rad/s y FF gain/cap por eje |
 | MSP2_RP2040_SET_ANTI_GRAVITY | 0x3014 | Setter privado schema v1, 8 bytes: enable, throttle delta, boost y decay |
+
+## Transporte CLI de Betaflight App (Ports)
+
+La App no envía `peripherals` como una trama MSP2 `0x3012`. Su
+`MSP.send_cli_command()` usa un sobre CDC crudo independiente del framing MSP:
+
+- Solicitud: `STX (0x02) + comando ASCII + LF (0x0A) + ETX (0x03)`.
+- Respuesta: `STX (0x02) + texto ASCII con líneas LF + ETX (0x03)`.
+- La App exige `FC_VERSION >= 4.5.4` antes de habilitar esta sesión CLI. Por eso
+  `FC_VERSION` informa 4.5.4 como piso de compatibilidad de interfaz; no debe
+  interpretarse como una declaración de que el RP2040 ejecuta Betaflight 4.5.4.
+
+El transporte CDC implementado reconoce ese sobre sin pasarlo al parser MSP.
+Los comandos soportados por esta ruta son `peripherals`, `get rx_uart` y
+`sensor_hardware`; no se anuncia una CLI general. `peripherals` informa VCP
+con `msp_1*`, UART0 con `rx*` y gyro/ACC cuando existe un snapshot IMU válido.
+No inventa GPS, barómetro, magnetómetro ni puertos no inicializados.
+
+La consulta MSPv2 `0x3012` permanece separada para las herramientas que la
+utilicen; su test host no sustituye la comprobación del sobre CDC que consume
+la App.
+
+Prueba de cable USB real (requiere `python -m pip install pyserial`):
+
+```sh
+python tools/msp_ports_probe.py
+python tools/msp_ports_probe.py --port /dev/ttyACM0
+```
+
+El script comprueba API/variante/versión por MSPv1, CRC y estructura de
+`MSP2_COMMON_SERIAL_CONFIG` por MSPv2, y luego envía `peripherals` y
+`get rx_uart` mediante el framing STX/ETX de la App. Esta prueba requiere
+la placa conectada y el firmware actualizado; una prueba host no simula el
+transporte USB CDC ni puede sustituirla.
 
 ## Consultas evaluadas y no implementadas
 
