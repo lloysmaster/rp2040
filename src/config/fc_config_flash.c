@@ -27,6 +27,9 @@
 #define FC_COMMIT_OFFSET (FC_CRC_OFFSET + 4u)
 #define FC_RECORD_BYTES  (FC_COMMIT_OFFSET + 4u)
 
+_Static_assert(FC_RECORD_BYTES <= FC_FLASH_PAGE_SIZE,
+               "Configuration record must fit in one Flash program page");
+
 typedef struct {
     uint32_t offset;
     uint8_t page[FC_FLASH_PAGE_SIZE] __attribute__((aligned(4)));
@@ -78,10 +81,14 @@ static bool put_scaled_u32(uint8_t *dst, float value, float scale)
 static bool encode_config(uint8_t *p, const fc_config_t *c)
 {
     for (uint8_t axis=0u; axis<3u; ++axis) {
-        if (!put_scaled_u32(p, c->pid[axis].kp, 4.0f)) return false; p+=4;
-        if (!put_scaled_u32(p, c->pid[axis].ki, 4.0f)) return false; p+=4;
-        if (!put_scaled_u32(p, c->pid[axis].kd, 1000.0f)) return false; p+=4;
-        if (!put_scaled_u32(p, c->pid[axis].kff, 1000.0f)) return false; p+=4;
+        if (!put_scaled_u32(p, c->pid[axis].kp, 4.0f)) return false;
+        p += 4;
+        if (!put_scaled_u32(p, c->pid[axis].ki, 4.0f)) return false;
+        p += 4;
+        if (!put_scaled_u32(p, c->pid[axis].kd, 1000.0f)) return false;
+        p += 4;
+        if (!put_scaled_u32(p, c->pid[axis].kff, 1000.0f)) return false;
+        p += 4;
     }
     for (uint8_t axis=0u; axis<3u; ++axis) { put_u16(p,c->advanced.ff_gain_milli[axis]); p+=2; }
     for (uint8_t axis=0u; axis<3u; ++axis) { put_u16(p,c->advanced.ff_limit[axis]); p+=2; }
@@ -97,9 +104,12 @@ static bool encode_config(uint8_t *p, const fc_config_t *c)
     put_u16(p,c->filters.dynamic_notch_q_x100); p+=2;
     put_u16(p,c->filters.dynamic_notch_min_hz); p+=2;
     put_u16(p,c->filters.dynamic_notch_max_hz); p+=2;
-    if (!put_scaled_u32(p,c->rates.base_rate_dps,1000.0f)) return false; p+=4;
-    if (!put_scaled_u32(p,c->rates.rc_rate,100000.0f)) return false; p+=4;
-    if (!put_scaled_u32(p,c->rates.expo,100000.0f)) return false; p+=4;
+    if (!put_scaled_u32(p, c->rates.base_rate_dps, 1000.0f)) return false;
+    p += 4;
+    if (!put_scaled_u32(p, c->rates.rc_rate, 100000.0f)) return false;
+    p += 4;
+    if (!put_scaled_u32(p, c->rates.expo, 100000.0f)) return false;
+    p += 4;
     for (uint8_t axis=0u; axis<3u; ++axis) {
         if (!put_scaled_u32(p,c->rates.super_rate[axis],100000.0f)) return false;
         p+=4;
