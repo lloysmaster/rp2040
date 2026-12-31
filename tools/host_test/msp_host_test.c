@@ -1423,6 +1423,29 @@ static void test_sensor_config_and_board_alignment(void)
     CHECK(error, "SET_BOARD_ALIGNMENT_CONFIG debe rechazarse armado");
 }
 
+static void test_msp2_common_serial_config(void)
+{
+    msp_parser_init(&parser);
+    CHECK(request_v2(0x1009u, NULL, 0u),
+          "MSP2_COMMON_SERIAL_CONFIG sin respuesta");
+    CHECK(host_tx[2] == '>', "MSP2_COMMON_SERIAL_CONFIG rechazado");
+    CHECK(host_tx[6] == 19u && host_tx[7] == 0u,
+          "COMMON_SERIAL_CONFIG debe tener 19 bytes, len=%u",
+          (unsigned)(host_tx[6] | ((uint16_t)host_tx[7] << 8)));
+    if (host_tx[6] == 19u && host_tx[7] == 0u) {
+        const uint8_t *p = &host_tx[8];
+        CHECK(p[0] == 2u, "COMMON_SERIAL_CONFIG debe enumerar dos puertos");
+        CHECK(p[1] == 20u, "COMMON_SERIAL_CONFIG primer puerto debe ser USB VCP");
+        CHECK(p[10] == 50u, "COMMON_SERIAL_CONFIG segundo puerto debe ser UART0 (ID 50)");
+        for (uint8_t i = 0u; i < 18u; ++i) {
+            if (i == 1u || i == 10u) continue;
+            CHECK(p[i] == 0u,
+                  "COMMON_SERIAL_CONFIG byte reservado/máscara/baud[%u] debe ser cero",
+                  i);
+        }
+    }
+}
+
 static void test_cli_rx_uart_readback(void)
 {
     static const char command[] = "get rx_uart";
@@ -1455,6 +1478,7 @@ static void test_cli_rx_uart_readback(void)
 int main(void)
 {
     test_cli_rx_uart_readback();
+    test_msp2_common_serial_config();
     test_msp_pid_coefficient_mapping();
     test_msp2_runtime_config_audit();
     test_parser_basic();
