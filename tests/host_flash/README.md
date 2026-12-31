@@ -6,39 +6,65 @@ Run from the repository root:
 sh tests/host_flash/run.sh
 ```
 
-The executable prints a category for each group. These are **host-side unit/functional simulations** of the production `src/config/fc_config_flash.c`, compiled with C11, `-Wall -Wextra -Werror`, and mock Pico SDK/Flash functions.
+The test compiles the production `src/config/fc_config.c` and
+`src/config/fc_config_flash.c` with C11, `-Wall -Wextra -Werror`, and mock
+Pico SDK / Flash functions. The attitude runtime getters are test doubles, so
+the capture and validation logic is production code but the attitude subsystem
+itself is not exercised.
 
 ## Test categories
 
 | Output category | What it exercises | Where to investigate on failure |
 |---|---|---|
-| functional | Empty Flash, disarmed-write guard, A/B slot alternation, encode/decode round-trip and quantization | `fc_config_flash_save`, `encode_config`, `decode_config`, payload layout |
-| recovery | Power loss at several byte offsets before the commit marker; older committed slot must remain loadable | erase/program ordering, commit marker, slot selection |
-| execution failure | `flash_safe_execute` rejection must not damage the last committed record | safe-execute return handling and write wrapper |
-| input validation | Negative, NaN, infinity and values outside the serialized integer range must be rejected without replacing the prior record | `put_scaled_u32`, field scales and save validation |
-| integrity fallback | Corruption of magic, format, payload length, sequence/header, payload, CRC or commit marker must make the newest slot invalid and select the older slot | `read_slot`, CRC coverage, record offsets and commit validation |
-| integrity | Loading must fail cleanly when both slots are invalid | `fc_config_flash_load` and invalid-slot handling |
+| functional | Empty Flash, disarmed-write guard, A/B slot alternation, round-trip and quantization | `fc_config_flash_save/load`, encoding and decoding |
+| recovery: data page | Interrupted programming at multiple offsets in the data page | erase/program order, CRC and slot selection |
+| recovery: commit page | Interrupted marker programming after data readback verification | commit page offset, marker validation and readback |
+| recovery: erase | Simplified partial-sector erase model; the newest other slot must remain loadable | inactive-slot selection and erase ordering |
+| execution failure | `flash_safe_execute` rejection preserves the last committed record | safe-execute return handling |
+| input validation | Invalid PID, FF, I-term, Anti-Gravity, filter and rate values are rejected before erase/program | `fc_config_validate` and serialization bounds |
+| integrity fallback | Corrupt header, payload, CRC or commit marker selects the older valid slot | `read_slot_data`, CRC coverage and commit validation |
+| semantic integrity | A payload with a recomputed valid CRC is still rejected when configuration semantics are invalid | `decode_config` and `fc_config_validate` |
+| sequence | Sequence wraparound and subsequent save | `sequence_newer` and sequence increment |
+| invalid storage | Both slots invalid; load fails without modifying the caller's output | `fc_config_flash_load` |
+
+## Storage transaction
+
+Each 4 KiB slot uses two separate 256-byte program pages:
+
+1. Erase the inactive 4 KiB sector.
+2. Program the data page containing header, payload and CRC. The commit page
+   remains erased.
+3. Read back and validate header, CRC and configuration semantics.
+4. Program the commit marker in the second page, in a separate
+   `flash_safe_execute` operation.
+5. Read the complete slot back and verify its sequence and validity.
+
+A record without the exact commit marker is never selected by the loader.
+The prior slot is not erased during this transaction.
 
 ## What PASS means
 
-`HOST FLASH TESTS: PASS` means all listed assertions passed against the host simulation of the production persistence source.
+`HOST FLASH TESTS: PASS` means the assertions passed against the RAM-backed
+host model of the production configuration and Flash source.
 
 It does **not** prove:
 - compilation/linking against the actual Pico SDK and selected board target;
-- correct physical Flash capacity/reserved offsets on the assembled board;
-- multicore timing/locking behavior of the real `flash_safe_execute`;
-- actual power-failure behavior of the RP2040 Flash chip/controller;
-- MSP command integration, Core 0/Core 1 handoff, or boot-time application of the restored configuration.
+- correct physical Flash capacity and linker reservation on the assembled board;
+- multicore lockout timing, XIP behavior or real Flash-controller behavior;
+- physical brownout/erase behavior (the partial erase model is deliberately
+  simplified and is not a hardware failure model);
+- MSP command integration, Core 0/Core 1 handoff, or boot-time application
+  through the real attitude subsystem.
 
-Those require a target firmware build and hardware-in-the-loop tests. The host model simulates interrupted page programming, but does not model partial sector erase, electrical brownout behavior, or every possible Flash-controller failure mode.
+No physical power-cut test is required for the next planned validation stage.
 
 ## Failure triage
 
-Use the first failing category rather than changing serialization and slot logic together:
-
-1. **functional**: inspect payload field order, scale factors, rounding, and offsets.
-2. **recovery**: inspect which slot is erased, sequence increment/selection, and whether commit is written last.
-3. **execution failure**: inspect the return path from `flash_safe_execute`; verify no success is reported after rejection.
-4. **input validation**: inspect numeric conversion limits and whether invalid values can reach erase/program.
-5. **integrity fallback**: inspect header checks, CRC span, commit offset, and fallback selection.
-6. **target build/hardware only**: inspect Pico SDK integration, Flash size/linker layout, multicore safety, and actual boot/MSP flow before changing the host-tested serializer.
+1. **functional**: inspect serialization order, scale factors and quantization.
+2. **data-page recovery**: inspect erase, first-page programming and pre-commit validation.
+3. **commit-page recovery**: inspect the second-page offset and exact marker comparison.
+4. **erase recovery**: inspect inactive-slot selection; remember the emulator's
+   partial erase behavior is only a simplified software model.
+5. **input validation**: inspect production validator limits and numeric conversions.
+6. **integrity/semantic fallback**: inspect CRC span, payload offsets and semantic validation.
+7. **target integration**: inspect Pico SDK build, linker map, flash-safe multicore path and MSP/boot flow.
