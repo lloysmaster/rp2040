@@ -128,6 +128,9 @@ bool attitude_get_dynamic_notch_diagnostic(uint8_t axis,
 // real acumulado desde la última llamada, independientemente de LOOP_FREQ_HZ.
 void attitude_estimate(const q16_16 accel[3], const q16_16 gyro[3], float dt_s);
 void attitude_get_angles(float *roll_rad, float *pitch_rad, float *yaw_rad);
+/* Board alignment in degrees; setter is called by Core 0 while disarmed. */
+bool attitude_set_board_alignment(int16_t roll_deg, int16_t pitch_deg, int16_t yaw_deg);
+void attitude_get_board_alignment(int16_t *roll_deg, int16_t *pitch_deg, int16_t *yaw_deg);
 /* Copy the normalized world-to-body quaternion in W, X, Y, Z order. */
 void attitude_get_quaternion(float quaternion[4]);
 /* Dynamic-notch telemetry: frequencies are returned in 0.1 Hz units. */
