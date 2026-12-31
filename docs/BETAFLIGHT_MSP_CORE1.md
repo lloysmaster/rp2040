@@ -30,6 +30,7 @@
 | RAW_IMU | 102 | Acelerómetro 512 cuentas/g, gyro grados/s, mag cero |
 | RC | 105 | 16 canales CRSF convertidos a 1000–2000 us |
 | ATTITUDE | 108 | Roll/pitch en décimas de grado; yaw en grados |
+| ATTITUDE_QUATERNION | 167 | Cuaternión Q15 W/X/Y/Z para orientación Sensors |
 | ANALOG | 110 | 9 bytes API 1.46: voltaje, mAh, RSSI derivado de uplink LQ (0..1023), corriente y voltaje en centivoltios; RSSI cero sin enlace válido |
 | VOLTAGE_METERS | 128 | Medidor de batería ID 10; tensión en décimas de voltio |
 | CURRENT_METERS | 129 | Medidor de batería ID 10; consumo en mAh y corriente en mA; corriente cero mientras el sensor siga deshabilitado |
@@ -49,8 +50,8 @@
 | SENSOR_ALIGNMENT | 126 | 11 bytes API 1.47: gyro/ACC `CW270_DEG_FLIP` (8), máscara de gyro habilitado y offsets MAG neutros |
 | FEATURE_CONFIG | 36 | Máscara de 32 bits; anuncia AIRMODE (bit 22) y ANTI_GRAVITY (bit 28) según la configuración de compilación |
 | ACC_TRIM | 240 | Dos trims de acelerómetro (pitch, roll) en cero; no hay ajuste de trim implementado |
-| SENSOR_CONFIG | 96 | 5 bytes API 1.47; añade selector óptico (NONE) |
-| MSP2_SENSOR_CONFIG_ACTIVE | 0x300A | 6 bytes API 1.47; informa MPU6500/MPU9250 y acelerómetro según WHO_AM_I; barómetro, magnetómetro y rangefinder como no disponibles |
+| SENSOR_CONFIG | 96 | 6 bytes API 1.49: ACC, BARO, MAG, RANGEFINDER, OPTICALFLOW y PITOT |
+| MSP2_SENSOR_CONFIG_ACTIVE | 0x300A | 7 bytes API 1.49: gyro, ACC, BARO, MAG, rangefinder, optical flow y pitot |
 | MSP2_MCU_INFO | 0x300C | Nombre de MCU `RP2040`; ID 254 (`MCU_TYPE_ID_PROVIDED_BY_NAME`) |
 | MSP2_GYRO_SENSOR_ACTIVE | 0x300D | Cantidad e ID del gyro detectado (MPU6500/MPU9250) |
 | MSP2_RP2040_FILTER_STATUS | 0x300B | Extensión propia, 17 bytes; estado por eje del Dynamic Notch SDFT: activo, frecuencia candidata y frecuencia central en décimas de Hz |
@@ -103,6 +104,7 @@ La extensión privada `MSP2_RP2040_SET_PID_TUNING(0x3013)` modifica FF gain/cap 
 
 - El estimador complementario corre a 500 Hz, promediando cuatro ciclos del lazo de 2 kHz. Esto añade cálculo en Core 0, pero no trabajo USB.
 - `MSP_ATTITUDE` usa los ángulos publicados por Core 0.
+- `MSP_ATTITUDE_QUATERNION(167)` publica el cuaternión del estimador en Q15 desde el snapshot Core 0→Core 1.
 - `MSP_RAW_IMU` usa los valores Q16.16 del último ciclo de control convertidos a 512 cuentas/g y grados/s. El magnetómetro se informa como cero porque no hay hardware magnético.
 - `MSP_STATUS` anuncia ACC/GYRO según `imu_detected`, no según `imu_healthy`: el bit de sensor representa hardware detectado/registrado, mientras que el estado de salud y las inhibiciones se informan por separado. Así se evita que una falla transitoria o un estado de salud momentáneo haga que Configurator oculte la telemetría de sensores.
 - API 1.49 agrega el KV al final de `MSP_MOTOR_CONFIG`, extiende `MSP_RAW_GPS` a 23 bytes (sin GPS, todos los campos en cero) y agrega `MSP_PITOT` (8 bytes en cero, sin pitot).
@@ -142,7 +144,7 @@ No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el f
 
 ## Pruebas de PC
 
-`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX`, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING` y su setter `204`, `SET_PID(202)`, `SET_PID_ADVANCED(95)`, lecturas `PID_ADVANCED`, `FILTER_CONFIG`, `FEATURE_CONFIG`, `ADVANCED_CONFIG`, `MOTOR_CONFIG` API 1.49, `RAW_GPS`, `PITOT`, `SIMPLIFIED_TUNING` y extensiones MSP2 `0x300B`/`0xF00C`/`0x3013`/`0x3014`; también comprueba los límites y la composición de un único mailbox avanzado de 23 bytes para FF/I-term Relax/Anti-Gravity, además de `prearm_flags()` frente a `prearm_check()`):
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `ATTITUDE_QUATERNION(167)`, `SENSOR_CONFIG(96)` de 6 bytes, `SENSOR_CONFIG_ACTIVE(0x300A)` de 7 bytes, `STATUS`/`STATUS_EX`, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING` y su setter `204`, `SET_PID(202)`, `SET_PID_ADVANCED(95)`, lecturas `PID_ADVANCED`, `FILTER_CONFIG`, `FEATURE_CONFIG`, `ADVANCED_CONFIG`, `MOTOR_CONFIG` API 1.49, `RAW_GPS`, `PITOT`, `SIMPLIFIED_TUNING` y extensiones MSP2 `0x300B`/`0xF00C`/`0x3013`/`0x3014`; también comprueba los límites y la composición de un único mailbox avanzado de 23 bytes para FF/I-term Relax/Anti-Gravity, además de `prearm_flags()` frente a `prearm_check()`):
 
 ```
 gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
