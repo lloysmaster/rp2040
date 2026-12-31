@@ -223,6 +223,18 @@ def main() -> int:
         if "rx_uart = UART0" not in rx_uart:
             print("FAIL: la asignación RX no coincide con UART0.")
             return 1
+        print("\nCLI set rx_uart = UART0 (idempotente):")
+        set_result = cli_command(connected, "set rx_uart = UART0")
+        print(set_result or "<respuesta vacía>")
+        if "###ERROR" in set_result:
+            print("FAIL: el firmware rechazó conservar UART0.")
+            return 1
+        print("\nCLI set rx_uart = VCP (debe rechazarse):")
+        rejected = cli_command(connected, "set rx_uart = VCP")
+        print(rejected or "<respuesta vacía>")
+        if "###ERROR" not in rejected:
+            print("FAIL: el firmware no protegió la asignación física fija.")
+            return 1
         print("\nPASS: MSP identity, serial inventory y CLI raw STX/ETX respondieron.")
         return 0
     finally:
