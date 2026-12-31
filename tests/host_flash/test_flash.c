@@ -154,23 +154,26 @@ int main(void)
     power_cut_enabled = true;
     assert(!fc_config_flash_save(true));
     power_cut_enabled = false;
-    simulate_reboot_and_check(&(fc_config_t){0}); /* replaced below by explicit prior image */
-
-    /* Restore expected config from the last successful save. */
+    /* The second slot remains the last committed generation. */
     runtime_config = make_config(1.0f);
     simulate_reboot_and_check(&runtime_config);
 
-    /* A failed flash-safe operation must not damage either committed slot. */
+    /* A complete save after the interrupted attempt reuses the erased slot. */
+    runtime_config = make_config(2.0f);
+    assert(fc_config_flash_save(true));
+    simulate_reboot_and_check(&runtime_config);
+
+    /* A failed flash-safe operation must leave the newest committed slot intact. */
     reject_flash_operation = true;
     runtime_config = make_config(3.0f);
     assert(!fc_config_flash_save(true));
     reject_flash_operation = false;
-    runtime_config = make_config(1.0f);
+    runtime_config = make_config(2.0f);
     simulate_reboot_and_check(&runtime_config);
 
-    /* Corrupt the newest slot; loader must fall back to the older valid one. */
-    sim_flash[SLOT1_OFFSET + 20] ^= 0x01;
-    runtime_config = make_config(0.0f);
+    /* Corrupt newest slot; loader must fall back to the previous valid slot. */
+    sim_flash[SLOT0_OFFSET + 20] ^= 0x01;
+    runtime_config = make_config(1.0f);
     simulate_reboot_and_check(&runtime_config);
 
     /* Invalid boolean encoding is rejected even if the record CRC is recomputed
