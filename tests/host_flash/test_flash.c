@@ -105,26 +105,40 @@ static fc_config_t make_config(float seed)
     return c;
 }
 
+static bool float_near(float a, float b, float tolerance)
+{
+    const float difference = (a > b) ? (a - b) : (b - a);
+    return difference <= tolerance;
+}
+
 static void assert_config_equal(const fc_config_t *a, const fc_config_t *b)
 {
     for (unsigned i=0;i<3;i++) {
-        assert(a->pid[i].kp == b->pid[i].kp);
-        assert(a->pid[i].ki == b->pid[i].ki);
-        assert(a->pid[i].kd == b->pid[i].kd);
-        assert(a->pid[i].kff == b->pid[i].kff);
+        /* Match the precision used by the on-Flash integer representation. */
+        assert(float_near(a->pid[i].kp, b->pid[i].kp, 0.126f));   /* 1/4 */
+        assert(float_near(a->pid[i].ki, b->pid[i].ki, 0.126f));   /* 1/4 */
+        assert(float_near(a->pid[i].kd, b->pid[i].kd, 0.00051f)); /* 1/1000 */
+        assert(float_near(a->pid[i].kff, b->pid[i].kff, 0.00051f));
         assert(a->advanced.ff_gain_milli[i] == b->advanced.ff_gain_milli[i]);
         assert(a->advanced.ff_limit[i] == b->advanced.ff_limit[i]);
-        assert(a->rates.super_rate[i] == b->rates.super_rate[i]);
+        assert(float_near(a->rates.super_rate[i], b->rates.super_rate[i], 0.0000051f));
     }
     assert(a->advanced.iterm_relax_mask == b->advanced.iterm_relax_mask);
+    assert(a->advanced.iterm_relax_rate_dhz == b->advanced.iterm_relax_rate_dhz);
     assert(a->advanced.anti_gravity_enabled == b->advanced.anti_gravity_enabled);
+    assert(a->advanced.anti_gravity_throttle_delta == b->advanced.anti_gravity_throttle_delta);
+    assert(a->advanced.anti_gravity_boost_milli == b->advanced.anti_gravity_boost_milli);
+    assert(a->advanced.anti_gravity_decay_ms == b->advanced.anti_gravity_decay_ms);
+    assert(a->filters.gyro_lpf1_hz == b->filters.gyro_lpf1_hz);
+    assert(a->filters.gyro_lpf2_hz == b->filters.gyro_lpf2_hz);
+    assert(a->filters.dterm_lpf_hz == b->filters.dterm_lpf_hz);
+    assert(a->filters.dynamic_notch_q_x100 == b->filters.dynamic_notch_q_x100);
     assert(a->filters.dynamic_notch_min_hz == b->filters.dynamic_notch_min_hz);
     assert(a->filters.dynamic_notch_max_hz == b->filters.dynamic_notch_max_hz);
-    assert(a->rates.base_rate_dps == b->rates.base_rate_dps);
-    assert(a->rates.rc_rate == b->rates.rc_rate);
-    assert(a->rates.expo == b->rates.expo);
+    assert(float_near(a->rates.base_rate_dps, b->rates.base_rate_dps, 0.00051f));
+    assert(float_near(a->rates.rc_rate, b->rates.rc_rate, 0.0000051f));
+    assert(float_near(a->rates.expo, b->rates.expo, 0.0000051f));
 }
-
 static void simulate_reboot_and_check(const fc_config_t *expected)
 {
     fc_config_t restored = {0};
