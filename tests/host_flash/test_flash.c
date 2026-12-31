@@ -23,29 +23,65 @@ static fc_config_t runtime_config;
 static jmp_buf power_cut_env;
 static bool power_cut_enabled;
 static size_t power_cut_after_bytes;
+static bool power_cut_during_erase;
+static size_t erase_cut_after_bytes;
 static bool reject_flash_operation;
 static unsigned erase_calls;
 static unsigned program_calls;
 
-bool fc_config_capture(fc_config_t *out)
+/* Runtime API doubles: production fc_config_capture/validate are compiled below. */
+bool attitude_get_pid(uint8_t axis, float *kp, float *ki, float *kd, float *kff)
 {
-    if (!out) return false;
-    *out = runtime_config;
+    if (axis >= 3u || !kp || !ki || !kd || !kff) return false;
+    *kp = runtime_config.pid[axis].kp;
+    *ki = runtime_config.pid[axis].ki;
+    *kd = runtime_config.pid[axis].kd;
+    *kff = runtime_config.pid[axis].kff;
     return true;
 }
 
-bool fc_config_validate(const fc_config_t *c)
+bool attitude_get_msp_tuning_config(attitude_msp_tuning_config_t *out)
 {
-    if (!c || c->schema_version != FC_CONFIG_SCHEMA_VERSION) return false;
-    for (unsigned i=0;i<3;i++) {
-        if (c->pid[i].kp < 0 || c->pid[i].ki < 0 ||
-            c->pid[i].kd < 0 || c->pid[i].kff < 0 ||
-            c->advanced.ff_limit[i] == 0 ||
-            c->rates.super_rate[i] < 0) return false;
-    }
-    return c->advanced.iterm_relax_mask <= 7 &&
-           c->filters.dynamic_notch_min_hz <= c->filters.dynamic_notch_max_hz;
+    if (!out) return false;
+    memcpy(out->ff_gain_milli, runtime_config.advanced.ff_gain_milli, sizeof(out->ff_gain_milli));
+    memcpy(out->ff_limit, runtime_config.advanced.ff_limit, sizeof(out->ff_limit));
+    out->iterm_relax_mask = runtime_config.advanced.iterm_relax_mask;
+    out->iterm_relax_rate_dhz = runtime_config.advanced.iterm_relax_rate_dhz;
+    out->anti_gravity_enabled = runtime_config.advanced.anti_gravity_enabled;
+    out->anti_gravity_throttle_delta = runtime_config.advanced.anti_gravity_throttle_delta;
+    out->anti_gravity_boost_milli = runtime_config.advanced.anti_gravity_boost_milli;
+    out->anti_gravity_decay_ms = runtime_config.advanced.anti_gravity_decay_ms;
+    return true;
 }
+
+bool attitude_get_filter_config(attitude_filter_config_t *out)
+{
+    if (!out) return false;
+    out->gyro_lpf1_hz = runtime_config.filters.gyro_lpf1_hz;
+    out->gyro_lpf2_hz = runtime_config.filters.gyro_lpf2_hz;
+    out->dterm_lpf_hz = runtime_config.filters.dterm_lpf_hz;
+    out->dynamic_notch_q_x100 = runtime_config.filters.dynamic_notch_q_x100;
+    out->dynamic_notch_min_hz = runtime_config.filters.dynamic_notch_min_hz;
+    out->dynamic_notch_max_hz = runtime_config.filters.dynamic_notch_max_hz;
+    return true;
+}
+
+void attitude_get_rate_config(rates_config_t *out)
+{
+    if (out) *out = runtime_config.rates;
+}
+
+uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff)
+{
+    (void)axis; (void)kp; (void)ki; (void)kd; (void)kff;
+    return PID_STATUS_OK;
+}
+bool attitude_set_msp_tuning_config(const attitude_msp_tuning_config_t *config)
+{ return config != NULL; }
+bool attitude_set_filter_config(const attitude_filter_config_t *config)
+{ return config != NULL; }
+bool attitude_set_rate_config(const rates_config_t *config)
+{ return config != NULL; }
 
 void flash_range_erase(uint32_t offset, size_t count)
 {
@@ -53,6 +89,11 @@ void flash_range_erase(uint32_t offset, size_t count)
     assert(count == FLASH_SECTOR_SIZE);
     assert(offset + count <= FLASH_BYTES);
     erase_calls++;
+    if (power_cut_during_erase) {
+        const size_t partial = erase_cut_after_bytes < count ? erase_cut_after_bytes : count;
+        memset(sim_flash + offset, 0xFF, partial);
+        longjmp(power_cut_env, 1);
+    }
     memset(sim_flash + offset, 0xFF, count);
 }
 
@@ -79,6 +120,7 @@ int flash_safe_execute(void (*func)(void *), void *param, uint32_t timeout_ms)
     if (reject_flash_operation) return -1;
     if (setjmp(power_cut_env) != 0) {
         power_cut_enabled = false;
+        power_cut_during_erase = false;
         return -1;
     }
     func(param);
@@ -207,6 +249,22 @@ static void test_power_loss_points(void)
 
     save_config(30.0f); /* a later complete save must recover and reuse the other slot */
     puts("[PASS] recovery: interrupted page programming before/during record fields");
+
+    /* Erase interruption targets the older slot; the newest slot must survive. */
+    static const size_t erase_cuts[] = {0u, 1u, FLASH_SECTOR_SIZE / 2u, FLASH_SECTOR_SIZE - 1u};
+    for (size_t i=0;i<sizeof(erase_cuts)/sizeof(erase_cuts[0]);i++) {
+        memset(sim_flash, 0xFF, sizeof(sim_flash));
+        save_config(12.0f);
+        save_config(13.0f);
+        runtime_config = make_config(14.0f);
+        erase_cut_after_bytes = erase_cuts[i];
+        power_cut_during_erase = true;
+        assert(!fc_config_flash_save(true));
+        power_cut_during_erase = false;
+        runtime_config = make_config(13.0f);
+        simulate_reboot_and_check(&runtime_config);
+    }
+    puts("[PASS] recovery: interrupted sector erase preserves the newest committed slot");
 }
 
 static void test_flash_safe_rejection(void)
@@ -265,7 +323,8 @@ static void test_invalid_numeric_values(void)
 
     runtime_config = make_config(50.0f);
     simulate_reboot_and_check(&runtime_config);
-    puts("[PASS] input validation: numeric and structural invalid configs rejected before Flash erase/program");
+    puts("[PASS] input validation: production validator rejects PID, FF, I-term, Anti-Gravity, filter and rate bounds");
+    puts("[PASS] input validation: invalid configs rejected before Flash erase/program; previous record retained");
 }
 
 static void test_corrupt_record_fields(void)
@@ -307,7 +366,11 @@ static void test_both_slots_invalid(void)
     sim_flash[SLOT0_OFFSET] ^= 0x01u;
     sim_flash[SLOT1_OFFSET] ^= 0x01u;
     assert(!fc_config_flash_load(&restored));
-    puts("[PASS] integrity: load fails cleanly when both slots are invalid");
+    memset(&restored, 0xA5, sizeof(restored));
+    fc_config_t sentinel = restored;
+    assert(!fc_config_flash_load(&restored));
+    assert(memcmp(&restored, &sentinel, sizeof(restored)) == 0);
+    puts("[PASS] integrity: both slots invalid; load fails without modifying output");
 }
 
 int main(void)
