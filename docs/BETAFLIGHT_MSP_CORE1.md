@@ -63,7 +63,7 @@
 | MSP2_COMMON_SERIAL_CONFIG | 0x1009 | API 1.49: lista VCP (ID 20) y UART0 (ID 0), con máscaras de función en cero porque la asignación pasa a ajustes por función; no implementa asignación configurable ni SET_SERIAL_CONFIG |
 | MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
 | MSP2_SEND_DSHOT_COMMAND | 0x3003 | Comando estándar usado por Motors para dirección Normal/Reversed; operación blocking coordinada con Core 0 |
-| MSP2_CLI_COMMAND | 0x3012 | CLI ASCII restringida para diagnóstico DShot; no es una CLI Betaflight completa |
+| MSP2_CLI_COMMAND | 0x3012 | CLI ASCII restringida: `sensor_hardware` devuelve las listas de hardware que admite este firmware; `dshotstatus`/`dshotprog` cubren el diagnóstico y la dirección de motores. No es una CLI Betaflight completa |
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
