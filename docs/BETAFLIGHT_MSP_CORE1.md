@@ -398,9 +398,15 @@ little-endian (roll, pitch, yaw). Los setters se rechazan si la última
 fotografía MSP indica armado, si el payload no mide seis bytes, si los
 ángulos salen de -180..360 grados o si el mailbox ya está ocupado.
 
-El setter se transporta mediante un mailbox Core1→Core0. Core0 actualiza
-una matriz Q16.16 precomputada; el cálculo trigonométrico ocurre al cambiar
-la configuración y no dentro del lazo PID. La rotación de placa se aplica
+El setter se transporta mediante un mailbox Core1→Core0. El ACK MSP indica
+que la solicitud quedó encolada, no que ya fue aplicada. Core 1 conserva el
+último readback confirmado; Core 0 toma el mailbox, aplica la matriz mediante
+`attitude_set_board_alignment()` y comunica explícitamente el resultado.
+Solo si la aplicación tiene éxito se actualiza el readback de MSP. Si Core 0
+rechaza la operación (por ejemplo, porque el FC pasó a armado entre la
+validación y el consumo), se conserva el último valor confirmado y se libera
+el mailbox. La matriz Q16.16 se precomputa al cambiar la configuración; el
+cálculo trigonométrico no ocurre dentro del lazo PID. La rotación se aplica
 a las muestras de gyro usadas por el control y a gyro/acelerómetro usados
 por el estimador. La función de rotación se ubica en SRAM.
 
@@ -409,5 +415,7 @@ No se agregaron a la configuración Flash; se perderán al reiniciar. Esto
 mantiene separado el trabajo de Sensors de la siguiente etapa de persistencia.
 
 La prueba host `test_sensor_config_and_board_alignment()` comprueba los
-seis bytes de hardware, la lectura inicial, escritura/readback de ángulos,
-consumo único del mailbox y rechazo de escritura mientras está armado.
+seis bytes de hardware, la lectura inicial, el readback diferido hasta la
+confirmación de Core 0, el mantenimiento del valor anterior ante un fallo de
+aplicación, el consumo único del mailbox y el rechazo de escritura mientras
+está armado.
