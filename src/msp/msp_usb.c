@@ -574,7 +574,7 @@ static void usb_app_cli_execute_line(void)
          * value so the App can save its current selection; never reroute it. */
         usb_app_cli_send_reply("rx_uart = UART0\r\n");
     } else if (strncmp(usb_cli_line, "set rx_uart =", 13u) == 0) {
-        usb_app_cli_send_reply("###ERROR IN cli: rx_uart is fixed to UART0###\\r\\n");
+        usb_app_cli_send_reply("###ERROR IN cli: rx_uart is fixed to UART0###\r\n");
     } else if (strcmp(usb_cli_line, "sensor_hardware") == 0) {
         usb_app_cli_send_reply(
             "gyro: MPU6500, MPU9250\r\n"
