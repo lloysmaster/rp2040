@@ -161,6 +161,13 @@ static void test_parser_basic(void)
     CHECK(!err && len == 4u && memcmp(variant, "BTFL", 4u) == 0,
           "FC_VARIANT debe anunciar BTFL para la UI oficial");
 
+    /* Betaflight App only enables its raw MSP CLI session from FC 4.5.4. */
+    CHECK(request_v1(3u, NULL, 0u), "FC_VERSION sin respuesta");
+    const uint8_t *fc_version = reply_v1(3u, &len, &err);
+    CHECK(!err && len == 3u && fc_version[0] == 4u &&
+          fc_version[1] == 5u && fc_version[2] == 4u,
+          "FC_VERSION debe cumplir el piso CLI 4.5.4 de la App");
+
     /* checksum malo: no responde */
     uint8_t f[16]; const uint16_t n = build_v1(f, 1u, NULL, 0u);
     f[n - 1] ^= 0x55u;
