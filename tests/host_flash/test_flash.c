@@ -115,7 +115,12 @@ static void assert_config_equal(const fc_config_t *a, const fc_config_t *b)
 {
     for (unsigned i=0;i<3;i++) {
         /* Match the precision used by the on-Flash integer representation. */
-        assert(float_near(a->pid[i].kp, b->pid[i].kp, 0.126f));   /* 1/4 */
+        if (!float_near(a->pid[i].kp, b->pid[i].kp, 0.126f)) {
+            fprintf(stderr, "PID[%u].kp mismatch: restored=%.9g expected=%.9g delta=%.9g\\n",
+                    i, (double)a->pid[i].kp, (double)b->pid[i].kp,
+                    (double)(a->pid[i].kp - b->pid[i].kp));
+            abort();
+        }
         assert(float_near(a->pid[i].ki, b->pid[i].ki, 0.126f));   /* 1/4 */
         assert(float_near(a->pid[i].kd, b->pid[i].kd, 0.00051f)); /* 1/1000 */
         assert(float_near(a->pid[i].kff, b->pid[i].kff, 0.00051f));
