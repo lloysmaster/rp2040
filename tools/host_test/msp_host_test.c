@@ -1225,12 +1225,37 @@ static void test_sensor_config_and_board_alignment(void)
     CHECK(!msp_usb_take_board_alignment(applied),
           "board alignment mailbox debe consumirse una sola vez");
 
+    /* Core 1 must not expose the candidate before Core 0 applies it. */
+    CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG pending readback sin respuesta");
+    alignment = reply_v1(38u, &len, &error);
+    CHECK(!error && len == 6u &&
+          alignment[0] == 0u && alignment[1] == 0u &&
+          alignment[2] == 0u && alignment[3] == 0u &&
+          alignment[4] == 0u && alignment[5] == 0u,
+          "readback adelantado antes de confirmar Core 0");
+
+    msp_usb_complete_board_alignment(true);
     CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG readback sin respuesta");
     alignment = reply_v1(38u, &len, &error);
     CHECK(!error && len == 6u && alignment[0] == 90u && alignment[1] == 0u &&
           alignment[2] == 0xA6u && alignment[3] == 0xFFu &&
           alignment[4] == 45u && alignment[5] == 0u,
-          "BOARD_ALIGNMENT_CONFIG readback no coincide");
+          "BOARD_ALIGNMENT_CONFIG readback no coincide tras aplicar");
+
+    /* A failed Core-0 apply must preserve the last confirmed readback. */
+    const uint8_t second_alignment[6] = { 10u, 0u, 20u, 0u, 30u, 0u };
+    CHECK(request_v1(39u, second_alignment, sizeof(second_alignment)),
+          "segunda solicitud SET_BOARD_ALIGNMENT_CONFIG sin respuesta");
+    (void)reply_v1(39u, &len, &error);
+    CHECK(!error, "segunda solicitud de alineación rechazada inesperadamente");
+    CHECK(msp_usb_take_board_alignment(applied),
+          "segunda solicitud no llegó al mailbox");
+    msp_usb_complete_board_alignment(false);
+    CHECK(request_v1(38u, NULL, 0u), "readback tras fallo sin respuesta");
+    alignment = reply_v1(38u, &len, &error);
+    CHECK(!error && len == 6u && alignment[0] == 90u && alignment[2] == 0xA6u &&
+          alignment[3] == 0xFFu && alignment[4] == 45u,
+          "un fallo de aplicación modificó el readback confirmado");
 
     publish(true, 0u);
     const uint8_t rejected[6] = { 0u, 0u, 0u, 0u, 0u, 0u };
