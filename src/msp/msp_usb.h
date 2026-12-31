@@ -91,6 +91,7 @@ bool msp_usb_take_filter_config(uint8_t values[MSP_FILTER_CONFIG_SIZE]);
 /* Board-alignment update, consumed by Core 0; complete only after actual apply. */
 bool msp_usb_take_board_alignment(int16_t values[3]);
 void msp_usb_complete_board_alignment(bool applied);
+void msp_usb_service_board_alignment_result(void);
 void msp_usb_complete_filter_config(bool applied);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
