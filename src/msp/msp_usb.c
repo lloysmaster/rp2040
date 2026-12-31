@@ -572,7 +572,7 @@ static void usb_app_cli_execute_line(void)
     } else if (strcmp(usb_cli_line, "set rx_uart = UART0") == 0) {
         /* The receiver is physically wired to UART0. Accept the idempotent
          * value so the App can save its current selection; never reroute it. */
-        usb_app_cli_send_reply("rx_uart = UART0\\r\\n");
+        usb_app_cli_send_reply("rx_uart = UART0\r\n");
     } else if (strncmp(usb_cli_line, "set rx_uart =", 13u) == 0) {
         usb_app_cli_send_reply("###ERROR IN cli: rx_uart is fixed to UART0###\\r\\n");
     } else if (strcmp(usb_cli_line, "sensor_hardware") == 0) {
