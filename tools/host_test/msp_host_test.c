@@ -198,14 +198,14 @@ static void test_parser_basic(void)
 
     /* API 1.49 serial config has no per-port function mask. */
     CHECK(request_v2(0x1009u, NULL, 0u), "MSP2_COMMON_SERIAL_CONFIG sin respuesta");
-    CHECK(host_tx[6] == 21u && host_tx[7] == 0u && host_tx[8] == 2u,
+    CHECK(host_tx[6] == 19u && host_tx[7] == 0u && host_tx[8] == 2u,
           "COMMON_SERIAL_CONFIG API 1.49 length/count");
-    CHECK(host_tx[9] == 20u && host_tx[19] == 0u,
-          "COMMON_SERIAL_CONFIG port identifiers");
-    for (uint8_t i = 10u; i < 14u; ++i)
-        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG USB function mask byte %u", i);
-    for (uint8_t i = 20u; i < 24u; ++i)
-        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG UART function mask byte %u", i);
+    CHECK(host_tx[9] == 20u && host_tx[18] == 50u,
+          "COMMON_SERIAL_CONFIG USB VCP/UART0 identifiers");
+    for (uint8_t i = 10u; i < 18u; ++i)
+        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG USB mask/baud byte %u", i);
+    for (uint8_t i = 19u; i < 27u; ++i)
+        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG UART0 mask/baud byte %u", i);
 
     /* MSP_STATUS sensor bits describe detected hardware, not transient health.
      * This reproduces the case where the MPU is present but imu_healthy is false. */
@@ -1437,8 +1437,8 @@ static void test_msp2_common_serial_config(void)
         CHECK(p[0] == 2u, "COMMON_SERIAL_CONFIG debe enumerar dos puertos");
         CHECK(p[1] == 20u, "COMMON_SERIAL_CONFIG primer puerto debe ser USB VCP");
         CHECK(p[10] == 50u, "COMMON_SERIAL_CONFIG segundo puerto debe ser UART0 (ID 50)");
-        for (uint8_t i = 0u; i < 18u; ++i) {
-            if (i == 1u || i == 10u) continue;
+        for (uint8_t i = 0u; i < 19u; ++i) {
+            if (i == 0u || i == 1u || i == 10u) continue;
             CHECK(p[i] == 0u,
                   "COMMON_SERIAL_CONFIG byte reservado/máscara/baud[%u] debe ser cero",
                   i);
