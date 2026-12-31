@@ -19,9 +19,11 @@ little-endian form so compiler padding and ABI changes do not alter the format.
 - Gyro LPF1/LPF2, D-term LPF, Dynamic Notch Q and frequency bounds.
 - Base rate, RC rate, expo and per-axis super rate.
 
-The production capture and validation functions are compiled into the host
-regression test. Attitude getters are mocked there; the real attitude subsystem
-and its setters still require target-level integration validation.
+The production capture, validation and apply functions are compiled into the
+host regression test. The attitude runtime API is mocked: setter doubles update
+a complete runtime snapshot and inject one-shot failures to exercise rollback.
+This verifies the orchestration in `fc_config_apply`, not the implementation of
+the real `attitude.c` setters. Real attitude integration remains pending.
 
 ## On-Flash layout and transaction
 
@@ -67,8 +69,9 @@ The test compiles the production `fc_config.c` and `fc_config_flash.c` with
 mock Pico SDK / Flash functions. Coverage includes round-trip and quantization,
 A/B alternation, disarmed guard, data-page interruption, partial commit-page
 programming, simplified partial erase, safe-execute rejection both before erase and between data verification and commit, injected data-page readback corruption, invalid numeric
-inputs, structural and semantic corruption, sequence wraparound and invalid
-storage handling.
+inputs, structural and semantic corruption, sequence wraparound, invalid
+storage handling, successful application of every config group, and rollback
+after injected PID/tuning/filter/rate setter failures.
 
 The emulator's partial erase model is simplified. It is not intended to model
 the physical Flash controller's behavior during brownout. No physical power-cut
