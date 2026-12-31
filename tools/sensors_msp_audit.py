@@ -291,11 +291,26 @@ def inspect_sensor_payloads(frames: dict[tuple[int, int], Frame],
         flags = cli.payload[2]
         text = cli.payload[3:3 + declared].decode("utf-8", errors="replace").strip()
         print(f"  flags=0x{flags:02X}, text={text!r}")
-        supported = all(f"{name}:" in text for name in ("gyro", "acc", "baro", "mag"))
-        check(supported, "sensor_hardware returns gyro/acc/baro/mag name lists", failures)
-        if not supported:
-            print("  [INFO] Current RP2040 CLI is restricted to DShot commands; "
-                  "the App's dynamic sensor-name lookup cannot populate labels.")
+        sensor_lines = {}
+        for line in text.splitlines():
+            if ":" not in line:
+                continue
+            name, values = line.split(":", 1)
+            sensor_lines[name.strip()] = [value.strip() for value in values.split(",")
+                                          if value.strip()]
+        required = ("gyro", "acc", "baro", "mag", "rangefinder", "opticalflow", "pitot")
+        supported = all(name in sensor_lines and sensor_lines[name] for name in required)
+        check(supported, "sensor_hardware returns all seven Betaflight sensor name lists", failures)
+        if supported:
+            check("MPU6500" in sensor_lines["gyro"] and "MPU9250" in sensor_lines["gyro"],
+                  "gyro lookup includes the two IMUs supported by this firmware", failures)
+            check("MPU6500" in sensor_lines["acc"] and "MPU9250" in sensor_lines["acc"],
+                  "accelerometer lookup includes the two IMUs supported by this firmware", failures)
+            for name in ("baro", "mag", "rangefinder", "opticalflow", "pitot"):
+                check(sensor_lines[name] == ["NONE"],
+                      f"{name} lookup advertises only NONE (not implemented)", failures)
+        else:
+            print("  [INFO] Incomplete sensor_hardware output; App cannot build all sensor labels.")
 
     return failures
 
@@ -370,8 +385,12 @@ def self_test() -> int:
         (1, MSP_RAW_IMU): Frame(1, MSP_RAW_IMU, bytes(18)),
         (1, MSP_ALTITUDE): Frame(1, MSP_ALTITUDE, bytes(6)),
         (2, MSP2_CLI_COMMAND): Frame(2, MSP2_CLI_COMMAND,
-                                      struct.pack("<H", 47) + b"\0" +
-                                      b"gyro: MPU6500\nacc: MPU6500\nbaro: NONE\nmag: NONE"),
+                                      (lambda cli: struct.pack("<H", len(cli)) + b"\\0" + cli)(
+                                          b"gyro: MPU6500, MPU9250\\n"
+                                          b"acc: MPU6500, MPU9250\\n"
+                                          b"baro: NONE\\nmag: NONE\\n"
+                                          b"rangefinder: NONE\\n"
+                                          b"opticalflow: NONE\\npitot: NONE")),
     }
     failures = inspect_sensor_payloads(samples, who_am_i=0x70)
     # Exercise both framing encoders/decoders independently.
