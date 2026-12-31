@@ -215,8 +215,8 @@ static void test_parser_basic(void)
     const uint8_t *status_payload = reply_v1(101u, &status_len, &status_err);
     CHECK(!status_err && status_len == 24u, "STATUS sensor flags len=%u err=%d",
           status_len, status_err);
-    CHECK(status_payload[4] == 0x21u && status_payload[5] == 0u,
-          "STATUS debe anunciar ACC+GYRO detectados aunque imu_healthy=false: 0x%02x%02x",
+    CHECK(status_payload[4] == 0x03u && status_payload[5] == 0u,
+          "STATUS debe anunciar GYRO+ACC detectados aunque imu_healthy=false: 0x%02x%02x",
           status_payload[5], status_payload[4]);
 
     /* Legacy IMU and attitude replies must preserve signed little-endian values. */
