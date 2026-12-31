@@ -2541,6 +2541,7 @@ void msp_usb_core1(void)
             usb_cli_last_was_cr = false;
         }
         consume_snapshots();
+        msp_usb_service_board_alignment_result();
 
         /*
          * Once a passthrough request is accepted, stop parsing MSP until
@@ -2709,11 +2710,20 @@ bool msp_usb_take_board_alignment(int16_t values[3])
 
 void msp_usb_complete_board_alignment(bool applied)
 {
-    if (applied) {
+    /* Core 0 publishes only a result; Core 1 owns the MSP readback shadow. */
+    __atomic_store_n(&board_alignment_pending, applied ? 3u : 4u, __ATOMIC_RELEASE);
+}
+
+void msp_usb_service_board_alignment_result(void)
+{
+    const uint32_t state = __atomic_load_n(&board_alignment_pending, __ATOMIC_ACQUIRE);
+    if (state == 3u) {
         for (uint8_t axis = 0u; axis < 3u; ++axis)
             board_alignment_shadow[axis] = board_alignment_mailbox[axis];
+        __atomic_store_n(&board_alignment_pending, 0u, __ATOMIC_RELEASE);
+    } else if (state == 4u) {
+        __atomic_store_n(&board_alignment_pending, 0u, __ATOMIC_RELEASE);
     }
-    __atomic_store_n(&board_alignment_pending, 0u, __ATOMIC_RELEASE);
 }
 
 void msp_usb_mark_pid_diag_consumed(void)
