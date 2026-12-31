@@ -1423,8 +1423,25 @@ static void test_sensor_config_and_board_alignment(void)
     CHECK(error, "SET_BOARD_ALIGNMENT_CONFIG debe rechazarse armado");
 }
 
+static void test_cli_rx_uart_readback(void)
+{
+    static const char command[] = "get rx_uart";
+    static const char expected[] = "rx_uart = UART0\r\n# ";
+
+    host_tx_len = 0u;
+    memcpy(usb_cli_line, command, sizeof(command));
+    usb_cli_line_length = (uint8_t)(sizeof(command) - 1u);
+    usb_cli_execute_line();
+
+    CHECK(host_tx_len == sizeof(expected) - 1u &&
+          memcmp(host_tx, expected, sizeof(expected) - 1u) == 0,
+          "CLI get rx_uart debe informar UART0 (salida recibida: %.*s)",
+          (int)host_tx_len, host_tx);
+}
+
 int main(void)
 {
+    test_cli_rx_uart_readback();
     test_msp_pid_coefficient_mapping();
     test_msp2_runtime_config_audit();
     test_parser_basic();
