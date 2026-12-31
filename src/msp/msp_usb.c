@@ -104,7 +104,7 @@
 #define MSP_ARMING_DISABLED_NO_GYRO        (1u << 0)
 #define MSP_ARMING_DISABLED_RX_FAILSAFE    (1u << 2)
 #define MSP_ARMING_DISABLED_THROTTLE       (1u << 7)
-#define MSP_ARMING_DISABLED_CALIBRATING    (1u << 12)
+#define MSP_ARMING_DISABLED_ACC_CALIBRATION (1u << 23)
 #define MSP_ARMING_DISABLED_DSHOT_TELEM    (1u << 20)
 #define MSP_ARMING_DISABLED_MOTOR_PROTOCOL (1u << 24)
 #define MSP_ARMING_DISABLED_ARM_SWITCH     (1u << 29)
@@ -440,7 +440,7 @@ static uint32_t arming_disable_flags(const msp_snapshot_t *s)
     if ((b & PREARM_FLAG_IMU) != 0u)         flags |= MSP_ARMING_DISABLED_NO_GYRO;
     if ((b & PREARM_FLAG_NO_RC) != 0u)       flags |= MSP_ARMING_DISABLED_RX_FAILSAFE;
     if ((b & PREARM_FLAG_THROTTLE) != 0u)    flags |= MSP_ARMING_DISABLED_THROTTLE;
-    if ((b & PREARM_FLAG_CAL) != 0u)         flags |= MSP_ARMING_DISABLED_CALIBRATING;
+    if ((b & PREARM_FLAG_CAL) != 0u)         flags |= MSP_ARMING_DISABLED_ACC_CALIBRATION;
     if ((b & PREARM_FLAG_ESC_SILENT) != 0u)  flags |= MSP_ARMING_DISABLED_DSHOT_TELEM;
     if ((b & PREARM_FLAG_DSHOT) != 0u)       flags |= MSP_ARMING_DISABLED_MOTOR_PROTOCOL;
     if ((b & PREARM_FLAG_SWITCH_HIGH) != 0u) flags |= MSP_ARMING_DISABLED_ARM_SWITCH;
@@ -763,12 +763,12 @@ static void on_msp_request(void *context,
             /*
              * API 1.49 BOARD_INFO problem bits are configuration state:
              * bit 0 = accelerometer needs calibration; bit 1 = motor protocol
-             * disabled. This target has no independent accelerometer-calibration
-             * state yet, so report it as uncalibrated. Do not substitute the
-             * gyro-bias calibration flag or transient DShot runtime health.
-             * DShot is enabled by this build's motor configuration.
+             * disabled. This MPU calibration record includes both gyro bias and accelerometer bias /
+             * gravity reference. Report the actual validated calibration state;
+             * DShot runtime health is not a BOARD_INFO configuration problem.
              */
-            uint32_t problems = 1u;
+            uint32_t problems = latest_snapshot_valid &&
+                !latest_snapshot.calibration_valid ? 1u : 0u;
 
             memcpy(&info[offset], "RPFC", 4u);
             offset += 4u;
