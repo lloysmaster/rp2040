@@ -17,6 +17,7 @@
 #define RECORD_CRC_OFFSET (RECORD_HEADER_BYTES + RECORD_PAYLOAD_BYTES)
 #define RECORD_COMMIT_OFFSET (RECORD_CRC_OFFSET + 4u)
 #define RECORD_END_OFFSET (RECORD_COMMIT_OFFSET + 4u)
+_Static_assert(RECORD_END_OFFSET <= FLASH_PAGE_SIZE, "test record must fit one Flash page");
 
 uint8_t sim_flash[FLASH_BYTES];
 static fc_config_t runtime_config;
@@ -496,6 +497,7 @@ int main(void)
     test_sequence_wraparound();
     test_both_slots_invalid();
 
+    puts("[PASS] integration boundary: production fc_config_capture/validate; attitude getters are mocked");
     puts("HOST FLASH TESTS: PASS");
     puts("TEST LEVEL: host-side functional/unit simulation; hardware-in-the-loop not performed");
     return 0;
