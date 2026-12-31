@@ -240,7 +240,7 @@ int main(void) {
 
     uint32_t last_sample_us = time_us_32();
     uint32_t housekeeping_count = 0u;
-    uint8_t msp_snapshot_divider = 0u;
+    uint32_t msp_snapshot_last_publish_us = time_us_32();
     bool msp_snapshot_pending = false;
     static bool esc_armed = false;
     bool arm_sequence_pending = false;
@@ -1522,10 +1522,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             // La bateria mantiene su periodo interno de 50 Hz; el planificador
             // de telemetria se atiende a 1 kHz para no retrasar el TX CRSF.
             battery_update();
-            if (++msp_snapshot_divider >= 10u) {
-                msp_snapshot_divider = 0u;
-                msp_snapshot_pending = true;
-            }
             telemetry_set_armed(esc_armed);
             telemetry_update();
 #if IMU_DIAG_LOOP_ENABLED
@@ -1542,6 +1538,19 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         
         // Publicar el snapshot pendiente sin exigir una iteracion sin control.
         // La construccion ocurre despues del despacho de control, no dentro de su rutina.
+        /*
+         * MSP telemetry publication must not depend on control_ran or the
+         * housekeeping divider: when the IMU is unavailable, Core 0 still
+         * needs to publish a snapshot so Core 1 can answer status/config and
+         * report the current sensor state. Keep this work outside the 2 kHz
+         * control path and publish at a bounded 100 Hz.
+         */
+        const uint32_t msp_snapshot_now_us = time_us_32();
+        if ((uint32_t)(msp_snapshot_now_us - msp_snapshot_last_publish_us) >= 10000u) {
+            msp_snapshot_last_publish_us = msp_snapshot_now_us;
+            msp_snapshot_pending = true;
+        }
+
         if (msp_snapshot_pending) {
             msp_snapshot_pending = false;
         // Publicar una copia coherente y acotada para Core 1. El productor
