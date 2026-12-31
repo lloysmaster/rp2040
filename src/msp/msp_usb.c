@@ -2806,7 +2806,7 @@ void msp_usb_core1(void)
                         else {
                             usb_app_cli_mode = false;
                             usb_cli_line_length = 0u;
-                            usb_app_cli_send_reply("###ERROR IN cli: command too long###\\r\\n");
+                            usb_app_cli_send_reply("###ERROR IN cli: command too long###\r\n");
                         }
                     }
                 } else if (!usb_cli_mode && parser.used == 0u && byte == 0x02u) {
