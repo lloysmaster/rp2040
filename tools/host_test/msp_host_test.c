@@ -121,8 +121,8 @@ static uint32_t status_disable_flags(uint8_t cmd, uint8_t *count_out)
     uint8_t len; bool err;
     CHECK(request_v1(cmd, NULL, 0), "sin respuesta a STATUS");
     const uint8_t *p = reply_v1(cmd, &len, &err);
-    CHECK(!err && len == (cmd == 150u ? 25u : 24u), "STATUS len=%u err=%d", len, err);
-    if (cmd == 150u) CHECK(p[24] == 1u, "STATUS_EX rate profile count=%u", p[24]);
+    CHECK(!err && len == 25u, "STATUS len=%u err=%d", len, err);
+    CHECK(p[24] == 1u, "STATUS rate profile count=%u", p[24]);
     *count_out = p[16];
     return (uint32_t)p[17] | ((uint32_t)p[18] << 8) | ((uint32_t)p[19] << 16) | ((uint32_t)p[20] << 24);
 }
@@ -213,9 +213,9 @@ static void test_parser_basic(void)
     CHECK(request_v1(101u, NULL, 0u), "STATUS sensor flags sin respuesta");
     uint8_t status_len; bool status_err;
     const uint8_t *status_payload = reply_v1(101u, &status_len, &status_err);
-    CHECK(!status_err && status_len == 24u, "STATUS sensor flags len=%u err=%d",
+    CHECK(!status_err && status_len == 25u, "STATUS sensor flags len=%u err=%d",
           status_len, status_err);
-    CHECK(status_payload[4] == 0x03u && status_payload[5] == 0u,
+    CHECK(status_payload[4] == 0x21u && status_payload[5] == 0u,
           "STATUS debe anunciar GYRO+ACC detectados aunque imu_healthy=false: 0x%02x%02x",
           status_payload[5], status_payload[4]);
 
