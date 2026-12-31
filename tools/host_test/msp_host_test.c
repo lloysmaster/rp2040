@@ -1269,6 +1269,11 @@ static void test_sensor_config_and_board_alignment(void)
         CHECK(!error && len == 6u && sensor[0] == 5u,
               "SENSOR_CONFIG debe identificar ACC_MPU9250 para WHO_AM_I=0x%02X",
               latest_snapshot.imu_who_am_i);
+        const uint8_t mpu925x_config[6] = { 5u, 1u, 1u, 0u, 0u, 1u };
+        CHECK(request_v1(97u, mpu925x_config, sizeof(mpu925x_config)),
+              "SET_SENSOR_CONFIG MPU925x sin respuesta");
+        CHECK(host_tx[2] == '>',
+              "SET_SENSOR_CONFIG debe aceptar la identidad MPU925x reportada");
         CHECK(request_v2(0x300Au, NULL, 0u), "SENSOR_CONFIG_ACTIVE MPU925x sin respuesta");
         CHECK(host_tx[2] == '>' && host_tx[6] == 7u &&
               host_tx[8] == 6u && host_tx[9] == 5u,
