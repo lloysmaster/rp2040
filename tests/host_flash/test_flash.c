@@ -15,15 +15,16 @@
 #define RECORD_HEADER_BYTES 12u
 #define RECORD_PAYLOAD_BYTES 106u
 #define RECORD_CRC_OFFSET (RECORD_HEADER_BYTES + RECORD_PAYLOAD_BYTES)
-#define RECORD_COMMIT_OFFSET (RECORD_CRC_OFFSET + 4u)
-#define RECORD_END_OFFSET (RECORD_COMMIT_OFFSET + 4u)
-_Static_assert(RECORD_END_OFFSET <= FLASH_PAGE_SIZE, "test record must fit one Flash page");
+#define RECORD_COMMIT_PAGE_OFFSET FLASH_PAGE_SIZE
+#define RECORD_END_OFFSET (RECORD_COMMIT_PAGE_OFFSET + 4u)
+_Static_assert(RECORD_END_OFFSET <= FLASH_SECTOR_SIZE, "data and commit pages must fit one Flash sector");
 
 uint8_t sim_flash[FLASH_BYTES];
 static fc_config_t runtime_config;
 static jmp_buf power_cut_env;
 static bool power_cut_enabled;
 static size_t power_cut_after_bytes;
+static unsigned power_cut_program_call;
 static bool power_cut_during_erase;
 static size_t erase_cut_after_bytes;
 static bool reject_flash_operation;
@@ -128,7 +129,7 @@ void flash_range_program(uint32_t offset, const uint8_t *data, size_t count)
     assert(count == FLASH_PAGE_SIZE);
     assert(offset + count <= FLASH_BYTES);
     program_calls++;
-    if (power_cut_enabled) {
+    if (power_cut_enabled && program_calls == power_cut_program_call) {
         const size_t partial = power_cut_after_bytes < count ? power_cut_after_bytes : count;
         for (size_t i=0;i<partial;i++) sim_flash[offset+i] &= data[i];
         longjmp(power_cut_env, 1);
@@ -252,28 +253,41 @@ static void test_empty_flash_and_round_trip(void)
 
 static void test_power_loss_points(void)
 {
-    static const size_t cut_points[] = {
+    static const size_t data_cut_points[] = {
         0u, 1u, 8u, 11u, 12u, 32u, 64u,
-        RECORD_CRC_OFFSET - 1u, RECORD_CRC_OFFSET,
-        RECORD_COMMIT_OFFSET - 1u, RECORD_COMMIT_OFFSET
+        RECORD_CRC_OFFSET - 1u, RECORD_CRC_OFFSET, FLASH_PAGE_SIZE - 1u
     };
+    static const size_t commit_cut_points[] = {0u, 1u, 2u, 3u};
 
     memset(sim_flash, 0xFF, sizeof(sim_flash));
     save_config(10.0f); /* slot 0 */
     save_config(11.0f); /* slot 1; this must survive every interrupted update */
 
-    for (size_t i=0;i<sizeof(cut_points)/sizeof(cut_points[0]);i++) {
+    for (size_t i=0;i<sizeof(data_cut_points)/sizeof(data_cut_points[0]);i++) {
         runtime_config = make_config(20.0f + (float)i);
-        power_cut_after_bytes = cut_points[i];
+        power_cut_after_bytes = data_cut_points[i];
+        power_cut_program_call = program_calls + 1u; /* first page: record data */
         power_cut_enabled = true;
         assert(!fc_config_flash_save(true));
         power_cut_enabled = false;
         runtime_config = make_config(11.0f);
         simulate_reboot_and_check(&runtime_config);
     }
+    puts("[PASS] recovery: interrupted data-page programming leaves prior slot valid");
+
+    for (size_t i=0;i<sizeof(commit_cut_points)/sizeof(commit_cut_points[0]);i++) {
+        runtime_config = make_config(25.0f + (float)i);
+        power_cut_after_bytes = commit_cut_points[i];
+        power_cut_program_call = program_calls + 2u; /* second page: commit marker */
+        power_cut_enabled = true;
+        assert(!fc_config_flash_save(true));
+        power_cut_enabled = false;
+        runtime_config = make_config(11.0f);
+        simulate_reboot_and_check(&runtime_config);
+    }
+    puts("[PASS] recovery: partial commit-page programming never validates an incomplete record");
 
     save_config(30.0f); /* a later complete save must recover and reuse the other slot */
-    puts("[PASS] recovery: interrupted page programming before/during record fields");
 
     /* Erase interruption targets the older slot; the newest slot must survive. */
     static const size_t erase_cuts[] = {0u, 1u, FLASH_SECTOR_SIZE / 2u, FLASH_SECTOR_SIZE - 1u};
@@ -289,7 +303,7 @@ static void test_power_loss_points(void)
         runtime_config = make_config(13.0f);
         simulate_reboot_and_check(&runtime_config);
     }
-    puts("[PASS] recovery: interrupted sector erase preserves the newest committed slot");
+    puts("[PASS] recovery: interrupted sector erase preserves the newest committed slot (simplified emulator model)");
 }
 
 static void test_flash_safe_rejection(void)
@@ -423,7 +437,7 @@ static void test_corrupt_record_fields(void)
         {8u, "sequence/header CRC coverage"},
         {RECORD_HEADER_BYTES, "payload"},
         {RECORD_CRC_OFFSET, "CRC"},
-        {RECORD_COMMIT_OFFSET, "commit marker"}
+        {RECORD_COMMIT_PAGE_OFFSET, "commit marker"}
     };
     uint8_t newest_slot[FLASH_SECTOR_SIZE];
 
