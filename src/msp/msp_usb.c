@@ -75,6 +75,7 @@
 #define MSP_CMD_BOXNAMES   116u
 #define MSP_CMD_BOXIDS     119u
 #define MSP_CMD_ATTITUDE   108u
+#define MSP_CMD_ALTITUDE   109u
 #define MSP_CMD_ATTITUDE_QUATERNION 167u
 #define MSP_CMD_RAW_IMU    102u
 #define MSP_CMD_RC         105u
@@ -2135,6 +2136,18 @@ static void on_msp_request(void *context,
             attitude[4] = (uint8_t)yaw;
             attitude[5] = (uint8_t)((uint16_t)yaw >> 8);
             send_response(version, command, attitude, sizeof(attitude), false);
+            break;
+        }
+        case MSP_CMD_ALTITUDE: {
+            /*
+             * This target has no barometer or GPS altitude source. SensorsTab
+             * polls MSP_ALTITUDE while refreshing its attitude display, even
+             * when no altitude sensor is detected. Return the standard
+             * altitude U32 (cm) + vario U16 (cm/s) payload as zero rather than
+             * leaving the request unanswered and accumulating MSP timeouts.
+             */
+            static const uint8_t altitude[6] = {0u, 0u, 0u, 0u, 0u, 0u};
+            send_response(version, command, altitude, sizeof(altitude), false);
             break;
         }
         case MSP_CMD_PID: {
