@@ -1179,11 +1179,13 @@ static void test_sensor_config_and_board_alignment(void)
     uint8_t len = 0u;
     bool error = false;
 
+    /* No advertise a configured accelerometer before silicon detection. */
+    publish(false, 0u);
     CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
     const uint8_t *sensor = reply_v1(96u, &len, &error);
     CHECK(!error && len == 6u, "SENSOR_CONFIG len=%u err=%d", len, error);
     if (!error && len == 6u) {
-        CHECK(sensor[0] == 4u, "ACC_MPU6500 debe ser 4, recibido %u", sensor[0]);
+        CHECK(sensor[0] == 1u, "ACC_NONE sin IMU detectada, recibido %u", sensor[0]);
         CHECK(sensor[1] == 1u, "BARO_NONE debe ser 1, recibido %u", sensor[1]);
         CHECK(sensor[2] == 1u, "MAG_NONE debe ser 1, recibido %u", sensor[2]);
         CHECK(sensor[3] == 0u && sensor[4] == 0u,
@@ -1209,6 +1211,10 @@ static void test_sensor_config_and_board_alignment(void)
     publish(false, 0u);
     latest_snapshot.imu_detected = true;
     latest_snapshot.imu_who_am_i = 0x70u;
+    CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG MPU6500 sin respuesta");
+    sensor = reply_v1(96u, &len, &error);
+    CHECK(!error && len == 6u && sensor[0] == 4u,
+          "SENSOR_CONFIG debe identificar ACC_MPU6500");
     CHECK(request_v2(0x300Au, NULL, 0u), "SENSOR_CONFIG_ACTIVE sin respuesta");
     CHECK(host_tx[2] == '>' && host_tx[6] == 7u &&
           host_tx[8] == 5u && host_tx[9] == 4u &&
@@ -1220,6 +1226,29 @@ static void test_sensor_config_and_board_alignment(void)
     CHECK(host_tx[2] == '>' && host_tx[6] == 2u &&
           host_tx[8] == 1u && host_tx[9] == 5u,
           "GYRO_SENSOR_ACTIVE debe informar un MPU6500");
+
+    /* MPU9250 and MPU9255 must be consistent across legacy and MSP2 replies. */
+    for (uint8_t who = 0u; who < 2u; ++who) {
+        latest_snapshot.imu_who_am_i = who == 0u ? 0x71u : 0x73u;
+        CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG MPU925x sin respuesta");
+        sensor = reply_v1(96u, &len, &error);
+        CHECK(!error && len == 6u && sensor[0] == 5u,
+              "SENSOR_CONFIG debe identificar ACC_MPU9250 para WHO_AM_I=0x%02X",
+              latest_snapshot.imu_who_am_i);
+        CHECK(request_v2(0x300Au, NULL, 0u), "SENSOR_CONFIG_ACTIVE MPU925x sin respuesta");
+        CHECK(host_tx[2] == '>' && host_tx[6] == 7u &&
+              host_tx[8] == 6u && host_tx[9] == 5u,
+              "SENSOR_CONFIG_ACTIVE debe coincidir con MPU9250/9255");
+        CHECK(request_v2(0x300Du, NULL, 0u), "GYRO_SENSOR_ACTIVE MPU925x sin respuesta");
+        CHECK(host_tx[2] == '>' && host_tx[6] == 2u &&
+              host_tx[8] == 1u && host_tx[9] == 6u,
+              "GYRO_SENSOR_ACTIVE debe identificar MPU9250/9255");
+    }
+    latest_snapshot.imu_who_am_i = 0x00u;
+    CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG IMU desconocida sin respuesta");
+    sensor = reply_v1(96u, &len, &error);
+    CHECK(!error && len == 6u && sensor[0] == 1u,
+          "IMU desconocida no debe anunciar un ACC compatible");
     CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG sin respuesta");
     const uint8_t *alignment = reply_v1(38u, &len, &error);
     CHECK(!error && len == 6u, "BOARD_ALIGNMENT_CONFIG len=%u err=%d", len, error);
