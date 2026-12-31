@@ -87,8 +87,10 @@ La App no envía `peripherals` como una trama MSP2 `0x3012`. Su
   interpretarse como una declaración de que el RP2040 ejecuta Betaflight 4.5.4.
 
 El transporte CDC implementado reconoce ese sobre sin pasarlo al parser MSP.
-Los comandos soportados por esta ruta son `peripherals`, `get rx_uart` y
-`sensor_hardware`; no se anuncia una CLI general. `peripherals` informa VCP
+Los comandos soportados por esta ruta son `peripherals`, `get rx_uart`,
+`set rx_uart = UART0` (idempotente) y `sensor_hardware`; no se anuncia una CLI
+general. Cualquier intento de asignar `rx_uart` a otro puerto se rechaza porque
+CRSF está cableado físicamente a UART0. `peripherals` informa VCP
 con `msp_1*`, UART0 con `rx*` y gyro/ACC cuando existe un snapshot IMU válido.
 No inventa GPS, barómetro, magnetómetro ni puertos no inicializados.
 
