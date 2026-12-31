@@ -541,7 +541,12 @@ static void usb_cli_execute_line(void)
     if (strcmp(usb_cli_line, "sensor_hardware") == 0) {
         usb_cli_write("gyro: MPU6500, MPU9250\r\nacc: MPU6500, MPU9250\r\nbaro: NONE\r\nmag: NONE\r\nrangefinder: NONE\r\nopticalflow: NONE\r\npitot: NONE\r\n");
     } else if (strcmp(usb_cli_line, "help") == 0) {
-        usb_cli_write("Supported commands: help, sensor_hardware, dshotstatus, dshotprog <motor 0..3|255> <beep 1..5|stored direction 7|8 [12]|temporary direction 20|21>, exit\r\n");
+        usb_cli_write("Supported commands: help, get rx_uart, sensor_hardware, dshotstatus, dshotprog <motor 0..3|255> <beep 1..5|stored direction 7|8 [12]|temporary direction 20|21>, exit\r\n");
+    } else if (strcmp(usb_cli_line, "get rx_uart") == 0) {
+        /* API 1.49 Ports overview reads feature-to-port assignments via CLI.
+         * This firmware has a fixed CRSF input on UART0; do not synthesize a
+         * legacy RX_SERIAL function mask in COMMON_SERIAL_CONFIG. */
+        usb_cli_write("rx_uart = " CRSF_PORT_NAME "\r\n");
     } else if (strcmp(usb_cli_line, "dshotstatus") == 0) {
         char output[128];
         const uint32_t status = __atomic_load_n(&dshotprog_status, __ATOMIC_ACQUIRE);
