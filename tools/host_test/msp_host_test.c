@@ -1183,6 +1183,21 @@ static void test_sensor_config_and_board_alignment(void)
         CHECK(sensor[5] == 1u, "PITOT_NONE debe ser 1, recibido %u", sensor[5]);
     }
 
+    CHECK(request_v1(126u, NULL, 0u), "SENSOR_ALIGNMENT sin respuesta");
+    const uint8_t *sensor_alignment = reply_v1(126u, &len, &error);
+    CHECK(!error && len == 11u, "SENSOR_ALIGNMENT len=%u err=%d", len, error);
+    if (!error && len == 11u) {
+        CHECK(sensor_alignment[0] == 8u && sensor_alignment[1] == 8u,
+              "gyro/ACC alignment debe ser CW270_DEG_FLIP");
+        CHECK(sensor_alignment[2] == 0u,
+              "mag alignment debe permanecer neutral sin magnetómetro");
+        CHECK(sensor_alignment[3] == 1u && sensor_alignment[4] == 1u,
+              "gyro detectado y enabled mask deben indicar un gyro");
+        for (uint8_t i = 5u; i < 11u; ++i)
+            CHECK(sensor_alignment[i] == 0u,
+                  "offset MAG[%u] debe ser cero", (unsigned)(i - 5u));
+    }
+
     publish(false, 0u);
     latest_snapshot.imu_detected = true;
     latest_snapshot.imu_who_am_i = 0x70u;
