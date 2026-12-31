@@ -761,10 +761,10 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
     
             int16_t msp_board_alignment[3];
             if (msp_usb_take_board_alignment(msp_board_alignment)) {
-                if (!esc_armed) {
-                    (void)attitude_set_board_alignment(msp_board_alignment[0],
+                const bool alignment_applied = !esc_armed &&
+                    attitude_set_board_alignment(msp_board_alignment[0],
                         msp_board_alignment[1], msp_board_alignment[2]);
-                }
+                msp_usb_complete_board_alignment(alignment_applied);
             }
 
             uint8_t msp_filter_update[MSP_FILTER_CONFIG_SIZE];
