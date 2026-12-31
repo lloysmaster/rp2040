@@ -45,6 +45,9 @@ include(pico_sdk_import.cmake)
 
 project(rp2040 C CXX ASM)
 
+# Flash-safety failures must be reported to MSP, not terminate the FC via assert.
+add_compile_definitions(PICO_FLASH_ASSERT_ON_UNSAFE=0)
+
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
