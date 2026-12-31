@@ -1246,10 +1246,9 @@ static void on_msp_request(void *context,
                 send_response(version, command, NULL, 0u, true);
                 break;
             }
-            for (uint8_t axis = 0u; axis < 3u; ++axis) {
+            for (uint8_t axis = 0u; axis < 3u; ++axis)
                 board_alignment_mailbox[axis] = candidate[axis];
-                board_alignment_shadow[axis] = candidate[axis];
-            }
+            /* ACK means queued; readback changes only after Core 0 confirms apply. */
             __atomic_store_n(&board_alignment_pending, 1u, __ATOMIC_RELEASE);
             send_response(version, command, NULL, 0u, false);
             break;
@@ -2704,8 +2703,17 @@ bool msp_usb_take_board_alignment(int16_t values[3])
         return false;
     }
     memcpy(values, board_alignment_mailbox, sizeof(board_alignment_mailbox));
-    __atomic_store_n(&board_alignment_pending, 0u, __ATOMIC_RELEASE);
+    /* Keep the slot reserved until Core 0 reports the actual apply result. */
     return true;
+}
+
+void msp_usb_complete_board_alignment(bool applied)
+{
+    if (applied) {
+        for (uint8_t axis = 0u; axis < 3u; ++axis)
+            board_alignment_shadow[axis] = board_alignment_mailbox[axis];
+    }
+    __atomic_store_n(&board_alignment_pending, 0u, __ATOMIC_RELEASE);
 }
 
 void msp_usb_mark_pid_diag_consumed(void)
