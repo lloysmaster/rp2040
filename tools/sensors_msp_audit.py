@@ -98,7 +98,7 @@ def build_v2(command: int, payload: bytes = b"") -> bytes:
 
 
 def decode_v1(data: bytes) -> Frame:
-    if len(data) < 6 or data[:3] != b"$M" + data[2:3]:
+    if len(data) < 6 or data[:2] != b"$M":
         raise ValueError("invalid MSPv1 frame")
     if data[2] not in (ord(">"), ord("!")):
         raise ValueError("unexpected MSPv1 direction")
@@ -342,7 +342,7 @@ def transact(port, version: int, command: int, payload: bytes = b"") -> Frame:
 def self_test() -> int:
     print("Sensors MSP audit — offline protocol self-test")
     samples = {
-        (1, MSP_STATUS_EX): Frame(1, MSP_STATUS_EX, bytes(27)),
+        (1, MSP_STATUS_EX): Frame(1, MSP_STATUS_EX, bytes(4) + struct.pack("<H", SENSOR_ACC_BIT | SENSOR_GYRO_BIT) + bytes(21)),
         (1, MSP_SENSOR_CONFIG): Frame(1, MSP_SENSOR_CONFIG,
                                       bytes((ACC_MPU6500, BARO_NONE, MAG_NONE,
                                              RANGEFINDER_NONE, OPTICALFLOW_NONE, PITOT_NONE))),
@@ -357,7 +357,7 @@ def self_test() -> int:
         (1, MSP_RAW_IMU): Frame(1, MSP_RAW_IMU, bytes(18)),
         (1, MSP_ALTITUDE): Frame(1, MSP_ALTITUDE, bytes(6)),
         (2, MSP2_CLI_COMMAND): Frame(2, MSP2_CLI_COMMAND,
-                                      struct.pack("<H", 43) + b"\0" +
+                                      struct.pack("<H", 47) + b"\0" +
                                       b"gyro: MPU6500\nacc: MPU6500\nbaro: NONE\nmag: NONE"),
     }
     failures = inspect_sensor_payloads(samples, who_am_i=0x70)
