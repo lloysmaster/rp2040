@@ -60,7 +60,7 @@
 | MSP2_RP2040_PID_APPLY_DIAG | 0x3015 | Consulta privada de diagnóstico del flujo PID apply; etapa, request, estado de setter y readback |
 | MSP2_RP2040_PID_STATUS | 0xF00C | Extensión privada, 44 bytes; Feedforward por eje, límite FF, estado/umbral I-term Relax y multiplicador I actual; Anti-Gravity habilitado, ganancia configurada y decaimiento |
 | MSP2_RP2040_SET_MOTOR_DIRECTION | 0xF00D | Extensión privada heredada; reubicada para liberar el ID estándar `MSP2_GYRO_SENSOR_ACTIVE` |
-| MSP2_COMMON_SERIAL_CONFIG | 0x1009 | API 1.49: lista VCP (ID 20) y UART0 (ID 0), con máscaras de función en cero; la asignación fija del receptor se expone mediante `get rx_uart` en CLI |
+| MSP2_COMMON_SERIAL_CONFIG | 0x1009 | API 1.49: lista VCP (ID 20) y UART0 (ID 50), con máscaras de función en cero; la asignación fija del receptor se expone mediante `get rx_uart` en CLI |
 | MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
 | MSP2_SEND_DSHOT_COMMAND | 0x3003 | Comando estándar usado por Motors para dirección Normal/Reversed; operación blocking coordinada con Core 0 |
 | MSP2_CLI_COMMAND | 0x3012 | Extensión MSPv2 restringida para `get rx_uart`, `peripherals`, `sensor_hardware` y diagnóstico/programación DShot. No es el transporte CLI que usa Betaflight App para Ports |
