@@ -1166,11 +1166,73 @@ static void test_msp2_runtime_config_audit(void)
           "CONFIG_AUDIT dynamic notch status");
 }
 
+static void test_sensor_config_and_board_alignment(void)
+{
+    uint8_t len = 0u;
+    bool error = false;
+
+    CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
+    const uint8_t *sensor = reply_v1(96u, &len, &error);
+    CHECK(!error && len == 6u, "SENSOR_CONFIG len=%u err=%d", len, error);
+    if (!error && len == 6u) {
+        CHECK(sensor[0] == 4u, "ACC_MPU6500 debe ser 4, recibido %u", sensor[0]);
+        CHECK(sensor[1] == 1u, "BARO_NONE debe ser 1, recibido %u", sensor[1]);
+        CHECK(sensor[2] == 1u, "MAG_NONE debe ser 1, recibido %u", sensor[2]);
+        CHECK(sensor[3] == 0u && sensor[4] == 0u,
+              "RANGEFINDER/OPTICALFLOW_NONE deben ser 0");
+        CHECK(sensor[5] == 1u, "PITOT_NONE debe ser 1, recibido %u", sensor[5]);
+    }
+
+    publish(false, 0u);
+    CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG sin respuesta");
+    const uint8_t *alignment = reply_v1(38u, &len, &error);
+    CHECK(!error && len == 6u, "BOARD_ALIGNMENT_CONFIG len=%u err=%d", len, error);
+    if (!error && len == 6u) {
+        CHECK(alignment[0] == 0u && alignment[1] == 0u &&
+              alignment[2] == 0u && alignment[3] == 0u &&
+              alignment[4] == 0u && alignment[5] == 0u,
+              "alineamiento inicial debe ser cero");
+    }
+
+    const uint8_t set_alignment[6] = {
+        90u, 0u,       /* roll = 90 */
+        0xA6u, 0xFFu,  /* pitch = -90 */
+        45u, 0u        /* yaw = 45 */
+    };
+    CHECK(request_v1(39u, set_alignment, sizeof(set_alignment)),
+          "SET_BOARD_ALIGNMENT_CONFIG sin respuesta");
+    (void)reply_v1(39u, &len, &error);
+    CHECK(!error && len == 0u, "SET_BOARD_ALIGNMENT_CONFIG debe ACK");
+
+    int16_t applied[3] = {0};
+    CHECK(msp_usb_take_board_alignment(applied), "board alignment mailbox vacio");
+    CHECK(applied[0] == 90 && applied[1] == -90 && applied[2] == 45,
+          "mailbox board alignment: %d/%d/%d",
+          applied[0], applied[1], applied[2]);
+    CHECK(!msp_usb_take_board_alignment(applied),
+          "board alignment mailbox debe consumirse una sola vez");
+
+    CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG readback sin respuesta");
+    alignment = reply_v1(38u, &len, &error);
+    CHECK(!error && len == 6u && alignment[0] == 90u && alignment[1] == 0u &&
+          alignment[2] == 0xA6u && alignment[3] == 0xFFu &&
+          alignment[4] == 45u && alignment[5] == 0u,
+          "BOARD_ALIGNMENT_CONFIG readback no coincide");
+
+    publish(true, 0u);
+    const uint8_t rejected[6] = { 0u, 0u, 0u, 0u, 0u, 0u };
+    CHECK(request_v1(39u, rejected, sizeof(rejected)),
+          "SET_BOARD_ALIGNMENT_CONFIG armado sin respuesta de error");
+    (void)reply_v1(39u, &len, &error);
+    CHECK(error, "SET_BOARD_ALIGNMENT_CONFIG debe rechazarse armado");
+}
+
 int main(void)
 {
     test_msp_pid_coefficient_mapping();
     test_msp2_runtime_config_audit();
     test_parser_basic();
+    test_sensor_config_and_board_alignment();
     test_parser_resync();
     test_anti_gravity_limits();
     test_tuning_mailbox_completion();
