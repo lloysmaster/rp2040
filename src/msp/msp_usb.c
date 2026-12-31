@@ -2073,11 +2073,8 @@ static void on_msp_request(void *context,
             status[21] = 0u;  /* reboot required */
             status[22] = 0u;  /* CPU temperature unavailable */
             status[23] = 0u;
-            if (command == MSP_CMD_STATUS_EX) {
-                status[24] = 1u; /* one rate profile (API 1.47+) */
-            }
-            send_response(version, command, status,
-                          command == MSP_CMD_STATUS_EX ? 25u : 24u, false);
+            status[24] = 1u; /* CONTROL_RATE_PROFILE_COUNT (API 1.46+). */
+            send_response(version, command, status, sizeof(status), false);
             break;
         }
         case MSP_CMD_RC: {
