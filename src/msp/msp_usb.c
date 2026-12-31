@@ -1586,6 +1586,36 @@ static void on_msp_request(void *context,
                 send_cli_command_text("rx_uart = " CRSF_PORT_NAME "\r\n", 0u);
                 break;
             }
+            if (strcmp(line, "peripherals") == 0) {
+                /* API 1.49 Ports inventory. This is intentionally a truthful
+                 * inventory of the implemented board: USB VCP carries MSP,
+                 * hardware UART0 carries CRSF, and the IMU is on SPI0.
+                 * The App parses one record per line; '*' marks the active
+                 * claim / sensor. Keep the complete response below the MSP2
+                 * CLI response buffer limit (160 bytes). */
+                char inventory[160];
+                uint16_t used = (uint16_t)snprintf(inventory, sizeof(inventory),
+                    "serial VCP: msp_1*\\r\\n"
+                    "serial " CRSF_PORT_NAME ": rx*\\r\\n");
+                if (latest_snapshot_valid && latest_snapshot.imu_detected &&
+                    used < sizeof(inventory)) {
+                    const char *imu_name = "MPU6500";
+                    if (latest_snapshot.imu_who_am_i == 0x71u ||
+                        latest_snapshot.imu_who_am_i == 0x73u) {
+                        imu_name = "MPU9250";
+                    }
+                    const int n = snprintf(&inventory[used], sizeof(inventory) - used,
+                        "gyro 0: %s* on SPI0\\r\\n"
+                        "acc: %s* on SPI0\\r\\n", imu_name, imu_name);
+                    if (n > 0 && (size_t)n < sizeof(inventory) - used)
+                        used = (uint16_t)(used + (uint16_t)n);
+                }
+                if (used < sizeof(inventory))
+                    send_cli_command_text(inventory, 0u);
+                else
+                    send_cli_command_text("ERROR: peripheral inventory overflow\\r\\n", 0u);
+                break;
+            }
             if (strcmp(line, "sensor_hardware") == 0) {
                 send_cli_command_text(
                     "gyro: MPU6500, MPU9250\r\n"
