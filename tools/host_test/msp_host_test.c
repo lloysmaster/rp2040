@@ -270,6 +270,20 @@ static void test_parser_basic(void)
           att_payload[4] == 0x0Eu && att_payload[5] == 0x01u,
           "ATTITUDE signed values/LE incorrect");
 
+    /* SensorsTab polls MSP_ALTITUDE even when this target has no barometer/GPS.
+     * An explicit zero sample must complete the request instead of timing out. */
+    CHECK(request_v1(109u, NULL, 0u), "ALTITUDE sin respuesta");
+    const uint8_t *altitude_payload = reply_v1(109u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 6u,
+          "ALTITUDE sin hardware debe responder 6 bytes, len=%u err=%d",
+          status_len, status_err);
+    if (!status_err && status_len == 6u) {
+        CHECK(altitude_payload[0] == 0u && altitude_payload[1] == 0u &&
+              altitude_payload[2] == 0u && altitude_payload[3] == 0u &&
+              altitude_payload[4] == 0u && altitude_payload[5] == 0u,
+              "ALTITUDE sin hardware debe devolver altitud/vario cero");
+    }
+
     gyro_snap.attitude_quaternion[0] = 32767;
     gyro_snap.attitude_quaternion[1] = 16384;
     gyro_snap.attitude_quaternion[2] = -8192;
