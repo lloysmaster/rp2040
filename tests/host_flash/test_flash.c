@@ -21,6 +21,10 @@ _Static_assert(RECORD_END_OFFSET <= FLASH_SECTOR_SIZE, "data and commit pages mu
 
 uint8_t sim_flash[FLASH_BYTES];
 static fc_config_t runtime_config;
+static uint8_t fail_pid_axis_once = UINT8_MAX;
+static bool fail_tuning_once;
+static bool fail_filter_once;
+static bool fail_rates_once;
 static jmp_buf power_cut_env;
 static bool power_cut_enabled;
 static size_t power_cut_after_bytes;
@@ -102,15 +106,50 @@ void attitude_get_rate_config(rates_config_t *out)
 
 uint8_t attitude_set_pid(uint8_t axis, float kp, float ki, float kd, float kff)
 {
-    (void)axis; (void)kp; (void)ki; (void)kd; (void)kff;
+    if (axis >= 3u) return (uint8_t)(PID_STATUS_OK + 1u);
+    if (fail_pid_axis_once == axis) {
+        fail_pid_axis_once = UINT8_MAX;
+        return (uint8_t)(PID_STATUS_OK + 1u);
+    }
+    runtime_config.pid[axis].kp = kp;
+    runtime_config.pid[axis].ki = ki;
+    runtime_config.pid[axis].kd = kd;
+    runtime_config.pid[axis].kff = kff;
     return PID_STATUS_OK;
 }
 bool attitude_set_msp_tuning_config(const attitude_msp_tuning_config_t *config)
-{ return config != NULL; }
+{
+    if (config == NULL) return false;
+    if (fail_tuning_once) { fail_tuning_once = false; return false; }
+    memcpy(runtime_config.advanced.ff_gain_milli, config->ff_gain_milli, sizeof(config->ff_gain_milli));
+    memcpy(runtime_config.advanced.ff_limit, config->ff_limit, sizeof(config->ff_limit));
+    runtime_config.advanced.iterm_relax_mask = config->iterm_relax_mask;
+    runtime_config.advanced.iterm_relax_rate_dhz = config->iterm_relax_rate_dhz;
+    runtime_config.advanced.anti_gravity_enabled = config->anti_gravity_enabled;
+    runtime_config.advanced.anti_gravity_throttle_delta = config->anti_gravity_throttle_delta;
+    runtime_config.advanced.anti_gravity_boost_milli = config->anti_gravity_boost_milli;
+    runtime_config.advanced.anti_gravity_decay_ms = config->anti_gravity_decay_ms;
+    return true;
+}
 bool attitude_set_filter_config(const attitude_filter_config_t *config)
-{ return config != NULL; }
+{
+    if (config == NULL) return false;
+    if (fail_filter_once) { fail_filter_once = false; return false; }
+    runtime_config.filters.gyro_lpf1_hz = config->gyro_lpf1_hz;
+    runtime_config.filters.gyro_lpf2_hz = config->gyro_lpf2_hz;
+    runtime_config.filters.dterm_lpf_hz = config->dterm_lpf_hz;
+    runtime_config.filters.dynamic_notch_q_x100 = config->dynamic_notch_q_x100;
+    runtime_config.filters.dynamic_notch_min_hz = config->dynamic_notch_min_hz;
+    runtime_config.filters.dynamic_notch_max_hz = config->dynamic_notch_max_hz;
+    return true;
+}
 bool attitude_set_rate_config(const rates_config_t *config)
-{ return config != NULL; }
+{
+    if (config == NULL) return false;
+    if (fail_rates_once) { fail_rates_once = false; return false; }
+    runtime_config.rates = *config;
+    return true;
+}
 
 void flash_range_erase(uint32_t offset, size_t count)
 {
@@ -520,6 +559,46 @@ static void test_sequence_wraparound(void)
     puts("[PASS] sequence: wraparound from UINT32_MAX to zero and subsequent save");
 }
 
+static void assert_runtime_matches(const fc_config_t *expected)
+{
+    fc_config_t actual;
+    assert(fc_config_capture(&actual));
+    assert_config_equal(&actual, expected);
+}
+
+static void test_config_apply_and_rollback(void)
+{
+    const fc_config_t baseline = make_config(90.0f);
+    const fc_config_t candidate = make_config(91.0f);
+
+    runtime_config = baseline;
+    assert(fc_config_apply(&candidate));
+    assert_runtime_matches(&candidate);
+    puts("[PASS] integration: production fc_config_apply updates PID, advanced tuning, filters and rates");
+
+    runtime_config = baseline;
+    fail_pid_axis_once = 1u; /* axis 0 changes; axis 1 rejects; rollback must restore all axes */
+    assert(!fc_config_apply(&candidate));
+    assert_runtime_matches(&baseline);
+
+    runtime_config = baseline;
+    fail_tuning_once = true;
+    assert(!fc_config_apply(&candidate));
+    assert_runtime_matches(&baseline);
+
+    runtime_config = baseline;
+    fail_filter_once = true;
+    assert(!fc_config_apply(&candidate));
+    assert_runtime_matches(&baseline);
+
+    runtime_config = baseline;
+    fail_rates_once = true;
+    assert(!fc_config_apply(&candidate));
+    assert_runtime_matches(&baseline);
+
+    puts("[PASS] integration: PID, tuning, filter and rate setter failures roll back the complete runtime config");
+}
+
 static void test_both_slots_invalid(void)
 {
     fc_config_t restored;
@@ -545,8 +624,9 @@ int main(void)
     test_semantically_invalid_payload_with_valid_crc();
     test_sequence_wraparound();
     test_both_slots_invalid();
+    test_config_apply_and_rollback();
 
-    puts("[PASS] integration boundary: production fc_config_capture/validate; attitude getters are mocked");
+    puts("[PASS] integration boundary: production capture/validate/apply; attitude runtime is mocked with setter fault injection");
     puts("HOST FLASH TESTS: PASS");
     puts("TEST LEVEL: host-side functional/unit simulation; hardware-in-the-loop not performed");
     return 0;
