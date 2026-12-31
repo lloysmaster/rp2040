@@ -68,6 +68,7 @@
 #define MSP_CMD_BOXNAMES   116u
 #define MSP_CMD_BOXIDS     119u
 #define MSP_CMD_ATTITUDE   108u
+#define MSP_CMD_ATTITUDE_QUATERNION 167u
 #define MSP_CMD_RAW_IMU    102u
 #define MSP_CMD_RC         105u
 #define MSP_CMD_ANALOG     110u
@@ -1192,8 +1193,8 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_SENSOR_CONFIG: {
-            /* API 1.47: ACC, BARO, MAG, RANGEFINDER and OPTICALFLOW selectors. */
-            static const uint8_t sensor_config[5] = { 0u, 0u, 0u, 0u, 0u };
+            /* API 1.49: ACC, BARO, MAG, RANGEFINDER, OPTICALFLOW and PITOT. */
+            static const uint8_t sensor_config[6] = { 0u, 0u, 0u, 0u, 0u, 0u };
             send_response(version, command, sensor_config, sizeof(sensor_config), false);
             break;
         }
@@ -1784,14 +1785,14 @@ static void on_msp_request(void *context,
                 break;
             }
 
-            /* Betaflight API 1.47 uses six active-sensor IDs:
-             * gyro, accelerometer, barometer, magnetometer, rangefinder, optical flow.
-             * Hardware enum values match gyroHardware_e and accelerationSensor_e.
+            /* Betaflight API 1.49 active-sensor IDs: gyro, accelerometer,
+             * barometer, magnetometer, rangefinder, optical flow and pitot.
              */
-            uint8_t active[6] = {
+            uint8_t active[7] = {
                 MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE,
                 MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE,
-                MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE
+                MSP_SENSOR_NOT_AVAILABLE, MSP_SENSOR_NOT_AVAILABLE,
+                MSP_SENSOR_NOT_AVAILABLE
             };
             if (latest_snapshot_valid && latest_snapshot.imu_detected) {
                 switch (latest_snapshot.imu_who_am_i) {
@@ -1946,6 +1947,17 @@ static void on_msp_request(void *context,
                 raw_imu[2u * i + 1u] = (uint8_t)(value >> 8);
             }
             send_response(version, command, raw_imu, sizeof(raw_imu), false);
+            break;
+        }
+        case MSP_CMD_ATTITUDE_QUATERNION: {
+            if (!latest_snapshot_valid) { send_response(version, command, NULL, 0u, true); break; }
+            uint8_t quaternion[8];
+            for (uint8_t i = 0u; i < 4u; ++i) {
+                const uint16_t value = (uint16_t)latest_snapshot.attitude_quaternion[i];
+                quaternion[2u * i] = (uint8_t)value;
+                quaternion[2u * i + 1u] = (uint8_t)(value >> 8);
+            }
+            send_response(version, command, quaternion, sizeof(quaternion), false);
             break;
         }
         case MSP_CMD_ATTITUDE: {
