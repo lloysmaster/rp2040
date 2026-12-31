@@ -20,7 +20,8 @@ itself is not exercised.
 | recovery: data page | Interrupted programming at multiple offsets in the data page | erase/program order, CRC and slot selection |
 | recovery: commit page | Interrupted marker programming after data readback verification | commit page offset, marker validation and readback |
 | recovery: erase | Simplified partial-sector erase model; the newest other slot must remain loadable | inactive-slot selection and erase ordering |
-| execution failure | `flash_safe_execute` rejection preserves the last committed record | safe-execute return handling |
+| execution failure | `flash_safe_execute` rejection before erase and specifically before commit preserves the last committed record | safe-execute return handling and transaction phase boundaries |
+| readback failure | Injected data-page corruption is detected before the commit-page operation | pre-commit readback validation and commit sequencing |
 | input validation | Invalid PID, FF, I-term, Anti-Gravity, filter and rate values are rejected before erase/program | `fc_config_validate` and serialization bounds |
 | integrity fallback | Corrupt header, payload, CRC or commit marker selects the older valid slot | `read_slot_data`, CRC coverage and commit validation |
 | semantic integrity | A payload with a recomputed valid CRC is still rejected when configuration semantics are invalid | `decode_config` and `fc_config_validate` |
