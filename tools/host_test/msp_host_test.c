@@ -3,6 +3,7 @@
  * (con TinyUSB reemplazado por stubs). No corre en el RP2040.
  *
  *   gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
+ *       -Itests/host_flash/include \
  *       tools/host_test/msp_host_test.c src/msp/msp_protocol.c -o msp_host_test
  *   ./msp_host_test
  */
