@@ -513,12 +513,12 @@ static void test_arming_flags(void)
         { PREARM_FLAG_IMU,          1u << 0,      "NO_GYRO" },
         { PREARM_FLAG_NO_RC,        1u << 2,      "RX_FAILSAFE" },
         { PREARM_FLAG_THROTTLE,     1u << 7,      "THROTTLE" },
-        { PREARM_FLAG_CAL,          1u << 12,     "CALIBRATING" },
+        { PREARM_FLAG_CAL,          1u << 23,     "ACC_CALIBRATION" },
         { PREARM_FLAG_ESC_SILENT,   1u << 20,     "DSHOT_TELEM" },
         { PREARM_FLAG_DSHOT,        1u << 24,     "MOTOR_PROTOCOL" },
         { PREARM_FLAG_SWITCH_HIGH,  1u << 29,     "ARM_SWITCH" },
         { PREARM_FLAG_NO_RC | PREARM_FLAG_CAL | PREARM_FLAG_SWITCH_HIGH,
-          (1u << 2) | (1u << 12) | (1u << 29), "combinado" },
+          (1u << 2) | (1u << 23) | (1u << 29), "combinado" },
     };
     for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); ++i) {
         publish(false, t[i].in);
@@ -1426,17 +1426,32 @@ static void test_sensor_config_and_board_alignment(void)
 static void test_cli_rx_uart_readback(void)
 {
     static const char command[] = "get rx_uart";
-    static const char expected[] = "rx_uart = UART0\r\n# ";
+    static const char expected[] = "rx_uart = UART0\r\n";
+    uint8_t length; bool error;
 
+    /* Exercise the actual MSP2 CLI transport used by Betaflight App. */
+    msp_parser_init(&parser);
+    CHECK(request_v2(0x3012u, (const uint8_t *)command,
+                     (uint16_t)(sizeof(command) - 1u)),
+          "MSP2_CLI_COMMAND get rx_uart sin respuesta");
+    CHECK(host_tx[2] == '>', "MSP2_CLI_COMMAND get rx_uart rechazado");
+    CHECK(host_tx[6] == (uint8_t)(sizeof(expected) + 2u) &&
+          host_tx[7] == 0u, "MSP2_CLI_COMMAND payload length incorrecto");
+    CHECK(host_tx[8] == (uint8_t)(sizeof(expected) - 1u) &&
+          host_tx[9] == 0u && host_tx[10] == 0u &&
+          host_tx_len == 9u + 3u + sizeof(expected) - 1u,
+          "MSP2_CLI_COMMAND response header incorrecto");
+    CHECK(memcmp(&host_tx[11], expected, sizeof(expected) - 1u) == 0,
+          "MSP2_CLI_COMMAND get rx_uart debe informar UART0");
+
+    /* Keep the legacy interactive CLI covered as a separate path. */
     host_tx_len = 0u;
     memcpy(usb_cli_line, command, sizeof(command));
     usb_cli_line_length = (uint8_t)(sizeof(command) - 1u);
     usb_cli_execute_line();
-
-    CHECK(host_tx_len == sizeof(expected) - 1u &&
+    CHECK(host_tx_len == sizeof(expected) - 1u + 2u &&
           memcmp(host_tx, expected, sizeof(expected) - 1u) == 0,
-          "CLI get rx_uart debe informar UART0 (salida recibida: %.*s)",
-          (int)host_tx_len, host_tx);
+          "legacy CLI get rx_uart debe informar UART0");
 }
 
 int main(void)
