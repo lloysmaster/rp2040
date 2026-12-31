@@ -119,7 +119,7 @@ static void assert_config_equal(const fc_config_t *a, const fc_config_t *b)
             fprintf(stderr, "PID[%u].kp mismatch: restored=%.9g expected=%.9g delta=%.9g\\n",
                     i, (double)a->pid[i].kp, (double)b->pid[i].kp,
                     (double)(a->pid[i].kp - b->pid[i].kp));
-            abort();
+            assert(!"PID kp round-trip mismatch");
         }
         assert(float_near(a->pid[i].ki, b->pid[i].ki, 0.126f));   /* 1/4 */
         assert(float_near(a->pid[i].kd, b->pid[i].kd, 0.00051f)); /* 1/1000 */
