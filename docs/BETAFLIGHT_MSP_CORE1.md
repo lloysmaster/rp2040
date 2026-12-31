@@ -377,3 +377,37 @@ Ejemplos:
     python tools/msp_config_audit.py --set-v2 0x3013:PAYLOAD_HEX
 
 La prueba host test_msp2_runtime_config_audit() valida schema, longitud, flags, campos PID/FF/rates/filtros y estado SDFT. La integración todavía requiere compilar el firmware y ejecutar la prueba host en el entorno Pico SDK/GCC del proyecto, y luego comprobarla por USB en la placa.
+
+
+## API 1.49 — Sensors y Board Alignment
+
+La respuesta `MSP_SENSOR_CONFIG(96)` usa el orden de Betaflight API 1.49:
+`ACC, BARO, MAG, RANGEFINDER, OPTICALFLOW, PITOT`. Los IDs reportados son
+`ACC_MPU6500=4`, `BARO_NONE=1`, `MAG_NONE=1`,
+`RANGEFINDER_NONE=0`, `OPTICALFLOW_NONE=0` y `PITOT_NONE=1`.
+No se usa `DEFAULT=0` para representar hardware ausente.
+
+`MSP2_SENSOR_CONFIG_ACTIVE(0x300A)` mantiene siete bytes en orden
+`GYRO, ACC, BARO, MAG, RANGEFINDER, OPTICALFLOW, PITOT`; los sensores
+ausentes se representan con `0xFF`. `MSP2_GYRO_SENSOR_ACTIVE(0x300D)`
+informa cantidad de gyros seguida por sus IDs.
+
+Se implementan `MSP_BOARD_ALIGNMENT_CONFIG(38)` y
+`MSP_SET_BOARD_ALIGNMENT_CONFIG(39)` con tres enteros signed de 16 bits
+little-endian (roll, pitch, yaw). Los setters se rechazan si la última
+fotografía MSP indica armado, si el payload no mide seis bytes, si los
+ángulos salen de -180..360 grados o si el mailbox ya está ocupado.
+
+El setter se transporta mediante un mailbox Core1→Core0. Core0 actualiza
+una matriz Q16.16 precomputada; el cálculo trigonométrico ocurre al cambiar
+la configuración y no dentro del lazo PID. La rotación de placa se aplica
+a las muestras de gyro usadas por el control y a gyro/acelerómetro usados
+por el estimador. La función de rotación se ubica en SRAM.
+
+**Persistencia:** los tres ángulos son volátiles en esta implementación.
+No se agregaron a la configuración Flash; se perderán al reiniciar. Esto
+mantiene separado el trabajo de Sensors de la siguiente etapa de persistencia.
+
+La prueba host `test_sensor_config_and_board_alignment()` comprueba los
+seis bytes de hardware, la lectura inicial, escritura/readback de ángulos,
+consumo único del mailbox y rechazo de escritura mientras está armado.
