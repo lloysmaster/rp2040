@@ -116,9 +116,17 @@ static void assert_config_equal(const fc_config_t *a, const fc_config_t *b)
     for (unsigned i=0;i<3;i++) {
         /* Match the precision used by the on-Flash integer representation. */
         if (!float_near(a->pid[i].kp, b->pid[i].kp, 0.126f)) {
-            fprintf(stderr, "PID[%u].kp mismatch: restored=%.9g expected=%.9g delta=%.9g\\n",
+            const uint8_t *slot0 = sim_flash + SLOT0_OFFSET;
+            const uint8_t *slot1 = sim_flash + SLOT1_OFFSET;
+            const uint32_t raw0 = (uint32_t)slot0[12] | ((uint32_t)slot0[13] << 8) |
+                                  ((uint32_t)slot0[14] << 16) | ((uint32_t)slot0[15] << 24);
+            const uint32_t raw1 = (uint32_t)slot1[12] | ((uint32_t)slot1[13] << 8) |
+                                  ((uint32_t)slot1[14] << 16) | ((uint32_t)slot1[15] << 24);
+            fprintf(stderr, "PID[%u].kp mismatch: restored=%.9g expected=%.9g delta=%.9g\n",
                     i, (double)a->pid[i].kp, (double)b->pid[i].kp,
                     (double)(a->pid[i].kp - b->pid[i].kp));
+            fprintf(stderr, "raw slot0 kp=%u slot1 kp=%u; expected encoded kp=%u\n",
+                    (unsigned)raw0, (unsigned)raw1, (unsigned)(b->pid[i].kp * 4.0f + 0.5f));
             assert(!"PID kp round-trip mismatch");
         }
         assert(float_near(a->pid[i].ki, b->pid[i].ki, 0.126f));   /* 1/4 */
