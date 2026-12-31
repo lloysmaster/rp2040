@@ -1577,6 +1577,13 @@ static void on_msp_request(void *context,
             }
             memcpy(line, payload, payload_len);
             line[payload_len] = '\0';
+            if (strcmp(line, "get rx_uart") == 0) {
+                /* Betaflight App 2026.12 Ports overview queries feature
+                 * assignments through MSP2_CLI_COMMAND, not the legacy CDC
+                 * interactive CLI. CRSF is physically fixed to UART0. */
+                send_cli_command_text("rx_uart = " CRSF_PORT_NAME "\r\n", 0u);
+                break;
+            }
             if (strcmp(line, "sensor_hardware") == 0) {
                 send_cli_command_text(
                     "gyro: MPU6500, MPU9250\r\n"
