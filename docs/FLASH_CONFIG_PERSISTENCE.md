@@ -67,3 +67,37 @@ The two-slot design preserves the previous valid slot if power is lost while
 writing the new one. The payload format is versioned independently from the
 runtime C structures. Hardware power-cut testing and a real Pico SDK build are
 still required before this draft should be merged.
+
+
+## PC host test (RAM-backed Flash emulator)
+
+A host-side regression test compiles the **same** `src/config/fc_config_flash.c`
+used by the RP2040 firmware, but substitutes the Pico SDK Flash functions with
+a RAM-backed implementation. It does not require the Pico SDK, a cross compiler,
+or a connected board.
+
+Run from the repository root:
+
+```sh
+sh tests/host_flash/run.sh
+```
+
+The emulator models the relevant Flash constraints:
+- erased bytes read as `0xFF`;
+- sector erase alignment and page-program alignment;
+- programming can only change bits from 1 to 0;
+- the two reserved sectors are located at the end of the simulated 2 MiB Flash;
+- a simulated power cut can interrupt a page program after half the page;
+- the Flash-safe wrapper can reject an operation before it starts.
+
+The test covers empty Flash, refusal to save while armed, first save and reload,
+A/B slot alternation, interrupted update recovery, rejected Flash operation, and
+CRC-corruption fallback to the older valid slot. The host build supplies small
+stubs for `fc_config_capture()` and `fc_config_validate()`; therefore this
+specifically exercises the production serialization, CRC, slot selection,
+readback, and Flash transaction code, not the flight-control parameter setters.
+
+This is a software regression test, not a substitute for a Pico SDK target build
+or hardware power-cut testing. In particular, the host emulator cannot prove
+multicore lockout timing, XIP behavior, linker reservation correctness, or the
+physical Flash chip's electrical behavior.
