@@ -14,7 +14,6 @@
 
 #define FC_FLASH_SECTOR_SIZE  FLASH_SECTOR_SIZE
 #define FC_FLASH_PAGE_SIZE    FLASH_PAGE_SIZE
-#define FC_FLASH_SLOT_COUNT   2u
 #define FC_FLASH_RESERVED     (FC_FLASH_SECTOR_SIZE * FC_FLASH_SLOT_COUNT)
 #define FC_FLASH_MAGIC        0x31434652u /* RFC1 */
 #define FC_FLASH_COMMIT       0xC04D17EDu
@@ -39,9 +38,6 @@ typedef struct {
     uint8_t slot;
     fc_config_t config;
 } slot_record_t;
-
-static uint32_t active_sequence;
-static int8_t active_slot = -1;
 
 static uint32_t read_u32(const uint8_t *p)
 {
@@ -79,13 +75,13 @@ static bool put_scaled_u32(uint8_t *dst, float value, float scale)
     put_u32(dst, (uint32_t)scaled);
     return true;
 }
-static void encode_config(uint8_t *p, const fc_config_t *c)
+static bool encode_config(uint8_t *p, const fc_config_t *c)
 {
     for (uint8_t axis=0u; axis<3u; ++axis) {
-        put_scaled_u32(p, c->pid[axis].kp, 4.0f); p+=4;
-        put_scaled_u32(p, c->pid[axis].ki, 4.0f); p+=4;
-        put_scaled_u32(p, c->pid[axis].kd, 1000.0f); p+=4;
-        put_scaled_u32(p, c->pid[axis].kff, 1000.0f); p+=4;
+        if (!put_scaled_u32(p, c->pid[axis].kp, 4.0f)) return false; p+=4;
+        if (!put_scaled_u32(p, c->pid[axis].ki, 4.0f)) return false; p+=4;
+        if (!put_scaled_u32(p, c->pid[axis].kd, 1000.0f)) return false; p+=4;
+        if (!put_scaled_u32(p, c->pid[axis].kff, 1000.0f)) return false; p+=4;
     }
     for (uint8_t axis=0u; axis<3u; ++axis) { put_u16(p,c->advanced.ff_gain_milli[axis]); p+=2; }
     for (uint8_t axis=0u; axis<3u; ++axis) { put_u16(p,c->advanced.ff_limit[axis]); p+=2; }
@@ -101,13 +97,18 @@ static void encode_config(uint8_t *p, const fc_config_t *c)
     put_u16(p,c->filters.dynamic_notch_q_x100); p+=2;
     put_u16(p,c->filters.dynamic_notch_min_hz); p+=2;
     put_u16(p,c->filters.dynamic_notch_max_hz); p+=2;
-    put_scaled_u32(p,c->rates.base_rate_dps,1000.0f); p+=4;
-    put_scaled_u32(p,c->rates.rc_rate,100000.0f); p+=4;
-    put_scaled_u32(p,c->rates.expo,100000.0f); p+=4;
-    for (uint8_t axis=0u; axis<3u; ++axis) { put_scaled_u32(p,c->rates.super_rate[axis],100000.0f); p+=4; }
+    if (!put_scaled_u32(p,c->rates.base_rate_dps,1000.0f)) return false; p+=4;
+    if (!put_scaled_u32(p,c->rates.rc_rate,100000.0f)) return false; p+=4;
+    if (!put_scaled_u32(p,c->rates.expo,100000.0f)) return false; p+=4;
+    for (uint8_t axis=0u; axis<3u; ++axis) {
+        if (!put_scaled_u32(p,c->rates.super_rate[axis],100000.0f)) return false;
+        p+=4;
+    }
+    return true;
 }
 static bool decode_config(fc_config_t *c, const uint8_t *p)
 {
+    if (p[63] > 1u) return false;
     memset(c,0,sizeof(*c));
     c->schema_version=FC_CONFIG_SCHEMA_VERSION;
     for (uint8_t axis=0u; axis<3u; ++axis) {
@@ -167,11 +168,9 @@ bool fc_config_flash_load(fc_config_t *config)
     if (config==NULL) return false;
     slot_record_t a={0},b={0};
     const bool va=read_slot(0u,&a), vb=read_slot(1u,&b);
-    if (!va && !vb) { active_slot=-1; active_sequence=0u; return false; }
+    if (!va && !vb) return false;
     const slot_record_t *chosen = (!vb || (va && sequence_newer(a.sequence,b.sequence))) ? &a : &b;
     *config=chosen->config;
-    active_slot=(int8_t)chosen->slot;
-    active_sequence=chosen->sequence;
     return true;
 }
 static void __not_in_flash_func(program_flash_page)(void *param)
@@ -203,7 +202,7 @@ bool fc_config_flash_save(bool disarmed)
     put_u16(args.page+4,FC_FLASH_FORMAT);
     put_u16(args.page+6,FC_PAYLOAD_BYTES);
     put_u32(args.page+8,sequence);
-    encode_config(args.page+FC_HEADER_BYTES,&config);
+    if (!encode_config(args.page+FC_HEADER_BYTES,&config)) return false;
     put_u32(args.page+FC_CRC_OFFSET,crc32(args.page,FC_CRC_OFFSET));
     put_u32(args.page+FC_COMMIT_OFFSET,FC_FLASH_COMMIT);
     args.offset=slot_offset(target_slot);
@@ -214,7 +213,5 @@ bool fc_config_flash_save(bool disarmed)
     slot_record_t verify={0};
     if (!read_slot(target_slot,&verify) || verify.sequence!=sequence)
         return false;
-    active_slot=(int8_t)target_slot;
-    active_sequence=sequence;
     return true;
 }
