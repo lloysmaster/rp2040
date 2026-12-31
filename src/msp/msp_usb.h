@@ -27,6 +27,7 @@ typedef struct {
     int16_t attitude_roll_decideg;
     int16_t attitude_pitch_decideg;
     int16_t attitude_yaw_deg;
+    int16_t attitude_quaternion[4]; /* Q15 W,X,Y,Z in Betaflight's attitude convention. */
     int16_t raw_imu[9];
     uint16_t dynamic_notch_candidate_dhz[3];
     uint16_t dynamic_notch_center_dhz[3];
