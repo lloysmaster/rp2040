@@ -1184,6 +1184,19 @@ static void test_sensor_config_and_board_alignment(void)
     }
 
     publish(false, 0u);
+    latest_snapshot.imu_detected = true;
+    latest_snapshot.imu_who_am_i = 0x70u;
+    CHECK(request_v2(0x300Au, NULL, 0u), "SENSOR_CONFIG_ACTIVE sin respuesta");
+    CHECK(host_tx[2] == '>' && host_tx[6] == 7u &&
+          host_tx[8] == 5u && host_tx[9] == 4u &&
+          host_tx[10] == 0xFFu && host_tx[11] == 0xFFu &&
+          host_tx[12] == 0xFFu && host_tx[13] == 0xFFu &&
+          host_tx[14] == 0xFFu,
+          "SENSOR_CONFIG_ACTIVE MPU6500/ausentes");
+    CHECK(request_v2(0x300Du, NULL, 0u), "GYRO_SENSOR_ACTIVE sin respuesta");
+    CHECK(host_tx[2] == '>' && host_tx[6] == 2u &&
+          host_tx[8] == 1u && host_tx[9] == 5u,
+          "GYRO_SENSOR_ACTIVE debe informar un MPU6500");
     CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG sin respuesta");
     const uint8_t *alignment = reply_v1(38u, &len, &error);
     CHECK(!error && len == 6u, "BOARD_ALIGNMENT_CONFIG len=%u err=%d", len, error);
