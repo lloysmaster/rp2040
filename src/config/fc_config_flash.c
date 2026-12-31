@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "hardware/flash.h"
+#include "hardware/regs/addressmap.h"
 #include "pico/flash.h"
 #include "pico/platform.h"
 
@@ -27,6 +28,8 @@
 #define FC_COMMIT_OFFSET (FC_CRC_OFFSET + 4u)
 #define FC_RECORD_BYTES  (FC_COMMIT_OFFSET + 4u)
 
+_Static_assert((PICO_FLASH_SIZE_BYTES % FC_FLASH_SECTOR_SIZE) == 0,
+               "Board Flash size must be erase-sector aligned");
 _Static_assert(FC_RECORD_BYTES <= FC_FLASH_PAGE_SIZE,
                "Configuration record must fit in one Flash program page");
 
