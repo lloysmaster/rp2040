@@ -28,6 +28,9 @@ static unsigned power_cut_program_call;
 static bool power_cut_during_erase;
 static size_t erase_cut_after_bytes;
 static bool reject_flash_operation;
+static unsigned safe_execute_calls;
+static unsigned reject_flash_call;
+static bool corrupt_data_after_program;
 static unsigned erase_calls;
 static unsigned program_calls;
 
@@ -138,12 +141,17 @@ void flash_range_program(uint32_t offset, const uint8_t *data, size_t count)
         assert((sim_flash[offset+i] & data[i]) == data[i]);
         sim_flash[offset+i] &= data[i];
     }
+    if (corrupt_data_after_program && (offset % FLASH_SECTOR_SIZE) == 0u) {
+        sim_flash[offset] = 0u; /* inject a deterministic readback/header failure */
+        corrupt_data_after_program = false;
+    }
 }
 
 int flash_safe_execute(void (*func)(void *), void *param, uint32_t timeout_ms)
 {
     assert(timeout_ms > 0);
-    if (reject_flash_operation) return -1;
+    safe_execute_calls++;
+    if (reject_flash_operation || safe_execute_calls == reject_flash_call) return -1;
     if (setjmp(power_cut_env) != 0) {
         power_cut_enabled = false;
         power_cut_during_erase = false;
@@ -310,13 +318,35 @@ static void test_flash_safe_rejection(void)
 {
     memset(sim_flash, 0xFF, sizeof(sim_flash));
     save_config(40.0f);
+
+    /* Reject the first safe operation: no erase/program is allowed to start. */
     reject_flash_operation = true;
     runtime_config = make_config(41.0f);
     assert(!fc_config_flash_save(true));
     reject_flash_operation = false;
     runtime_config = make_config(40.0f);
     simulate_reboot_and_check(&runtime_config);
-    puts("[PASS] execution failure: flash_safe_execute rejection preserves committed data");
+
+    /* Reject only the second operation, after data-page readback but before commit. */
+    reject_flash_call = safe_execute_calls + 2u;
+    runtime_config = make_config(42.0f);
+    assert(!fc_config_flash_save(true));
+    reject_flash_call = 0u;
+    runtime_config = make_config(40.0f);
+    simulate_reboot_and_check(&runtime_config);
+
+    /* A damaged data-page readback must prevent the commit-page operation. */
+    corrupt_data_after_program = true;
+    runtime_config = make_config(43.0f);
+    const unsigned operations_before = safe_execute_calls;
+    assert(!fc_config_flash_save(true));
+    assert(safe_execute_calls == operations_before + 1u);
+    corrupt_data_after_program = false;
+    runtime_config = make_config(40.0f);
+    simulate_reboot_and_check(&runtime_config);
+
+    puts("[PASS] execution failure: rejection before erase and before commit preserves prior record");
+    puts("[PASS] readback failure: damaged data page is rejected before commit marker programming");
 }
 
 static void test_invalid_numeric_values(void)
