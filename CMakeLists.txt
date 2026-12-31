@@ -25,7 +25,7 @@ endif()
 # ====================================================================================
 set(PICO_BOARD pico CACHE STRING "Board type")
 
-# Prefer an existing local SDK installation if present; otherwise fall back to
+# Prefer an existing local Pico SDK installation if present; otherwise fall back to
 # fetching a copy into the project. This avoids CMake add_subdirectory errors
 # when the fetched copy references files outside the expected source tree.
 set(local_pico_sdk_path "${USERHOME}/.pico-sdk/sdk/${sdkVersion}")
@@ -35,7 +35,7 @@ if(EXISTS ${local_pico_sdk_path})
     set(PICO_SDK_PATH "${local_pico_sdk_path}" CACHE PATH "Path to the Raspberry Pi Pico SDK" FORCE)
 else()
     set(PICO_SDK_FETCH_FROM_GIT ON CACHE BOOL "Fetch Pico SDK from GitHub if no local SDK is available" FORCE)
-    set(PICO_SDK_FETCH_FROM_GIT_PATH "${CMAKE_CURRENT_LIST_DIR}/.pico-sdk" CACHE FILEPATH "Location for the Pico SDK checkout" FORCE)
+    set(PICO_SDK_FETCH_FROM_GIT_PATH "${CMAKE_CURRENT_LIST_DIR}/.pico-sdk" CACHE FILEPATH "Location for the SDK checkout" FORCE)
     set(PICO_SDK_FETCH_FROM_GIT_TAG "${sdkVersion}" CACHE STRING "Pico SDK tag" FORCE)
     unset(ENV{PICO_SDK_PATH})
     set(PICO_SDK_PATH "" CACHE PATH "Path to the Raspberry Pi Pico SDK" FORCE)
@@ -121,12 +121,15 @@ math(EXPR FC_CONFIG_FLASH_LINK_LENGTH
 if(FC_CONFIG_FLASH_LINK_LENGTH LESS 65536)
     message(FATAL_ERROR "Flash is too small for firmware plus config reservation")
 endif()
-set(FC_CONFIG_LINKER_DIR "${CMAKE_CURRENT_BINARY_DIR}/fc_config_linker")
-file(MAKE_DIRECTORY "${FC_CONFIG_LINKER_DIR}")
+
+# Pico SDK 2.2.0 memmap_default.ld includes pico_flash_region.ld.
+# pico_standard_link adds CMAKE_BINARY_DIR to the linker search path, so
+# generate the region fragment there instead of using a newer SDK-only API.
 configure_file(
     "${CMAKE_CURRENT_LIST_DIR}/linker/pico_flash_region.ld.in"
-    "${FC_CONFIG_LINKER_DIR}/pico_flash_region.ld" @ONLY)
-pico_add_linker_script_override_path(rp2040 "${FC_CONFIG_LINKER_DIR}" FILES pico_flash_region.ld)
+    "${CMAKE_BINARY_DIR}/pico_flash_region.ld"
+    @ONLY
+)
 
 # Add the standard include files to the build
 target_include_directories(rp2040 PRIVATE
