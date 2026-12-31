@@ -218,6 +218,13 @@ static void test_parser_basic(void)
     CHECK(status_payload[4] == 0x21u && status_payload[5] == 0u,
           "STATUS debe anunciar GYRO+ACC detectados aunque imu_healthy=false: 0x%02x%02x",
           status_payload[5], status_payload[4]);
+    CHECK(status_payload[13] == 0u && status_payload[14] == 0u,
+          "STATUS API 1.49 gyro cycle time field");
+    CHECK(request_v1(150u, NULL, 0u), "STATUS_EX sin respuesta");
+    const uint8_t *status_ex = reply_v1(150u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 25u &&
+          status_ex[13] == 1u && status_ex[14] == 0u && status_ex[24] == 1u,
+          "STATUS_EX API 1.49 PID/rate profile fields");
 
     /* Legacy IMU and attitude replies must preserve signed little-endian values. */
     gyro_snap.raw_imu[0] = -512;
@@ -259,6 +266,14 @@ static void test_parser_basic(void)
     CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG API 1.49 sin respuesta");
     (void)reply_v1(131u, &len, &err);
     CHECK(!err && len == 12u, "MOTOR_CONFIG API 1.49 len=%u err=%d", len, err);
+    CHECK(p[0] == 0u && p[1] == 0u,
+          "MOTOR_CONFIG API 1.49 reserved minthrottle field must be zero");
+    CHECK(p[2] == 0xD0u && p[3] == 0x07u &&
+          p[4] == 0xE8u && p[5] == 0x03u && p[6] == 4u,
+          "MOTOR_CONFIG throttle range / motor count offsets");
+    CHECK(p[7] == 14u && p[8] == 1u && p[9] == 0u &&
+          p[10] == 0u && p[11] == 0u,
+          "MOTOR_CONFIG pole count / telemetry / KV fields");
     CHECK(request_v1(106u, NULL, 0u), "RAW_GPS API 1.49 sin respuesta");
     (void)reply_v1(106u, &len, &err);
     CHECK(!err && len == 23u, "RAW_GPS API 1.49 len=%u err=%d", len, err);
