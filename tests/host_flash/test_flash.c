@@ -569,7 +569,17 @@ static void assert_runtime_matches(const fc_config_t *expected)
 static void test_config_apply_and_rollback(void)
 {
     const fc_config_t baseline = make_config(90.0f);
-    const fc_config_t candidate = make_config(91.0f);
+    fc_config_t candidate = make_config(91.0f);
+    candidate.advanced.ff_gain_milli[0] += 25u;
+    candidate.advanced.iterm_relax_rate_dhz += 5u;
+    candidate.advanced.anti_gravity_boost_milli += 50u;
+    candidate.filters.gyro_lpf1_hz += 10u;
+    candidate.filters.gyro_lpf2_hz += 10u;
+    candidate.filters.dterm_lpf_hz += 10u;
+    candidate.filters.dynamic_notch_q_x100 += 25u;
+    candidate.filters.dynamic_notch_min_hz += 10u;
+    candidate.filters.dynamic_notch_max_hz += 10u;
+    assert(fc_config_validate(&candidate));
 
     runtime_config = baseline;
     assert(fc_config_apply(&candidate));
