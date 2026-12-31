@@ -1199,17 +1199,28 @@ static void on_msp_request(void *context,
             break;
         }
         case MSP_CMD_SENSOR_CONFIG: {
-            /* Betaflight API 1.49 order: ACC, BARO, MAG, RANGEFINDER,
-             * OPTICALFLOW, PITOT. DEFAULT is not NONE: report the actual
-             * supported hardware configuration explicitly. */
-            static const uint8_t sensor_config[6] = {
-                4u, /* ACC_MPU6500 */
+            /*
+             * Betaflight API 1.49 order: ACC, BARO, MAG, RANGEFINDER,
+             * OPTICALFLOW, PITOT. The configured ACC enum must match the
+             * detected silicon, just like MSP2_SENSOR_CONFIG_ACTIVE.
+             * ACC_NONE is 1, ACC_MPU6500 is 4 and ACC_MPU9250 is 5.
+             */
+            uint8_t sensor_config[6] = {
+                1u, /* ACC_NONE until a supported IMU is detected */
                 1u, /* BARO_NONE */
                 1u, /* MAG_NONE */
                 0u, /* RANGEFINDER_NONE */
                 0u, /* OPTICALFLOW_NONE */
                 1u  /* PITOT_NONE */
             };
+            if (latest_snapshot_valid && latest_snapshot.imu_detected) {
+                switch (latest_snapshot.imu_who_am_i) {
+                    case 0x70u: sensor_config[0] = 4u; break; /* ACC_MPU6500 */
+                    case 0x71u:
+                    case 0x73u: sensor_config[0] = 5u; break; /* ACC_MPU9250 */
+                    default: break; /* unknown silicon is not advertised as a supported ACC */
+                }
+            }
             send_response(version, command, sensor_config, sizeof(sensor_config), false);
             break;
         }
