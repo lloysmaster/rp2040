@@ -176,8 +176,6 @@ int main(void)
     runtime_config = make_config(1.0f);
     simulate_reboot_and_check(&runtime_config);
 
-    /* Invalid boolean encoding is rejected even if the record CRC is recomputed
-       by the production code path in a future format-specific test. */
     puts("HOST FLASH TESTS: PASS");
     return 0;
 }
