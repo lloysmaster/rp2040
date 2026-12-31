@@ -56,6 +56,7 @@ add_executable(rp2040
                       src/hal/rx/crossfire.c
                       src/core/attitude.c
                       src/config/fc_config.c
+                      src/config/fc_config_flash.c
                       src/control/pid.c
                       src/control/rates.c
                       src/control/dynamic_sdft.c
@@ -98,6 +99,7 @@ target_link_libraries(rp2040
         pico_stdlib
         pico_unique_id
         pico_multicore
+        pico_flash
         tinyusb_device
         hardware_spi
         hardware_dma
@@ -106,6 +108,22 @@ target_link_libraries(rp2040
         hardware_adc
         hardware_vreg
         hardware_gpio)
+
+# Reserve two erase sectors at the end of the selected board's Flash.
+# PICO_FLASH_SIZE_BYTES comes from the Pico SDK board definition, not a
+# hard-coded assumption about every RP2040 module's Flash capacity.
+set(FC_CONFIG_FLASH_RESERVED_BYTES 8192)
+math(EXPR FC_CONFIG_FLASH_LINK_LENGTH
+     "${PICO_FLASH_SIZE_BYTES} - ${FC_CONFIG_FLASH_RESERVED_BYTES}")
+if(FC_CONFIG_FLASH_LINK_LENGTH LESS 65536)
+    message(FATAL_ERROR "Flash is too small for firmware plus config reservation")
+endif()
+set(FC_CONFIG_LINKER_DIR "${CMAKE_CURRENT_BINARY_DIR}/fc_config_linker")
+file(MAKE_DIRECTORY "${FC_CONFIG_LINKER_DIR}")
+configure_file(
+    "${CMAKE_CURRENT_LIST_DIR}/linker/pico_flash_region.ld.in"
+    "${FC_CONFIG_LINKER_DIR}/pico_flash_region.ld" @ONLY)
+pico_add_linker_script_override_path(rp2040 "${FC_CONFIG_LINKER_DIR}" FILES pico_flash_region.ld)
 
 # Add the standard include files to the build
 target_include_directories(rp2040 PRIVATE
