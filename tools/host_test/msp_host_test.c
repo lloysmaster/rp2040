@@ -121,8 +121,10 @@ static uint32_t status_disable_flags(uint8_t cmd, uint8_t *count_out)
     uint8_t len; bool err;
     CHECK(request_v1(cmd, NULL, 0), "sin respuesta a STATUS");
     const uint8_t *p = reply_v1(cmd, &len, &err);
-    CHECK(!err && len == 25u, "STATUS len=%u err=%d", len, err);
+    CHECK(!err && len == 27u, "STATUS len=%u err=%d", len, err);
     CHECK(p[24] == 1u, "STATUS rate profile count=%u", p[24]);
+    CHECK(p[25] == 1u && p[26] == 0u,
+          "STATUS battery profile count/index=%u/%u", p[25], p[26]);
     *count_out = p[16];
     return (uint32_t)p[17] | ((uint32_t)p[18] << 8) | ((uint32_t)p[19] << 16) | ((uint32_t)p[20] << 24);
 }
@@ -213,7 +215,7 @@ static void test_parser_basic(void)
     CHECK(request_v1(101u, NULL, 0u), "STATUS sensor flags sin respuesta");
     uint8_t status_len; bool status_err;
     const uint8_t *status_payload = reply_v1(101u, &status_len, &status_err);
-    CHECK(!status_err && status_len == 25u, "STATUS sensor flags len=%u err=%d",
+    CHECK(!status_err && status_len == 27u, "STATUS sensor flags len=%u err=%d",
           status_len, status_err);
     CHECK(status_payload[4] == 0x21u && status_payload[5] == 0u,
           "STATUS debe anunciar GYRO+ACC detectados aunque imu_healthy=false: 0x%02x%02x",
@@ -222,9 +224,10 @@ static void test_parser_basic(void)
           "STATUS API 1.49 gyro cycle time field");
     CHECK(request_v1(150u, NULL, 0u), "STATUS_EX sin respuesta");
     const uint8_t *status_ex = reply_v1(150u, &status_len, &status_err);
-    CHECK(!status_err && status_len == 25u &&
-          status_ex[13] == 1u && status_ex[14] == 0u && status_ex[24] == 1u,
-          "STATUS_EX API 1.49 PID/rate profile fields");
+    CHECK(!status_err && status_len == 27u &&
+          status_ex[13] == 1u && status_ex[14] == 0u && status_ex[24] == 1u &&
+          status_ex[25] == 1u && status_ex[26] == 0u,
+          "STATUS_EX API 1.49 PID/rate/battery profile fields");
 
     /* BOARD_INFO bit 0 is ACC calibration, not gyro-bias calibration.
      * This target has no independent ACC calibration record, so it remains
