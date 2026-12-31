@@ -2430,7 +2430,7 @@ static void service_passthrough(void)
 void msp_usb_core1(void)
 {
     msp_parser_init(&parser);
-    core1_flash_safe_ready = flash_safe_execute_core_init();
+    __atomic_store_n(&core1_flash_safe_ready, flash_safe_execute_core_init(), __ATOMIC_RELEASE);
 
     if (!tusb_init()) {
         usb_ready = false;
