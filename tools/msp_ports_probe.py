@@ -172,7 +172,6 @@ def main() -> int:
         print(f"FC variant: {variant.decode('ascii', errors='replace')}")
         print(f"FC version: {version[0]}.{version[1]}.{version[2]}")
 
-        serial_payload = msp_v1(connected, 0x1009) if False else None
         # MSP2_COMMON_SERIAL_CONFIG is MSPv2, built explicitly here.
         command = 0x1009
         body = bytes((0, command & 0xFF, command >> 8, 0, 0))
