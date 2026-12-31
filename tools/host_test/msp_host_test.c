@@ -1196,6 +1196,27 @@ static void test_sensor_config_and_board_alignment(void)
     CHECK(request_v1(126u, NULL, 0u), "SENSOR_ALIGNMENT sin respuesta");
     const uint8_t *sensor_alignment = reply_v1(126u, &len, &error);
     CHECK(!error && len == 11u, "SENSOR_ALIGNMENT len=%u err=%d", len, error);
+    const uint8_t fixed_sensor_alignment[10] = {
+        8u, 8u, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u
+    };
+    CHECK(request_v1(220u, fixed_sensor_alignment, sizeof(fixed_sensor_alignment)),
+          "SET_SENSOR_ALIGNMENT unchanged sin respuesta");
+    CHECK(host_tx[2] == '>', "SET_SENSOR_ALIGNMENT debe aceptar alineación fija");
+    uint8_t changed_sensor_alignment[10];
+    memcpy(changed_sensor_alignment, fixed_sensor_alignment,
+           sizeof(changed_sensor_alignment));
+    changed_sensor_alignment[0] = 0u;
+    CHECK(request_v1(220u, changed_sensor_alignment, sizeof(changed_sensor_alignment)),
+          "SET_SENSOR_ALIGNMENT changed sin respuesta");
+    CHECK(host_tx[2] == '!', "SET_SENSOR_ALIGNMENT no debe aceptar alineación no aplicada");
+    const uint8_t neutral_acc_trim[4] = { 0u, 0u, 0u, 0u };
+    CHECK(request_v1(239u, neutral_acc_trim, sizeof(neutral_acc_trim)),
+          "SET_ACC_TRIM neutral sin respuesta");
+    CHECK(host_tx[2] == '>', "SET_ACC_TRIM debe aceptar trim neutral");
+    const uint8_t nonzero_acc_trim[4] = { 1u, 0u, 0u, 0u };
+    CHECK(request_v1(239u, nonzero_acc_trim, sizeof(nonzero_acc_trim)),
+          "SET_ACC_TRIM no neutral sin respuesta");
+    CHECK(host_tx[2] == '!', "SET_ACC_TRIM no debe ACK trim no aplicado");
     if (!error && len == 11u) {
         CHECK(sensor_alignment[0] == 8u && sensor_alignment[1] == 8u,
               "gyro/ACC alignment debe ser CW270_DEG_FLIP");
@@ -1215,6 +1236,18 @@ static void test_sensor_config_and_board_alignment(void)
     sensor = reply_v1(96u, &len, &error);
     CHECK(!error && len == 6u && sensor[0] == 4u,
           "SENSOR_CONFIG debe identificar ACC_MPU6500");
+
+    const uint8_t fixed_sensor_config[6] = { 4u, 1u, 1u, 0u, 0u, 1u };
+    CHECK(request_v1(97u, fixed_sensor_config, sizeof(fixed_sensor_config)),
+          "SET_SENSOR_CONFIG unchanged sin respuesta");
+    CHECK(host_tx[2] == '>', "SET_SENSOR_CONFIG debe aceptar hardware sin cambios");
+    uint8_t changed_sensor_config[6];
+    memcpy(changed_sensor_config, fixed_sensor_config, sizeof(changed_sensor_config));
+    changed_sensor_config[0] = 5u;
+    CHECK(request_v1(97u, changed_sensor_config, sizeof(changed_sensor_config)),
+          "SET_SENSOR_CONFIG changed sin respuesta");
+    CHECK(host_tx[2] == '!', "SET_SENSOR_CONFIG no debe fingir cambio de hardware");
+
     CHECK(request_v2(0x300Au, NULL, 0u), "SENSOR_CONFIG_ACTIVE sin respuesta");
     CHECK(host_tx[2] == '>' && host_tx[6] == 7u &&
           host_tx[8] == 5u && host_tx[9] == 4u &&
