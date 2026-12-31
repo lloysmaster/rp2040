@@ -328,6 +328,59 @@ static void test_invalid_numeric_values(void)
     runtime_config.rates.expo = 1.0e20f;
     assert(!fc_config_flash_save(true));
 
+    runtime_config = make_config(51.0f);
+    runtime_config.pid[0].kff = 5.01f;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.advanced.ff_gain_milli[0] = 5001u;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.advanced.ff_limit[2] = 121u;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.advanced.iterm_relax_mask = 8u;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.advanced.iterm_relax_rate_dhz = 0u;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.advanced.anti_gravity_throttle_delta = 0u;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.advanced.anti_gravity_boost_milli = 999u;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.advanced.anti_gravity_decay_ms = 1001u;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.filters.gyro_lpf1_hz = 19u;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.filters.dynamic_notch_q_x100 = 99u;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.rates.rc_rate = 0.0f;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.rates.super_rate[0] = 0.96f;
+    assert(!fc_config_flash_save(true));
+
+    runtime_config = make_config(51.0f);
+    runtime_config.rates.base_rate_dps = 2000.0f;
+    runtime_config.rates.rc_rate = 2.0f;
+    runtime_config.rates.super_rate[0] = 0.95f;
+    assert(!fc_config_flash_save(true));
 
     runtime_config = make_config(51.0f);
     runtime_config.schema_version++;
