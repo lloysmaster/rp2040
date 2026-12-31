@@ -383,9 +383,14 @@ static void test_invalid_numeric_values(void)
     runtime_config.rates.super_rate[0] = 0.95f;
     assert(!fc_config_flash_save(true));
 
+    /*
+     * Capture assigns the current schema version by design, so a stale
+     * runtime fixture cannot inject a schema mismatch through save().
+     * Exercise the validator directly for this logical-configuration case.
+     */
     runtime_config = make_config(51.0f);
     runtime_config.schema_version++;
-    assert(!fc_config_flash_save(true));
+    assert(!fc_config_validate(&runtime_config));
     assert(erase_calls == erases_before && program_calls == programs_before);
 
     runtime_config = make_config(51.0f);
