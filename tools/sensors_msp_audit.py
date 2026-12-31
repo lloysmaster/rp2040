@@ -385,12 +385,12 @@ def self_test() -> int:
         (1, MSP_RAW_IMU): Frame(1, MSP_RAW_IMU, bytes(18)),
         (1, MSP_ALTITUDE): Frame(1, MSP_ALTITUDE, bytes(6)),
         (2, MSP2_CLI_COMMAND): Frame(2, MSP2_CLI_COMMAND,
-                                      (lambda cli: struct.pack("<H", len(cli)) + b"\\0" + cli)(
-                                          b"gyro: MPU6500, MPU9250\\n"
-                                          b"acc: MPU6500, MPU9250\\n"
-                                          b"baro: NONE\\nmag: NONE\\n"
-                                          b"rangefinder: NONE\\n"
-                                          b"opticalflow: NONE\\npitot: NONE")),
+                                      (lambda cli: struct.pack("<H", len(cli)) + b"\0" + cli)(
+                                          b"gyro: MPU6500, MPU9250\n"
+                                          b"acc: MPU6500, MPU9250\n"
+                                          b"baro: NONE\nmag: NONE\n"
+                                          b"rangefinder: NONE\n"
+                                          b"opticalflow: NONE\npitot: NONE")),
     }
     failures = inspect_sensor_payloads(samples, who_am_i=0x70)
     # Exercise both framing encoders/decoders independently.
