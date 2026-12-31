@@ -1427,8 +1427,6 @@ static void test_cli_rx_uart_readback(void)
 {
     static const char command[] = "get rx_uart";
     static const char expected[] = "rx_uart = UART0\r\n";
-    uint8_t length; bool error;
-
     /* Exercise the actual MSP2 CLI transport used by Betaflight App. */
     msp_parser_init(&parser);
     CHECK(request_v2(0x3012u, (const uint8_t *)command,
