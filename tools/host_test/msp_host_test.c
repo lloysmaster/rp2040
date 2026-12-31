@@ -1468,8 +1468,8 @@ static void test_cli_rx_uart_readback(void)
     /* Betaflight App 2026.12 requires the separate peripherals inventory. */
     static const char inventory_command[] = "peripherals";
     static const char expected_inventory[] =
-        "serial VCP: msp_1*\\r\\n"
-        "serial UART0: rx*\\r\\n";
+        "serial VCP: msp_1*\r\n"
+        "serial UART0: rx*\r\n";
     msp_parser_init(&parser);
     CHECK(request_v2(0x3012u, (const uint8_t *)inventory_command,
                      (uint16_t)(sizeof(inventory_command) - 1u)),
