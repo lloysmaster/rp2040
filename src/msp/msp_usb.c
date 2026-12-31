@@ -542,12 +542,12 @@ static void usb_app_cli_send_reply(const char *text)
 static void usb_app_cli_execute_line(void)
 {
     char output[160];
-    usb_cli_line[usb_cli_line_length] = '\\0';
+    usb_cli_line[usb_cli_line_length] = '\0';
 
     if (strcmp(usb_cli_line, "peripherals") == 0) {
         uint16_t used = (uint16_t)snprintf(output, sizeof(output),
-            "serial VCP: msp_1*\\r\\n"
-            "serial " CRSF_PORT_NAME ": rx*\\r\\n");
+            "serial VCP: msp_1*\r\n"
+            "serial " CRSF_PORT_NAME ": rx*\r\n");
         if (latest_snapshot_valid && latest_snapshot.imu_detected &&
             used < sizeof(output)) {
             const char *imu_name = "MPU6500";
@@ -556,27 +556,27 @@ static void usb_app_cli_execute_line(void)
                 imu_name = "MPU9250";
             }
             const int n = snprintf(&output[used], sizeof(output) - used,
-                "gyro 0: %s* on SPI0\\r\\n"
-                "acc: %s* on SPI0\\r\\n", imu_name, imu_name);
+                "gyro 0: %s* on SPI0\r\n"
+                "acc: %s* on SPI0\r\n", imu_name, imu_name);
             if (n < 0 || (size_t)n >= sizeof(output) - used) {
-                usb_app_cli_send_reply("###ERROR IN cli: peripheral inventory overflow###\\r\\n");
+                usb_app_cli_send_reply("###ERROR IN cli: peripheral inventory overflow###\r\n");
                 return;
             }
             used = (uint16_t)(used + (uint16_t)n);
         }
         if (used < sizeof(output)) usb_app_cli_send_reply(output);
-        else usb_app_cli_send_reply("###ERROR IN cli: peripheral inventory overflow###\\r\\n");
+        else usb_app_cli_send_reply("###ERROR IN cli: peripheral inventory overflow###\r\n");
     } else if (strcmp(usb_cli_line, "get rx_uart") == 0) {
-        snprintf(output, sizeof(output), "rx_uart = %s\\r\\n", CRSF_PORT_NAME);
+        snprintf(output, sizeof(output), "rx_uart = %s\r\n", CRSF_PORT_NAME);
         usb_app_cli_send_reply(output);
     } else if (strcmp(usb_cli_line, "sensor_hardware") == 0) {
         usb_app_cli_send_reply(
-            "gyro: MPU6500, MPU9250\\r\\n"
-            "acc: MPU6500, MPU9250\\r\\n"
-            "baro: NONE\\r\\nmag: NONE\\r\\n"
-            "rangefinder: NONE\\r\\nopticalflow: NONE\\r\\npitot: NONE\\r\\n");
+            "gyro: MPU6500, MPU9250\r\n"
+            "acc: MPU6500, MPU9250\r\n"
+            "baro: NONE\r\nmag: NONE\r\n"
+            "rangefinder: NONE\r\nopticalflow: NONE\r\npitot: NONE\r\n");
     } else {
-        usb_app_cli_send_reply("###ERROR IN cli: UNKNOWN COMMAND###\\r\\n");
+        usb_app_cli_send_reply("###ERROR IN cli: UNKNOWN COMMAND###\r\n");
     }
 
     usb_cli_line_length = 0u;
