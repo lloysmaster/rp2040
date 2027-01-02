@@ -17,7 +17,7 @@
 |---|---:|---|
 | API_VERSION | 1 | Responde API 1.49 |
 | FC_VARIANT | 2 | `BTFL` como identificador de compatibilidad exigido por la webapp oficial; no certifica compatibilidad funcional completa |
-| FC_VERSION | 3 | Versión provisional 0.1.0 |
+| FC_VERSION | 3 | 4.5.4 como piso de compatibilidad de la UI/CLI: Betaflight App bloquea su transporte CLI por debajo de esa versión; no declara paridad funcional con Betaflight 4.5.4 |
 | LOOP_TIME | 73 | Periodo nominal del lazo en microsegundos (`TARGET_LOOP_US`, actualmente 500 us) |
 | BLACKBOX_CONFIG | 80 | 11 bytes API 1.46; declara Blackbox no soportado y sin dispositivo/configuración |
 | FILTER_CONFIG | 92 | 49 bytes; informa la cadena real gyro/D-term, Dynamic Notch SDFT y filtro RPM; lectura |
@@ -30,6 +30,7 @@
 | RAW_IMU | 102 | Acelerómetro 512 cuentas/g, gyro grados/s, mag cero |
 | RC | 105 | 16 canales CRSF convertidos a 1000–2000 us |
 | ATTITUDE | 108 | Roll/pitch en décimas de grado; yaw en grados |
+| ATTITUDE_QUATERNION | 167 | Cuaternión Q15 W/X/Y/Z para orientación Sensors |
 | ANALOG | 110 | 9 bytes API 1.46: voltaje, mAh, RSSI derivado de uplink LQ (0..1023), corriente y voltaje en centivoltios; RSSI cero sin enlace válido |
 | VOLTAGE_METERS | 128 | Medidor de batería ID 10; tensión en décimas de voltio |
 | CURRENT_METERS | 129 | Medidor de batería ID 10; consumo en mAh y corriente en mA; corriente cero mientras el sensor siga deshabilitado |
@@ -49,8 +50,8 @@
 | SENSOR_ALIGNMENT | 126 | 11 bytes API 1.47: gyro/ACC `CW270_DEG_FLIP` (8), máscara de gyro habilitado y offsets MAG neutros |
 | FEATURE_CONFIG | 36 | Máscara de 32 bits; anuncia AIRMODE (bit 22) y ANTI_GRAVITY (bit 28) según la configuración de compilación |
 | ACC_TRIM | 240 | Dos trims de acelerómetro (pitch, roll) en cero; no hay ajuste de trim implementado |
-| SENSOR_CONFIG | 96 | 5 bytes API 1.47; añade selector óptico (NONE) |
-| MSP2_SENSOR_CONFIG_ACTIVE | 0x300A | 6 bytes API 1.47; informa MPU6500/MPU9250 y acelerómetro según WHO_AM_I; barómetro, magnetómetro y rangefinder como no disponibles |
+| SENSOR_CONFIG | 96 | 6 bytes API 1.49: ACC, BARO, MAG, RANGEFINDER, OPTICALFLOW y PITOT |
+| MSP2_SENSOR_CONFIG_ACTIVE | 0x300A | 7 bytes API 1.49: gyro, ACC, BARO, MAG, rangefinder, optical flow y pitot |
 | MSP2_MCU_INFO | 0x300C | Nombre de MCU `RP2040`; ID 254 (`MCU_TYPE_ID_PROVIDED_BY_NAME`) |
 | MSP2_GYRO_SENSOR_ACTIVE | 0x300D | Cantidad e ID del gyro detectado (MPU6500/MPU9250) |
 | MSP2_RP2040_FILTER_STATUS | 0x300B | Extensión propia, 17 bytes; estado por eje del Dynamic Notch SDFT: activo, frecuencia candidata y frecuencia central en décimas de Hz |
@@ -59,10 +60,10 @@
 | MSP2_RP2040_PID_APPLY_DIAG | 0x3015 | Consulta privada de diagnóstico del flujo PID apply; etapa, request, estado de setter y readback |
 | MSP2_RP2040_PID_STATUS | 0xF00C | Extensión privada, 44 bytes; Feedforward por eje, límite FF, estado/umbral I-term Relax y multiplicador I actual; Anti-Gravity habilitado, ganancia configurada y decaimiento |
 | MSP2_RP2040_SET_MOTOR_DIRECTION | 0xF00D | Extensión privada heredada; reubicada para liberar el ID estándar `MSP2_GYRO_SENSOR_ACTIVE` |
-| MSP2_COMMON_SERIAL_CONFIG | 0x1009 | API 1.49: lista VCP (ID 20) y UART0 (ID 0), con máscaras de función en cero porque la asignación pasa a ajustes por función; no implementa asignación configurable ni SET_SERIAL_CONFIG |
+| MSP2_COMMON_SERIAL_CONFIG | 0x1009 | API 1.49: lista VCP (ID 20) y UART0 (ID 50), con máscaras de función en cero; la asignación fija del receptor se expone mediante `get rx_uart` en CLI |
 | MSP2_MOTOR_OUTPUT_REORDERING | 0x3001 | 5 bytes: cantidad 4 y orden directo de las cuatro salidas DShot (0,1,2,3) |
 | MSP2_SEND_DSHOT_COMMAND | 0x3003 | Comando estándar usado por Motors para dirección Normal/Reversed; operación blocking coordinada con Core 0 |
-| MSP2_CLI_COMMAND | 0x3012 | CLI ASCII restringida para diagnóstico DShot; no es una CLI Betaflight completa |
+| MSP2_CLI_COMMAND | 0x3012 | Extensión MSPv2 restringida para `get rx_uart`, `peripherals`, `sensor_hardware` y diagnóstico/programación DShot. No es el transporte CLI que usa Betaflight App para Ports |
 | MSP2_GET_TEXT | 0x3006 | Consulta nombres fijos de piloto, craft y perfiles PID/rates; `SET_TEXT` no está implementado |
 | BOXNAMES | 116 | Único modo anunciado: `ARM;` |
 | BOXIDS | 119 | ID permanente Betaflight `0` (ARM) |
@@ -73,6 +74,42 @@
 | SET_PASSTHROUGH | 245 | Handoff a ESC 4-Way; desarmado y con condiciones de seguridad satisfechas |
 | MSP2_RP2040_SET_PID_TUNING | 0x3013 | Setter privado schema v1, 16 bytes: máscara I-term Relax, umbral en 0.1 rad/s y FF gain/cap por eje |
 | MSP2_RP2040_SET_ANTI_GRAVITY | 0x3014 | Setter privado schema v1, 8 bytes: enable, throttle delta, boost y decay |
+
+## Transporte CLI de Betaflight App (Ports)
+
+La App no envía `peripherals` como una trama MSP2 `0x3012`. Su
+`MSP.send_cli_command()` usa un sobre CDC crudo independiente del framing MSP:
+
+- Solicitud: `STX (0x02) + comando ASCII + LF (0x0A) + ETX (0x03)`.
+- Respuesta: `STX (0x02) + texto ASCII con líneas LF + ETX (0x03)`.
+- La App exige `FC_VERSION >= 4.5.4` antes de habilitar esta sesión CLI. Por eso
+  `FC_VERSION` informa 4.5.4 como piso de compatibilidad de interfaz; no debe
+  interpretarse como una declaración de que el RP2040 ejecuta Betaflight 4.5.4.
+
+El transporte CDC implementado reconoce ese sobre sin pasarlo al parser MSP.
+Los comandos soportados por esta ruta son `peripherals`, `get rx_uart`,
+`set rx_uart = UART0` (idempotente) y `sensor_hardware`; no se anuncia una CLI
+general. Cualquier intento de asignar `rx_uart` a otro puerto se rechaza porque
+CRSF está cableado físicamente a UART0. `peripherals` informa VCP
+con `msp_1*`, UART0 con `rx*` y gyro/ACC cuando existe un snapshot IMU válido.
+No inventa GPS, barómetro, magnetómetro ni puertos no inicializados.
+
+La consulta MSPv2 `0x3012` permanece separada para las herramientas que la
+utilicen; su test host no sustituye la comprobación del sobre CDC que consume
+la App.
+
+Prueba de cable USB real (requiere `python -m pip install pyserial`):
+
+```sh
+python tools/msp_ports_probe.py
+python tools/msp_ports_probe.py --port /dev/ttyACM0
+```
+
+El script comprueba API/variante/versión por MSPv1, CRC y estructura de
+`MSP2_COMMON_SERIAL_CONFIG` por MSPv2, y luego envía `peripherals` y
+`get rx_uart` mediante el framing STX/ETX de la App. Esta prueba requiere
+la placa conectada y el firmware actualizado; una prueba host no simula el
+transporte USB CDC ni puede sustituirla.
 
 ## Consultas evaluadas y no implementadas
 
@@ -103,6 +140,7 @@ La extensión privada `MSP2_RP2040_SET_PID_TUNING(0x3013)` modifica FF gain/cap 
 
 - El estimador complementario corre a 500 Hz, promediando cuatro ciclos del lazo de 2 kHz. Esto añade cálculo en Core 0, pero no trabajo USB.
 - `MSP_ATTITUDE` usa los ángulos publicados por Core 0.
+- `MSP_ATTITUDE_QUATERNION(167)` publica el cuaternión del estimador en Q15 desde el snapshot Core 0→Core 1.
 - `MSP_RAW_IMU` usa los valores Q16.16 del último ciclo de control convertidos a 512 cuentas/g y grados/s. El magnetómetro se informa como cero porque no hay hardware magnético.
 - `MSP_STATUS` anuncia ACC/GYRO según `imu_detected`, no según `imu_healthy`: el bit de sensor representa hardware detectado/registrado, mientras que el estado de salud y las inhibiciones se informan por separado. Así se evita que una falla transitoria o un estado de salud momentáneo haga que Configurator oculte la telemetría de sensores.
 - API 1.49 agrega el KV al final de `MSP_MOTOR_CONFIG`, extiende `MSP_RAW_GPS` a 23 bytes (sin GPS, todos los campos en cero) y agrega `MSP_PITOT` (8 bytes en cero, sin pitot).
@@ -137,12 +175,12 @@ No se informan `FAILSAFE`, `ANGLE`, `LOAD`, `RUNAWAY_TAKEOFF`, `CLI`, etc.: el f
 - `MSP_PID_ADVANCED(94, 61 bytes)` expone Feedforward por eje en F (offsets 32/34/36), I-term Relax en offsets 27/28 (modo RP/RPY y tipo SETPOINT) y Anti-Gravity en offset 21. `MSP_SET_PID_ADVANCED(95)` está implementado para esos campos: traduce FF gain, modo I-term Relax y enable/boost Anti-Gravity, conservando los parámetros propios que no están representados por el payload estándar. El umbral I-term Relax propio está expresado en rad/s y no se convierte al campo `iterm_relax_cutoff` de Betaflight (Hz), que permanece en cero. `0x3013` y `0x3014` ofrecen setters privados para configurar el umbral/máscara I-term Relax, FF caps y la configuración completa Anti-Gravity. Los setters estándar y privados actualizan el mismo estado runtime avanzado y publican un único bloque completo de configuración. Core 0 lo consume y aplica una sola vez mediante una validación unificada. `MSP_ADVANCED_CONFIG` (90, 20 bytes), `MSP_MOTOR_CONFIG` (131, 12 bytes; incluye KV API 1.49, informado como cero al ser desconocido) y `MSP_SIMPLIFIED_TUNING` (140, 53 bytes) continúan en solo lectura; los sliders simplificados se anuncian desactivados y sus cortes reflejan los filtros reales. En `MOTOR_CONFIG`, minthrottle/maxthrottle/mincommand son valores PWM legacy de compatibilidad (1000/2000/1000), no los límites DShot; el protocolo DShot300, cuatro motores, 14 polos y telemetría bidireccional sí reflejan la configuración real. Sus setters siguen sin implementarse y deben devolver error.
 - La escritura PID es una conversión de compatibilidad legacy, no los mismos coeficientes ni el mismo comportamiento que Betaflight.
 - El menú interactivo `gyro_debug` no está conectado al firmware principal.
-- Solo hay un CDC, dedicado a MSP; no mezclar logs con este canal. `MSP2_COMMON_SERIAL_CONFIG` informa el VCP como puerto 20 con función MSP y UART0 como primer UART Betaflight (ID 0) con función RX_SERIAL. Los índices de baudrate de esta respuesta no codifican la velocidad CRSF de 420000 baud; no se anuncia UART1/GPS porque no está inicializado. `MSP2_COMMON_SET_SERIAL_CONFIG` no está implementado.
+- Solo hay un CDC, dedicado a MSP; no mezclar logs con este canal. `MSP2_COMMON_SERIAL_CONFIG` informa VCP (ID 20) y UART0 (ID 0), con máscaras de función en cero como exige el modelo API 1.49. El CLI mínimo implementa `get rx_uart` y devuelve `rx_uart = UART0`, para que la pestaña Ports de Betaflight App 2026.12 pueda identificar la asignación fija del receptor. No existe todavía selección dinámica ni `set rx_uart`; UART1/GPS no se inicializa en `main.c`. Los índices de baudrate no codifican los 420000 baud de CRSF.
 - Los VID/PID actuales son de desarrollo y deben sustituirse por identificadores legítimos antes de distribuir hardware.
 
 ## Pruebas de PC
 
-`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `STATUS`/`STATUS_EX`, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING` y su setter `204`, `SET_PID(202)`, `SET_PID_ADVANCED(95)`, lecturas `PID_ADVANCED`, `FILTER_CONFIG`, `FEATURE_CONFIG`, `ADVANCED_CONFIG`, `MOTOR_CONFIG` API 1.49, `RAW_GPS`, `PITOT`, `SIMPLIFIED_TUNING` y extensiones MSP2 `0x300B`/`0xF00C`/`0x3013`/`0x3014`; también comprueba los límites y la composición de un único mailbox avanzado de 23 bytes para FF/I-term Relax/Anti-Gravity, además de `prearm_flags()` frente a `prearm_check()`):
+`tools/host_test/msp_host_test.c` compila el parser y los handlers reales de `msp_usb.c` con stubs de TinyUSB y comprueba tramas byte a byte (parser, CRC v1/v2, resincronización, `ATTITUDE_QUATERNION(167)`, `SENSOR_CONFIG(96)` de 6 bytes, `SENSOR_CONFIG_ACTIVE(0x300A)` de 7 bytes, `STATUS`/`STATUS_EX`, `RX_CONFIG`, `BATTERY_CONFIG`, `CURRENT_METER_CONFIG`, `RSSI_CONFIG`, `MODE_RANGES`, `ANALOG`/RSSI, `RC_TUNING` y su setter `204`, `SET_PID(202)`, `SET_PID_ADVANCED(95)`, lecturas `PID_ADVANCED`, `FILTER_CONFIG`, `FEATURE_CONFIG`, `ADVANCED_CONFIG`, `MOTOR_CONFIG` API 1.49, `RAW_GPS`, `PITOT`, `SIMPLIFIED_TUNING` y extensiones MSP2 `0x300B`/`0xF00C`/`0x3013`/`0x3014`; también comprueba los límites y la composición de un único mailbox avanzado de 23 bytes para FF/I-term Relax/Anti-Gravity, además de `prearm_flags()` frente a `prearm_check()`):
 
 ```
 gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
@@ -375,3 +413,45 @@ Ejemplos:
     python tools/msp_config_audit.py --set-v2 0x3013:PAYLOAD_HEX
 
 La prueba host test_msp2_runtime_config_audit() valida schema, longitud, flags, campos PID/FF/rates/filtros y estado SDFT. La integración todavía requiere compilar el firmware y ejecutar la prueba host en el entorno Pico SDK/GCC del proyecto, y luego comprobarla por USB en la placa.
+
+
+## API 1.49 — Sensors y Board Alignment
+
+La respuesta `MSP_SENSOR_CONFIG(96)` usa el orden de Betaflight API 1.49:
+`ACC, BARO, MAG, RANGEFINDER, OPTICALFLOW, PITOT`. Los IDs reportados son
+`ACC_MPU6500=4`, `BARO_NONE=1`, `MAG_NONE=1`,
+`RANGEFINDER_NONE=0`, `OPTICALFLOW_NONE=0` y `PITOT_NONE=1`.
+No se usa `DEFAULT=0` para representar hardware ausente.
+
+`MSP2_SENSOR_CONFIG_ACTIVE(0x300A)` mantiene siete bytes en orden
+`GYRO, ACC, BARO, MAG, RANGEFINDER, OPTICALFLOW, PITOT`; los sensores
+ausentes se representan con `0xFF`. `MSP2_GYRO_SENSOR_ACTIVE(0x300D)`
+informa cantidad de gyros seguida por sus IDs.
+
+Se implementan `MSP_BOARD_ALIGNMENT_CONFIG(38)` y
+`MSP_SET_BOARD_ALIGNMENT_CONFIG(39)` con tres enteros signed de 16 bits
+little-endian (roll, pitch, yaw). Los setters se rechazan si la última
+fotografía MSP indica armado, si el payload no mide seis bytes, si los
+ángulos salen de -180..360 grados o si el mailbox ya está ocupado.
+
+El setter se transporta mediante un mailbox Core1→Core0. El ACK MSP indica
+que la solicitud quedó encolada, no que ya fue aplicada. Core 1 conserva el
+último readback confirmado; Core 0 toma el mailbox, aplica la matriz mediante
+`attitude_set_board_alignment()` y comunica explícitamente el resultado.
+Solo si la aplicación tiene éxito se actualiza el readback de MSP. Si Core 0
+rechaza la operación (por ejemplo, porque el FC pasó a armado entre la
+validación y el consumo), se conserva el último valor confirmado y se libera
+el mailbox. La matriz Q16.16 se precomputa al cambiar la configuración; el
+cálculo trigonométrico no ocurre dentro del lazo PID. La rotación se aplica
+a las muestras de gyro usadas por el control y a gyro/acelerómetro usados
+por el estimador. La función de rotación se ubica en SRAM.
+
+**Persistencia:** los tres ángulos son volátiles en esta implementación.
+No se agregaron a la configuración Flash; se perderán al reiniciar. Esto
+mantiene separado el trabajo de Sensors de la siguiente etapa de persistencia.
+
+La prueba host `test_sensor_config_and_board_alignment()` comprueba los
+seis bytes de hardware, la lectura inicial, el readback diferido hasta la
+confirmación de Core 0, el mantenimiento del valor anterior ante un fallo de
+aplicación, el consumo único del mailbox y el rechazo de escritura mientras
+está armado.

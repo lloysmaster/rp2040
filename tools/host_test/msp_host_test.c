@@ -3,6 +3,7 @@
  * (con TinyUSB reemplazado por stubs). No corre en el RP2040.
  *
  *   gcc -std=c11 -Wall -Wextra -I. -Isrc -Itools/host_test/stubs \
+ *       -Itests/host_flash/include \
  *       tools/host_test/msp_host_test.c src/msp/msp_protocol.c -o msp_host_test
  *   ./msp_host_test
  */
@@ -120,8 +121,10 @@ static uint32_t status_disable_flags(uint8_t cmd, uint8_t *count_out)
     uint8_t len; bool err;
     CHECK(request_v1(cmd, NULL, 0), "sin respuesta a STATUS");
     const uint8_t *p = reply_v1(cmd, &len, &err);
-    CHECK(!err && len == (cmd == 150u ? 25u : 24u), "STATUS len=%u err=%d", len, err);
-    if (cmd == 150u) CHECK(p[24] == 1u, "STATUS_EX rate profile count=%u", p[24]);
+    CHECK(!err && len == 27u, "STATUS len=%u err=%d", len, err);
+    CHECK(p[24] == 1u, "STATUS rate profile count=%u", p[24]);
+    CHECK(p[25] == 1u && p[26] == 0u,
+          "STATUS battery profile count/index=%u/%u", p[25], p[26]);
     *count_out = p[16];
     return (uint32_t)p[17] | ((uint32_t)p[18] << 8) | ((uint32_t)p[19] << 16) | ((uint32_t)p[20] << 24);
 }
@@ -158,6 +161,13 @@ static void test_parser_basic(void)
     CHECK(!err && len == 4u && memcmp(variant, "BTFL", 4u) == 0,
           "FC_VARIANT debe anunciar BTFL para la UI oficial");
 
+    /* Betaflight App only enables its raw MSP CLI session from FC 4.5.4. */
+    CHECK(request_v1(3u, NULL, 0u), "FC_VERSION sin respuesta");
+    const uint8_t *fc_version = reply_v1(3u, &len, &err);
+    CHECK(!err && len == 3u && fc_version[0] == 4u &&
+          fc_version[1] == 5u && fc_version[2] == 4u,
+          "FC_VERSION debe cumplir el piso CLI 4.5.4 de la App");
+
     /* checksum malo: no responde */
     uint8_t f[16]; const uint16_t n = build_v1(f, 1u, NULL, 0u);
     f[n - 1] ^= 0x55u;
@@ -170,9 +180,9 @@ static void test_parser_basic(void)
     const uint16_t n2 = build_v2(f2, 0x300Au, NULL, 0u);
     host_tx_len = 0;
     msp_parser_feed(&parser, f2, n2, on_msp_request, NULL);
-    CHECK(host_tx_len == 9u + 6u, "v2 sensor config active len=%u", host_tx_len);
+    CHECK(host_tx_len == 9u + 7u, "v2 sensor config active len=%u", host_tx_len);
     CHECK(host_tx[0] == '$' && host_tx[1] == 'X' && host_tx[2] == '>', "v2 cabecera");
-    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 6u) == host_tx[14], "crc v2");
+    CHECK(msp_crc8_dvb_s2(&host_tx[3], 5u + 7u) == host_tx[15], "crc v2");
 
     /* API 1.47 standard MCU/sensor information must no longer collide with private IDs. */
     CHECK(request_v2(0x300Cu, NULL, 0u), "MSP2_MCU_INFO sin respuesta");
@@ -188,21 +198,21 @@ static void test_parser_basic(void)
     CHECK(host_tx[6] == 2u && host_tx[8] == 1u && host_tx[9] == 5u,
           "MSP2_GYRO_SENSOR_ACTIVE MPU6500");
     CHECK(request_v2(0x300Au, NULL, 0u), "MSP2_SENSOR_CONFIG_ACTIVE snapshot sin respuesta");
-    CHECK(host_tx[6] == 6u && host_tx[8] == 5u && host_tx[9] == 4u &&
+    CHECK(host_tx[6] == 7u && host_tx[8] == 5u && host_tx[9] == 4u &&
           host_tx[10] == 0xFFu && host_tx[11] == 0xFFu &&
-          host_tx[12] == 0xFFu && host_tx[13] == 0xFFu,
-          "MSP2_SENSOR_CONFIG_ACTIVE MPU6500 enum values");
+          host_tx[12] == 0xFFu && host_tx[13] == 0xFFu && host_tx[14] == 0xFFu,
+          "MSP2_SENSOR_CONFIG_ACTIVE MPU6500 enum values and API 1.49 pitot slot");
 
     /* API 1.49 serial config has no per-port function mask. */
     CHECK(request_v2(0x1009u, NULL, 0u), "MSP2_COMMON_SERIAL_CONFIG sin respuesta");
-    CHECK(host_tx[6] == 21u && host_tx[7] == 0u && host_tx[8] == 2u,
+    CHECK(host_tx[6] == 19u && host_tx[7] == 0u && host_tx[8] == 2u,
           "COMMON_SERIAL_CONFIG API 1.49 length/count");
-    CHECK(host_tx[9] == 20u && host_tx[19] == 0u,
-          "COMMON_SERIAL_CONFIG port identifiers");
-    for (uint8_t i = 10u; i < 14u; ++i)
-        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG USB function mask byte %u", i);
-    for (uint8_t i = 20u; i < 24u; ++i)
-        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG UART function mask byte %u", i);
+    CHECK(host_tx[9] == 20u && host_tx[18] == 50u,
+          "COMMON_SERIAL_CONFIG USB VCP/UART0 identifiers");
+    for (uint8_t i = 10u; i < 18u; ++i)
+        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG USB mask/baud byte %u", i);
+    for (uint8_t i = 19u; i < 27u; ++i)
+        CHECK(host_tx[i] == 0u, "COMMON_SERIAL_CONFIG UART0 mask/baud byte %u", i);
 
     /* MSP_STATUS sensor bits describe detected hardware, not transient health.
      * This reproduces the case where the MPU is present but imu_healthy is false. */
@@ -212,11 +222,52 @@ static void test_parser_basic(void)
     CHECK(request_v1(101u, NULL, 0u), "STATUS sensor flags sin respuesta");
     uint8_t status_len; bool status_err;
     const uint8_t *status_payload = reply_v1(101u, &status_len, &status_err);
-    CHECK(!status_err && status_len == 24u, "STATUS sensor flags len=%u err=%d",
+    CHECK(!status_err && status_len == 27u, "STATUS sensor flags len=%u err=%d",
           status_len, status_err);
     CHECK(status_payload[4] == 0x21u && status_payload[5] == 0u,
-          "STATUS debe anunciar ACC+GYRO detectados aunque imu_healthy=false: 0x%02x%02x",
+          "STATUS debe anunciar GYRO+ACC detectados aunque imu_healthy=false: 0x%02x%02x",
           status_payload[5], status_payload[4]);
+    CHECK(status_payload[13] == 0u && status_payload[14] == 0u,
+          "STATUS API 1.49 gyro cycle time field");
+    CHECK(request_v1(150u, NULL, 0u), "STATUS_EX sin respuesta");
+    const uint8_t *status_ex = reply_v1(150u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 27u &&
+          status_ex[13] == 1u && status_ex[14] == 0u && status_ex[24] == 1u &&
+          status_ex[25] == 1u && status_ex[26] == 0u,
+          "STATUS_EX API 1.49 PID/rate/battery profile fields");
+
+    /* BOARD_INFO bit 0 follows the MPU calibration record, which includes
+     * both gyro and accelerometer offsets/reference. */
+    CHECK(request_v1(4u, NULL, 0u), "BOARD_INFO sin respuesta");
+    const uint8_t *board_info = reply_v1(4u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 74u, "BOARD_INFO API 1.49 len=%u", status_len);
+    CHECK(board_info[68] == 1u && board_info[69] == 0u &&
+          board_info[70] == 0u && board_info[71] == 0u,
+          "BOARD_INFO must flag missing MPU calibration");
+    gyro_snap.calibration_valid = true;
+    gyro_snap.dshot_ok = false;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v1(4u, NULL, 0u), "BOARD_INFO tras calibracion MPU sin respuesta");
+    board_info = reply_v1(4u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 74u && board_info[68] == 0u &&
+          board_info[69] == 0u && board_info[70] == 0u && board_info[71] == 0u,
+          "BOARD_INFO must clear ACC calibration problem when MPU calibration is valid");
+
+    /* A failed MPU calibration is ACC_CALIBRATION (bit 23), not the
+     * transient CALIBRATING state (bit 12). */
+    gyro_snap.arming_block_flags = PREARM_FLAG_CAL;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
+    CHECK(request_v1(150u, NULL, 0u), "STATUS_EX calibration flag sin respuesta");
+    const uint8_t *cal_status = reply_v1(150u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 27u &&
+          cal_status[17] == 0u && cal_status[18] == 0u &&
+          cal_status[19] == 0x80u && cal_status[20] == 0u,
+          "STATUS_EX must report ACC_CALIBRATION bit 23, not CALIBRATING bit 12");
+    gyro_snap.arming_block_flags = 0u;
+    msp_usb_publish_snapshot(&gyro_snap);
+    consume_snapshots();
 
     /* Legacy IMU and attitude replies must preserve signed little-endian values. */
     gyro_snap.raw_imu[0] = -512;
@@ -244,10 +295,42 @@ static void test_parser_basic(void)
           att_payload[4] == 0x0Eu && att_payload[5] == 0x01u,
           "ATTITUDE signed values/LE incorrect");
 
+    /* SensorsTab polls MSP_ALTITUDE even when this target has no barometer/GPS.
+     * An explicit zero sample must complete the request instead of timing out. */
+    CHECK(request_v1(109u, NULL, 0u), "ALTITUDE sin respuesta");
+    const uint8_t *altitude_payload = reply_v1(109u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 6u,
+          "ALTITUDE sin hardware debe responder 6 bytes, len=%u err=%d",
+          status_len, status_err);
+    if (!status_err && status_len == 6u) {
+        CHECK(altitude_payload[0] == 0u && altitude_payload[1] == 0u &&
+              altitude_payload[2] == 0u && altitude_payload[3] == 0u &&
+              altitude_payload[4] == 0u && altitude_payload[5] == 0u,
+              "ALTITUDE sin hardware debe devolver altitud/vario cero");
+    }
+
+    gyro_snap.attitude_quaternion[0] = 32767;
+    gyro_snap.attitude_quaternion[1] = 16384;
+    gyro_snap.attitude_quaternion[2] = -8192;
+    gyro_snap.attitude_quaternion[3] = -32767;
+    msp_usb_publish_snapshot(&gyro_snap); consume_snapshots();
+    CHECK(request_v1(167u, NULL, 0u), "ATTITUDE_QUATERNION sin respuesta");
+    const uint8_t *quat_payload = reply_v1(167u, &status_len, &status_err);
+    CHECK(!status_err && status_len == 8u, "ATTITUDE_QUATERNION len=%u err=%d", status_len, status_err);
+    CHECK(quat_payload[0] == 0xFFu && quat_payload[1] == 0x7Fu && quat_payload[2] == 0x00u && quat_payload[3] == 0x40u && quat_payload[4] == 0x00u && quat_payload[5] == 0xE0u && quat_payload[6] == 0x01u && quat_payload[7] == 0x80u, "ATTITUDE_QUATERNION signed Q15/little-endian incorrect");
+
     /* API 1.49 additions: MOTOR_CONFIG KV, extended RAW_GPS and PITOT. */
     CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG API 1.49 sin respuesta");
     (void)reply_v1(131u, &len, &err);
     CHECK(!err && len == 12u, "MOTOR_CONFIG API 1.49 len=%u err=%d", len, err);
+    CHECK(p[0] == 0u && p[1] == 0u,
+          "MOTOR_CONFIG API 1.49 reserved minthrottle field must be zero");
+    CHECK(p[2] == 0xD0u && p[3] == 0x07u &&
+          p[4] == 0xE8u && p[5] == 0x03u && p[6] == 4u,
+          "MOTOR_CONFIG throttle range / motor count offsets");
+    CHECK(p[7] == 14u && p[8] == 1u && p[9] == 0u &&
+          p[10] == 0u && p[11] == 0u,
+          "MOTOR_CONFIG pole count / telemetry / KV fields");
     CHECK(request_v1(106u, NULL, 0u), "RAW_GPS API 1.49 sin respuesta");
     (void)reply_v1(106u, &len, &err);
     CHECK(!err && len == 23u, "RAW_GPS API 1.49 len=%u err=%d", len, err);
@@ -259,7 +342,7 @@ static void test_parser_basic(void)
     CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
     uint8_t v1_len; bool v1_err;
     (void)reply_v1(96u, &v1_len, &v1_err);
-    CHECK(!v1_err && v1_len == 5u, "SENSOR_CONFIG API 1.47 len=%u", v1_len);
+    CHECK(!v1_err && v1_len == 6u, "SENSOR_CONFIG API 1.49 len=%u", v1_len);
     CHECK(request_v1(126u, NULL, 0u), "SENSOR_ALIGNMENT sin respuesta");
     (void)reply_v1(126u, &v1_len, &v1_err);
     CHECK(!v1_err && v1_len == 11u, "SENSOR_ALIGNMENT API 1.47 len=%u", v1_len);
@@ -437,12 +520,12 @@ static void test_arming_flags(void)
         { PREARM_FLAG_IMU,          1u << 0,      "NO_GYRO" },
         { PREARM_FLAG_NO_RC,        1u << 2,      "RX_FAILSAFE" },
         { PREARM_FLAG_THROTTLE,     1u << 7,      "THROTTLE" },
-        { PREARM_FLAG_CAL,          1u << 12,     "CALIBRATING" },
+        { PREARM_FLAG_CAL,          1u << 23,     "ACC_CALIBRATION" },
         { PREARM_FLAG_ESC_SILENT,   1u << 20,     "DSHOT_TELEM" },
         { PREARM_FLAG_DSHOT,        1u << 24,     "MOTOR_PROTOCOL" },
         { PREARM_FLAG_SWITCH_HIGH,  1u << 29,     "ARM_SWITCH" },
         { PREARM_FLAG_NO_RC | PREARM_FLAG_CAL | PREARM_FLAG_SWITCH_HIGH,
-          (1u << 2) | (1u << 12) | (1u << 29), "combinado" },
+          (1u << 2) | (1u << 23) | (1u << 29), "combinado" },
     };
     for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); ++i) {
         publish(false, t[i].in);
@@ -725,6 +808,13 @@ static void test_pid_tuning_read_commands(void)
     tuning_snapshot.pid_ff_gain_milli[1] = 250u;
     tuning_snapshot.pid_ff_gain_milli[2] = 120u;
     tuning_snapshot.pid_iterm_relax_mask = 0x03u;
+    /* This snapshot is also the source for the subsequent FILTER_CONFIG read. */
+    tuning_snapshot.gyro_lpf1_hz = GYRO_PT1_CUTOFF_HZ;
+    tuning_snapshot.gyro_lpf2_hz = GYRO_LPF2_CUTOFF_HZ;
+    tuning_snapshot.dterm_lpf_hz = PID_D_FILTER_CUTOFF_HZ;
+    tuning_snapshot.dynamic_notch_q_x100 = (uint16_t)(DYNAMIC_NOTCH_Q * 100.0f);
+    tuning_snapshot.dynamic_notch_min_hz = DYNAMIC_NOTCH_MIN_HZ;
+    tuning_snapshot.dynamic_notch_max_hz = DYNAMIC_NOTCH_MAX_HZ;
     msp_usb_publish_snapshot(&tuning_snapshot);
     consume_snapshots();
 
@@ -771,8 +861,8 @@ static void test_pid_tuning_read_commands(void)
     CHECK(request_v1(131u, NULL, 0u), "MOTOR_CONFIG sin respuesta");
     p = reply_v1(131u, &len, &err);
     CHECK(!err && len == 12u, "MOTOR_CONFIG len=%u", len);
-    CHECK((uint16_t)(p[0] | ((uint16_t)p[1] << 8)) == 1000u,
-          "MOTOR_CONFIG minthrottle legacy");
+    CHECK((uint16_t)(p[0] | ((uint16_t)p[1] << 8)) == 0u,
+          "MOTOR_CONFIG API 1.49 reserved minthrottle field");
     CHECK((uint16_t)(p[2] | ((uint16_t)p[3] << 8)) == 2000u,
           "MOTOR_CONFIG maxthrottle legacy");
     CHECK((uint16_t)(p[4] | ((uint16_t)p[5] << 8)) == 1000u,
@@ -1156,11 +1246,267 @@ static void test_msp2_runtime_config_audit(void)
           "CONFIG_AUDIT dynamic notch status");
 }
 
+static void test_sensor_config_and_board_alignment(void)
+{
+    uint8_t len = 0u;
+    bool error = false;
+
+    /* No advertise a configured accelerometer before silicon detection. */
+    publish(false, 0u);
+    CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG sin respuesta");
+    const uint8_t *sensor = reply_v1(96u, &len, &error);
+    CHECK(!error && len == 6u, "SENSOR_CONFIG len=%u err=%d", len, error);
+    if (!error && len == 6u) {
+        CHECK(sensor[0] == 1u, "ACC_NONE sin IMU detectada, recibido %u", sensor[0]);
+        CHECK(sensor[1] == 1u, "BARO_NONE debe ser 1, recibido %u", sensor[1]);
+        CHECK(sensor[2] == 1u, "MAG_NONE debe ser 1, recibido %u", sensor[2]);
+        CHECK(sensor[3] == 0u && sensor[4] == 0u,
+              "RANGEFINDER/OPTICALFLOW_NONE deben ser 0");
+        CHECK(sensor[5] == 1u, "PITOT_NONE debe ser 1, recibido %u", sensor[5]);
+    }
+
+    CHECK(request_v1(126u, NULL, 0u), "SENSOR_ALIGNMENT sin respuesta");
+    const uint8_t *sensor_alignment = reply_v1(126u, &len, &error);
+    CHECK(!error && len == 11u, "SENSOR_ALIGNMENT len=%u err=%d", len, error);
+    if (!error && len == 11u) {
+        CHECK(sensor_alignment[0] == 8u && sensor_alignment[1] == 8u,
+              "gyro/ACC alignment debe ser CW270_DEG_FLIP");
+        CHECK(sensor_alignment[2] == 0u,
+              "mag alignment debe permanecer neutral sin magnetómetro");
+        CHECK(sensor_alignment[3] == 1u && sensor_alignment[4] == 1u,
+              "gyro detectado y enabled mask deben indicar un gyro");
+        for (uint8_t i = 5u; i < 11u; ++i)
+            CHECK(sensor_alignment[i] == 0u,
+                  "offset MAG[%u] debe ser cero", (unsigned)(i - 5u));
+    }
+
+    const uint8_t fixed_sensor_alignment[10] = {
+        8u, 8u, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u
+    };
+    CHECK(request_v1(220u, fixed_sensor_alignment, sizeof(fixed_sensor_alignment)),
+          "SET_SENSOR_ALIGNMENT unchanged sin respuesta");
+    CHECK(host_tx[2] == '>', "SET_SENSOR_ALIGNMENT debe aceptar alineación fija");
+    uint8_t changed_sensor_alignment[10];
+    memcpy(changed_sensor_alignment, fixed_sensor_alignment,
+           sizeof(changed_sensor_alignment));
+    changed_sensor_alignment[0] = 0u;
+    CHECK(request_v1(220u, changed_sensor_alignment, sizeof(changed_sensor_alignment)),
+          "SET_SENSOR_ALIGNMENT changed sin respuesta");
+    CHECK(host_tx[2] == '!', "SET_SENSOR_ALIGNMENT no debe aceptar alineación no aplicada");
+    const uint8_t neutral_acc_trim[4] = { 0u, 0u, 0u, 0u };
+    CHECK(request_v1(239u, neutral_acc_trim, sizeof(neutral_acc_trim)),
+          "SET_ACC_TRIM neutral sin respuesta");
+    CHECK(host_tx[2] == '>', "SET_ACC_TRIM debe aceptar trim neutral");
+    const uint8_t nonzero_acc_trim[4] = { 1u, 0u, 0u, 0u };
+    CHECK(request_v1(239u, nonzero_acc_trim, sizeof(nonzero_acc_trim)),
+          "SET_ACC_TRIM no neutral sin respuesta");
+    CHECK(host_tx[2] == '!', "SET_ACC_TRIM no debe ACK trim no aplicado");
+
+    publish(false, 0u);
+    latest_snapshot.imu_detected = true;
+    latest_snapshot.imu_who_am_i = 0x70u;
+    CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG MPU6500 sin respuesta");
+    sensor = reply_v1(96u, &len, &error);
+    CHECK(!error && len == 6u && sensor[0] == 4u,
+          "SENSOR_CONFIG debe identificar ACC_MPU6500");
+
+    const uint8_t fixed_sensor_config[6] = { 4u, 1u, 1u, 0u, 0u, 1u };
+    CHECK(request_v1(97u, fixed_sensor_config, sizeof(fixed_sensor_config)),
+          "SET_SENSOR_CONFIG unchanged sin respuesta");
+    CHECK(host_tx[2] == '>', "SET_SENSOR_CONFIG debe aceptar hardware sin cambios");
+    uint8_t changed_sensor_config[6];
+    memcpy(changed_sensor_config, fixed_sensor_config, sizeof(changed_sensor_config));
+    changed_sensor_config[0] = 5u;
+    CHECK(request_v1(97u, changed_sensor_config, sizeof(changed_sensor_config)),
+          "SET_SENSOR_CONFIG changed sin respuesta");
+    CHECK(host_tx[2] == '!', "SET_SENSOR_CONFIG no debe fingir cambio de hardware");
+
+    CHECK(request_v2(0x300Au, NULL, 0u), "SENSOR_CONFIG_ACTIVE sin respuesta");
+    CHECK(host_tx[2] == '>' && host_tx[6] == 7u &&
+          host_tx[8] == 5u && host_tx[9] == 4u &&
+          host_tx[10] == 0xFFu && host_tx[11] == 0xFFu &&
+          host_tx[12] == 0xFFu && host_tx[13] == 0xFFu &&
+          host_tx[14] == 0xFFu,
+          "SENSOR_CONFIG_ACTIVE MPU6500/ausentes");
+    CHECK(request_v2(0x300Du, NULL, 0u), "GYRO_SENSOR_ACTIVE sin respuesta");
+    CHECK(host_tx[2] == '>' && host_tx[6] == 2u &&
+          host_tx[8] == 1u && host_tx[9] == 5u,
+          "GYRO_SENSOR_ACTIVE debe informar un MPU6500");
+
+    /* MPU9250 and MPU9255 must be consistent across legacy and MSP2 replies. */
+    for (uint8_t who = 0u; who < 2u; ++who) {
+        latest_snapshot.imu_who_am_i = who == 0u ? 0x71u : 0x73u;
+        CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG MPU925x sin respuesta");
+        sensor = reply_v1(96u, &len, &error);
+        CHECK(!error && len == 6u && sensor[0] == 5u,
+              "SENSOR_CONFIG debe identificar ACC_MPU9250 para WHO_AM_I=0x%02X",
+              latest_snapshot.imu_who_am_i);
+        const uint8_t mpu925x_config[6] = { 5u, 1u, 1u, 0u, 0u, 1u };
+        CHECK(request_v1(97u, mpu925x_config, sizeof(mpu925x_config)),
+              "SET_SENSOR_CONFIG MPU925x sin respuesta");
+        CHECK(host_tx[2] == '>',
+              "SET_SENSOR_CONFIG debe aceptar la identidad MPU925x reportada");
+        CHECK(request_v2(0x300Au, NULL, 0u), "SENSOR_CONFIG_ACTIVE MPU925x sin respuesta");
+        CHECK(host_tx[2] == '>' && host_tx[6] == 7u &&
+              host_tx[8] == 6u && host_tx[9] == 5u,
+              "SENSOR_CONFIG_ACTIVE debe coincidir con MPU9250/9255");
+        CHECK(request_v2(0x300Du, NULL, 0u), "GYRO_SENSOR_ACTIVE MPU925x sin respuesta");
+        CHECK(host_tx[2] == '>' && host_tx[6] == 2u &&
+              host_tx[8] == 1u && host_tx[9] == 6u,
+              "GYRO_SENSOR_ACTIVE debe identificar MPU9250/9255");
+    }
+    latest_snapshot.imu_who_am_i = 0x00u;
+    CHECK(request_v1(96u, NULL, 0u), "SENSOR_CONFIG IMU desconocida sin respuesta");
+    sensor = reply_v1(96u, &len, &error);
+    CHECK(!error && len == 6u && sensor[0] == 1u,
+          "IMU desconocida no debe anunciar un ACC compatible");
+    CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG sin respuesta");
+    const uint8_t *alignment = reply_v1(38u, &len, &error);
+    CHECK(!error && len == 6u, "BOARD_ALIGNMENT_CONFIG len=%u err=%d", len, error);
+    if (!error && len == 6u) {
+        CHECK(alignment[0] == 0u && alignment[1] == 0u &&
+              alignment[2] == 0u && alignment[3] == 0u &&
+              alignment[4] == 0u && alignment[5] == 0u,
+              "alineamiento inicial debe ser cero");
+    }
+
+    const uint8_t set_alignment[6] = {
+        90u, 0u,       /* roll = 90 */
+        0xA6u, 0xFFu,  /* pitch = -90 */
+        45u, 0u        /* yaw = 45 */
+    };
+    CHECK(request_v1(39u, set_alignment, sizeof(set_alignment)),
+          "SET_BOARD_ALIGNMENT_CONFIG sin respuesta");
+    (void)reply_v1(39u, &len, &error);
+    CHECK(!error && len == 0u, "SET_BOARD_ALIGNMENT_CONFIG debe ACK");
+
+    int16_t applied[3] = {0};
+    CHECK(msp_usb_take_board_alignment(applied), "board alignment mailbox vacio");
+    CHECK(applied[0] == 90 && applied[1] == -90 && applied[2] == 45,
+          "mailbox board alignment: %d/%d/%d",
+          applied[0], applied[1], applied[2]);
+    CHECK(!msp_usb_take_board_alignment(applied),
+          "board alignment mailbox debe consumirse una sola vez");
+
+    /* Core 1 must not expose the candidate before Core 0 applies it. */
+    CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG pending readback sin respuesta");
+    alignment = reply_v1(38u, &len, &error);
+    CHECK(!error && len == 6u &&
+          alignment[0] == 0u && alignment[1] == 0u &&
+          alignment[2] == 0u && alignment[3] == 0u &&
+          alignment[4] == 0u && alignment[5] == 0u,
+          "readback adelantado antes de confirmar Core 0");
+
+    msp_usb_complete_board_alignment(true);
+    msp_usb_service_board_alignment_result();
+    CHECK(request_v1(38u, NULL, 0u), "BOARD_ALIGNMENT_CONFIG readback sin respuesta");
+    alignment = reply_v1(38u, &len, &error);
+    CHECK(!error && len == 6u && alignment[0] == 90u && alignment[1] == 0u &&
+          alignment[2] == 0xA6u && alignment[3] == 0xFFu &&
+          alignment[4] == 45u && alignment[5] == 0u,
+          "BOARD_ALIGNMENT_CONFIG readback no coincide tras aplicar");
+
+    /* A failed Core-0 apply must preserve the last confirmed readback. */
+    const uint8_t second_alignment[6] = { 10u, 0u, 20u, 0u, 30u, 0u };
+    CHECK(request_v1(39u, second_alignment, sizeof(second_alignment)),
+          "segunda solicitud SET_BOARD_ALIGNMENT_CONFIG sin respuesta");
+    (void)reply_v1(39u, &len, &error);
+    CHECK(!error, "segunda solicitud de alineación rechazada inesperadamente");
+    CHECK(msp_usb_take_board_alignment(applied),
+          "segunda solicitud no llegó al mailbox");
+    msp_usb_complete_board_alignment(false);
+    msp_usb_service_board_alignment_result();
+    CHECK(request_v1(38u, NULL, 0u), "readback tras fallo sin respuesta");
+    alignment = reply_v1(38u, &len, &error);
+    CHECK(!error && len == 6u && alignment[0] == 90u && alignment[2] == 0xA6u &&
+          alignment[3] == 0xFFu && alignment[4] == 45u,
+          "un fallo de aplicación modificó el readback confirmado");
+
+    publish(true, 0u);
+    const uint8_t rejected[6] = { 0u, 0u, 0u, 0u, 0u, 0u };
+    CHECK(request_v1(39u, rejected, sizeof(rejected)),
+          "SET_BOARD_ALIGNMENT_CONFIG armado sin respuesta de error");
+    (void)reply_v1(39u, &len, &error);
+    CHECK(error, "SET_BOARD_ALIGNMENT_CONFIG debe rechazarse armado");
+}
+
+static void test_msp2_common_serial_config(void)
+{
+    msp_parser_init(&parser);
+    CHECK(request_v2(0x1009u, NULL, 0u),
+          "MSP2_COMMON_SERIAL_CONFIG sin respuesta");
+    CHECK(host_tx[2] == '>', "MSP2_COMMON_SERIAL_CONFIG rechazado");
+    CHECK(host_tx[6] == 19u && host_tx[7] == 0u,
+          "COMMON_SERIAL_CONFIG debe tener 19 bytes, len=%u",
+          (unsigned)(host_tx[6] | ((uint16_t)host_tx[7] << 8)));
+    if (host_tx[6] == 19u && host_tx[7] == 0u) {
+        const uint8_t *p = &host_tx[8];
+        CHECK(p[0] == 2u, "COMMON_SERIAL_CONFIG debe enumerar dos puertos");
+        CHECK(p[1] == 20u, "COMMON_SERIAL_CONFIG primer puerto debe ser USB VCP");
+        CHECK(p[10] == 50u, "COMMON_SERIAL_CONFIG segundo puerto debe ser UART0 (ID 50)");
+        for (uint8_t i = 0u; i < 19u; ++i) {
+            if (i == 0u || i == 1u || i == 10u) continue;
+            CHECK(p[i] == 0u,
+                  "COMMON_SERIAL_CONFIG byte reservado/máscara/baud[%u] debe ser cero",
+                  i);
+        }
+    }
+}
+
+static void test_cli_rx_uart_readback(void)
+{
+    static const char command[] = "get rx_uart";
+    static const char expected[] = "rx_uart = UART0\r\n";
+    /* Exercise the actual MSP2 CLI transport used by Betaflight App. */
+    msp_parser_init(&parser);
+    CHECK(request_v2(0x3012u, (const uint8_t *)command,
+                     (uint16_t)(sizeof(command) - 1u)),
+          "MSP2_CLI_COMMAND get rx_uart sin respuesta");
+    CHECK(host_tx[2] == '>', "MSP2_CLI_COMMAND get rx_uart rechazado");
+    CHECK(host_tx[6] == (uint8_t)(sizeof(expected) + 2u) &&
+          host_tx[7] == 0u, "MSP2_CLI_COMMAND payload length incorrecto");
+    CHECK(host_tx[8] == (uint8_t)(sizeof(expected) - 1u) &&
+          host_tx[9] == 0u && host_tx[10] == 0u &&
+          host_tx_len == 9u + 3u + sizeof(expected) - 1u,
+          "MSP2_CLI_COMMAND response header incorrecto");
+    CHECK(memcmp(&host_tx[11], expected, sizeof(expected) - 1u) == 0,
+          "MSP2_CLI_COMMAND get rx_uart debe informar UART0");
+
+    /* Betaflight App 2026.12 requires the separate peripherals inventory. */
+    static const char inventory_command[] = "peripherals";
+    static const char expected_inventory[] =
+        "serial VCP: msp_1*\r\n"
+        "serial UART0: rx*\r\n";
+    msp_parser_init(&parser);
+    CHECK(request_v2(0x3012u, (const uint8_t *)inventory_command,
+                     (uint16_t)(sizeof(inventory_command) - 1u)),
+          "MSP2_CLI_COMMAND peripherals sin respuesta");
+    CHECK(host_tx[2] == '>', "MSP2_CLI_COMMAND peripherals rechazado");
+    CHECK(host_tx[8] == (uint8_t)(sizeof(expected_inventory) - 1u) &&
+          host_tx[9] == 0u && host_tx[10] == 0u,
+          "peripherals payload header incorrecto");
+    CHECK(host_tx_len == 9u + 3u + sizeof(expected_inventory) - 1u &&
+          memcmp(&host_tx[11], expected_inventory, sizeof(expected_inventory) - 1u) == 0,
+          "peripherals debe enumerar VCP/MSP y UART0/CRSF en formato App");
+
+    /* Keep the legacy interactive CLI covered as a separate path. */
+    host_tx_len = 0u;
+    memcpy(usb_cli_line, command, sizeof(command));
+    usb_cli_line_length = (uint8_t)(sizeof(command) - 1u);
+    usb_cli_execute_line();
+    CHECK(host_tx_len == sizeof(expected) - 1u + 2u &&
+          memcmp(host_tx, expected, sizeof(expected) - 1u) == 0,
+          "legacy CLI get rx_uart debe informar UART0");
+}
+
 int main(void)
 {
+    test_cli_rx_uart_readback();
+    test_msp2_common_serial_config();
     test_msp_pid_coefficient_mapping();
     test_msp2_runtime_config_audit();
     test_parser_basic();
+    test_sensor_config_and_board_alignment();
     test_parser_resync();
     test_anti_gravity_limits();
     test_tuning_mailbox_completion();

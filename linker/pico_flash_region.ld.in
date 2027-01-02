@@ -1,0 +1,2 @@
+/* Linker FLASH region shortened to reserve two config sectors. */
+FLASH(rx) : ORIGIN = 0x10000000, LENGTH = @FC_CONFIG_FLASH_LINK_LENGTH@
