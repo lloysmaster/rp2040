@@ -27,6 +27,7 @@ typedef struct {
     int16_t attitude_roll_decideg;
     int16_t attitude_pitch_decideg;
     int16_t attitude_yaw_deg;
+    int16_t attitude_quaternion[4]; /* Q15 W,X,Y,Z in Betaflight's attitude convention. */
     int16_t raw_imu[9];
     uint16_t dynamic_notch_candidate_dhz[3];
     uint16_t dynamic_notch_center_dhz[3];
@@ -87,6 +88,10 @@ bool msp_usb_take_tuning_config(uint8_t values[MSP_TUNING_CONFIG_SIZE]);
 /* Report Core-0 apply result; Core 1 releases only after a matching runtime snapshot. */
 void msp_usb_complete_tuning_config(bool applied);
 bool msp_usb_take_filter_config(uint8_t values[MSP_FILTER_CONFIG_SIZE]);
+/* Board-alignment update, consumed by Core 0; complete only after actual apply. */
+bool msp_usb_take_board_alignment(int16_t values[3]);
+void msp_usb_complete_board_alignment(bool applied);
+void msp_usb_service_board_alignment_result(void);
 void msp_usb_complete_filter_config(bool applied);
 /* MSP_SET_MOTOR mailbox: external PWM values 1000..2000, Core 1 -> Core 0. */
 bool msp_usb_take_motor_test(uint16_t values[4]);
@@ -96,6 +101,12 @@ void msp_usb_set_dshotprog_status(msp_dshotprog_status_t status);
 bool msp_usb_is_connected(void);
 /* Timestamp of the Core 1 service loop, used by Core 0 as a fail-stop watchdog. */
 uint32_t msp_usb_get_heartbeat_us(void);
+/* Core-1 MSP_EEPROM_WRITE request, completed by Core 0 after Flash verification. */
+bool msp_usb_take_config_save_request(void);
+void msp_usb_complete_config_save(bool saved);
+bool msp_usb_request_config_save(void);
+bool msp_usb_wait_config_save(void);
+bool msp_usb_is_flash_safe_ready(void);
 void msp_usb_start_core1(void);
 bool msp_usb_is_ready(void);
 /* Diagnostic-only text mailbox. Isolated diagnostic builds stream it as CDC text. */

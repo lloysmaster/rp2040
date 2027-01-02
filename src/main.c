@@ -15,6 +15,8 @@
 #include "hal/battery/battery.h"
 #include "telemetry/telemetry.h"
 #include "config/config.h"
+#include "config/fc_config.h"
+#include "config/fc_config_flash.h"
 #include "config/pid_parameter_mapping.h"
 #include "diag/prearm.h"
 #include "control/motor_check.h"
@@ -216,6 +218,11 @@ int main(void) {
     battery_init();
     telemetry_init();
     attitude_init();
+    /* Restore a CRC-checked saved configuration before the FC can arm. */
+    fc_config_t saved_config;
+    if (fc_config_flash_load(&saved_config)) {
+        (void)fc_config_apply(&saved_config);
+    }
     attitude_set_mode(FLIGHT_MODE_ACRO);
     mixer_init();
     
@@ -233,7 +240,7 @@ int main(void) {
 
     uint32_t last_sample_us = time_us_32();
     uint32_t housekeeping_count = 0u;
-    uint8_t msp_snapshot_divider = 0u;
+    uint32_t msp_snapshot_last_publish_us = time_us_32();
     bool msp_snapshot_pending = false;
     static bool esc_armed = false;
     bool arm_sequence_pending = false;
@@ -752,6 +759,14 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
                 }
             }
     
+            int16_t msp_board_alignment[3];
+            if (msp_usb_take_board_alignment(msp_board_alignment)) {
+                const bool alignment_applied = !esc_armed &&
+                    attitude_set_board_alignment(msp_board_alignment[0],
+                        msp_board_alignment[1], msp_board_alignment[2]);
+                msp_usb_complete_board_alignment(alignment_applied);
+            }
+
             uint8_t msp_filter_update[MSP_FILTER_CONFIG_SIZE];
             if (msp_usb_take_filter_config(msp_filter_update)) {
                 filter_config_taken = true;
@@ -1507,10 +1522,6 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
             // La bateria mantiene su periodo interno de 50 Hz; el planificador
             // de telemetria se atiende a 1 kHz para no retrasar el TX CRSF.
             battery_update();
-            if (++msp_snapshot_divider >= 10u) {
-                msp_snapshot_divider = 0u;
-                msp_snapshot_pending = true;
-            }
             telemetry_set_armed(esc_armed);
             telemetry_update();
 #if IMU_DIAG_LOOP_ENABLED
@@ -1527,6 +1538,19 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         
         // Publicar el snapshot pendiente sin exigir una iteracion sin control.
         // La construccion ocurre despues del despacho de control, no dentro de su rutina.
+        /*
+         * MSP telemetry publication must not depend on control_ran or the
+         * housekeeping divider: when the IMU is unavailable, Core 0 still
+         * needs to publish a snapshot so Core 1 can answer status/config and
+         * report the current sensor state. Keep this work outside the 2 kHz
+         * control path and publish at a bounded 100 Hz.
+         */
+        const uint32_t msp_snapshot_now_us = time_us_32();
+        if ((uint32_t)(msp_snapshot_now_us - msp_snapshot_last_publish_us) >= 10000u) {
+            msp_snapshot_last_publish_us = msp_snapshot_now_us;
+            msp_snapshot_pending = true;
+        }
+
         if (msp_snapshot_pending) {
             msp_snapshot_pending = false;
         // Publicar una copia coherente y acotada para Core 1. El productor
@@ -1569,6 +1593,19 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         int16_t yaw_deg = (int16_t)(yaw_rad * 57.295779513f);
         if (yaw_deg < 0) yaw_deg = (int16_t)(yaw_deg + 360);
         msp_snapshot.attitude_yaw_deg = yaw_deg;
+
+        /* MSP 167 uses Q15 (32767 = 1.0). Convert the estimator's
+         * world->body quaternion to Betaflight's axis/sign convention.
+         * This is telemetry snapshot work, outside the 2 kHz PID path. */
+        float attitude_quaternion[4];
+        attitude_get_quaternion(attitude_quaternion);
+        const float msp_quaternion[4] = { attitude_quaternion[0], attitude_quaternion[1], -attitude_quaternion[2], -attitude_quaternion[3] };
+        for (uint8_t i = 0u; i < 4u; ++i) {
+            const float scaled = msp_quaternion[i] * 32767.0f;
+            const int32_t rounded = (int32_t)(scaled + (scaled >= 0.0f ? 0.5f : -0.5f));
+            msp_snapshot.attitude_quaternion[i] = msp_clamp_i16(rounded);
+        }
+
         for (uint8_t i = 0; i < 9u; ++i) msp_snapshot.raw_imu[i] = msp_raw_imu[i];
         for (uint8_t axis = 0u; axis < 3u; ++axis) {
             bool active = false;
@@ -1622,6 +1659,15 @@ uint8_t imu_fault_reason = 0u; /* 0=NONE, 1=reserved, 2=STALE */
         if (filter_config_taken) msp_usb_complete_filter_config(filter_config_applied);
         msp_usb_publish_snapshot(&msp_snapshot);
         if (tuning_config_taken) msp_usb_complete_tuning_config(tuning_config_applied);
+
+        /* MSP_EEPROM_WRITE is serviced only after this loop has consumed the
+         * pending configuration mailboxes. Flash access is disarmed-only and
+         * flash_safe_execute parks Core 1 while Core 0 performs the write. */
+        if (msp_usb_take_config_save_request()) {
+            const bool saved = !esc_armed && msp_usb_is_flash_safe_ready() &&
+                               fc_config_flash_save(true);
+            msp_usb_complete_config_save(saved);
+        }
 
         if (!esc_armed) {
             const uint32_t status_now = time_us_32();

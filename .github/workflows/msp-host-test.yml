@@ -1,0 +1,39 @@
+name: MSP host tests
+
+on:
+  push:
+    branches:
+      - feature/flash-config-persistence
+    paths:
+      - 'src/msp/**'
+      - 'src/main.c'
+      - 'tools/host_test/**'
+      - 'tools/msp_ports_probe.py'
+      - 'tests/host_flash/include/**'
+      - '.github/workflows/msp-host-test.yml'
+  pull_request:
+    paths:
+      - 'src/msp/**'
+      - 'src/main.c'
+      - 'tools/host_test/**'
+      - 'tests/host_flash/include/**'
+      - '.github/workflows/msp-host-test.yml'
+
+jobs:
+  msp-host-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host compiler
+        run: sudo apt-get update && sudo apt-get install -y gcc
+      - name: Build MSP host test
+        run: |
+          gcc -std=c11 -Wall -Wextra -I. -Isrc \
+            -Itools/host_test/stubs \
+            -Itests/host_flash/include \
+            tools/host_test/msp_host_test.c src/msp/msp_protocol.c \
+            -o msp_host_test
+      - name: Run MSP host test
+        run: ./msp_host_test
+      - name: Check live Ports probe syntax
+        run: python3 -m py_compile tools/msp_ports_probe.py
