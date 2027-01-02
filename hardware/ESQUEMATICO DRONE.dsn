@@ -652,24 +652,24 @@ download the executable.-->
 
 
 
-		<SYMBOL id='2' pos='148.00000,144.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='2' pos='148.00000,144.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='MPU6500' show='1' pos='1.00000,-17.60000'/>
 			<FIELD type='0' description='Name' value='MPU6500' show='1' pos='1.00000,-20.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='mpu6500' show='0' pos='1.00000,-15.20000'/>
-			<HINT pin='1' net='41'/>
+			<HINT pin='1' net='200'/>
 			<HINT pin='10' net='50'/>
-			<HINT pin='2' net='42'/>
-			<HINT pin='3' net='43'/>
-			<HINT pin='4' net='44'/>
+			<HINT pin='2' net='201'/>
+			<HINT pin='3' net='202'/>
+			<HINT pin='4' net='203'/>
 			<HINT pin='5' net='45'/>
 			<HINT pin='6' net='46'/>
-			<HINT pin='7' net='47'/>
-			<HINT pin='8' net='48'/>
-			<HINT pin='9' net='49'/>
+			<HINT pin='7' net='204'/>
+			<HINT pin='8' net='205'/>
+			<HINT pin='9' net='206'/>
 		</SYMBOL>
-		<SYMBOL id='5' pos='98.00000,92.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='5' pos='98.00000,92.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='ESP32DEVKITV1' show='1' pos='1.00000,-29.60000'/>
 			<FIELD type='0' description='Name' value='ESP32DEVKITV1' show='1' pos='1.00000,-32.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
@@ -680,8 +680,8 @@ download the executable.-->
 			<HINT pin='11' net='61'/>
 			<HINT pin='12' net='62'/>
 			<HINT pin='13' net='63'/>
-			<HINT pin='14' net='64'/>
-			<HINT pin='15' net='65'/>
+			<HINT pin='14' net='201'/>
+			<HINT pin='15' net='215'/>
 			<HINT pin='16' net='66'/>
 			<HINT pin='17' net='67'/>
 			<HINT pin='18' net='68'/>
@@ -690,15 +690,15 @@ download the executable.-->
 			<HINT pin='20' net='70'/>
 			<HINT pin='21' net='71'/>
 			<HINT pin='22' net='72'/>
-			<HINT pin='23' net='73'/>
-			<HINT pin='24' net='74'/>
-			<HINT pin='25' net='75'/>
-			<HINT pin='26' net='76'/>
+			<HINT pin='23' net='216'/>
+			<HINT pin='24' net='208'/>
+			<HINT pin='25' net='207'/>
+			<HINT pin='26' net='217'/>
 			<HINT pin='27' net='77'/>
 			<HINT pin='28' net='78'/>
-			<HINT pin='29' net='79'/>
+			<HINT pin='29' net='201'/>
 			<HINT pin='3' net='53'/>
-			<HINT pin='30' net='80'/>
+			<HINT pin='30' net='200'/>
 			<HINT pin='4' net='54'/>
 			<HINT pin='5' net='55'/>
 			<HINT pin='6' net='56'/>
@@ -706,293 +706,295 @@ download the executable.-->
 			<HINT pin='8' net='58'/>
 			<HINT pin='9' net='59'/>
 		</SYMBOL>
-		<SYMBOL id='6' pos='118.00000,114.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='6' pos='118.00000,114.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='switch regulator MP1584' show='0' pos='1.00000,-3.60000'/>
 			<FIELD type='0' description='Name' value='switch regulator MP1584' show='1' pos='1.00000,-6.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='pcb' show='0' pos='1.00000,-1.20000'/>
 			<HINT pin='' net='81'/>
-			<HINT pin='2' net='82'/>
-			<HINT pin='3' net='83'/>
-			<HINT pin='4' net='84'/>
+			<HINT pin='2' net='201'/>
+			<HINT pin='3' net='230'/>
+			<HINT pin='4' net='201'/>
 		</SYMBOL>
-		<SYMBOL id='7' pos='52.00000,84.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='7' pos='52.00000,84.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='VBAT (según setup)' show='1' pos='1.00000,-5.60000'/>
 			<FIELD type='0' description='Name' value='battery' show='1' pos='1.00000,-8.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='LiPo/Li-ion configurable' show='0' pos='1.00000,-3.20000'/>
-			<HINT pin='1' net='85'/>
-			<HINT pin='2' net='86'/>
+			<HINT pin='1' net='230'/>
+			<HINT pin='2' net='201'/>
 		</SYMBOL>
-		<SYMBOL id='8' pos='42.00000,174.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='8' pos='42.00000,174.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='M1' show='1' pos='1.00000,-19.60000'/>
 			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-17.20000'/>
-			<HINT pin='1' net='87'/>
-			<HINT pin='2' net='88'/>
-			<HINT pin='3' net='89'/>
+			<HINT pin='1' net='218'/>
+			<HINT pin='2' net='219'/>
+			<HINT pin='3' net='220'/>
 		</SYMBOL>
-		<SYMBOL id='9' pos='56.00000,134.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='9' pos='56.00000,134.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='voltaje divisor' show='1' pos='1.00000,-31.60000'/>
 			<FIELD type='0' description='Name' value='voltaje divisor' show='1' pos='1.00000,-34.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-29.20000'/>
-			<HINT pin='1' net='90'/>
-			<HINT pin='2' net='92'/>
-			<HINT pin='3' net='91'/>
+			<HINT pin='1' net='230'/>
+			<HINT pin='2' net='201'/>
+			<HINT pin='3' net='213'/>
 		</SYMBOL>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-		<SYMBOL id='8' pos='154.00000,176.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='8' pos='154.00000,176.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='M2' show='1' pos='1.00000,-19.60000'/>
 			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-17.20000'/>
-			<HINT pin='1' net='111'/>
-			<HINT pin='2' net='112'/>
-			<HINT pin='3' net='113'/>
+			<HINT pin='1' net='224'/>
+			<HINT pin='2' net='225'/>
+			<HINT pin='3' net='226'/>
 		</SYMBOL>
-		<SYMBOL id='8' pos='154.00000,210.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='8' pos='154.00000,210.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='M3' show='1' pos='1.00000,-19.60000'/>
 			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-17.20000'/>
-			<HINT pin='1' net='114'/>
-			<HINT pin='2' net='115'/>
-			<HINT pin='3' net='116'/>
+			<HINT pin='1' net='221'/>
+			<HINT pin='2' net='222'/>
+			<HINT pin='3' net='223'/>
 		</SYMBOL>
-		<SYMBOL id='8' pos='40.00000,212.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='8' pos='40.00000,212.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='M4' show='1' pos='1.00000,-19.60000'/>
 			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-17.20000'/>
-			<HINT pin='1' net='117'/>
-			<HINT pin='2' net='118'/>
-			<HINT pin='3' net='119'/>
+			<HINT pin='1' net='227'/>
+			<HINT pin='2' net='228'/>
+			<HINT pin='3' net='229'/>
 		</SYMBOL>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-		<SYMBOL id='4' pos='94.00000,184.00000' part='0' rotate='1' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='4' pos='94.00000,184.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='ESC 4 in 1 Dshot' show='1' pos='1.00000,-21.60000'/>
 			<FIELD type='0' description='Name' value='ESC 4 in 1 Dshot' show='1' pos='1.00000,-24.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-19.20000'/>
-			<HINT pin='1' net='120'/>
-			<HINT pin='10' net='102'/>
-			<HINT pin='11' net='103'/>
-			<HINT pin='12' net='104'/>
-			<HINT pin='2' net='121'/>
-			<HINT pin='3' net='122'/>
-			<HINT pin='4' net='123'/>
-			<HINT pin='5' net='124'/>
-			<HINT pin='6' net='125'/>
-			<HINT pin='7' net='99'/>
-			<HINT pin='8' net='100'/>
-			<HINT pin='9' net='101'/>
+			<HINT pin='1' net='218'/>
+			<HINT pin='10' net='227'/>
+			<HINT pin='11' net='228'/>
+			<HINT pin='12' net='229'/>
+			<HINT pin='2' net='219'/>
+			<HINT pin='3' net='220'/>
+			<HINT pin='4' net='221'/>
+			<HINT pin='5' net='222'/>
+			<HINT pin='6' net='223'/>
+			<HINT pin='7' net='224'/>
+			<HINT pin='8' net='225'/>
+			<HINT pin='9' net='226'/>
 		</SYMBOL>
-		<SYMBOL id='3' pos='98.00000,146.00000' part='0' rotate='4' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
+<SYMBOL id='3' pos='98.00000,146.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
 			<FIELD type='0' description='Ref' value='Raspberry Pi Pico' show='1' pos='1.00000,-33.60000'/>
 			<FIELD type='0' description='Name' value='Raspberry Pi Pico' show='1' pos='1.00000,-36.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='1' description='Package' value='package name for PCB layout' show='0' pos='1.00000,-31.20000'/>
-			<HINT pin='1' net='1'/>
+			<HINT pin='1' net='207'/>
 			<HINT pin='10' net='10'/>
 			<HINT pin='11' net='11'/>
 			<HINT pin='12' net='12'/>
-			<HINT pin='13' net='13'/>
-			<HINT pin='14' net='14'/>
-			<HINT pin='15' net='15'/>
-			<HINT pin='16' net='16'/>
-			<HINT pin='17' net='17'/>
-			<HINT pin='18' net='18'/>
-			<HINT pin='19' net='19'/>
-			<HINT pin='2' net='2'/>
+			<HINT pin='13' net='201'/>
+			<HINT pin='14' net='202'/>
+			<HINT pin='15' net='203'/>
+			<HINT pin='16' net='204'/>
+			<HINT pin='17' net='206'/>
+			<HINT pin='18' net='201'/>
+			<HINT pin='19' net='205'/>
+			<HINT pin='2' net='208'/>
 			<HINT pin='20' net='20'/>
 			<HINT pin='21' net='21'/>
 			<HINT pin='22' net='22'/>
-			<HINT pin='23' net='23'/>
-			<HINT pin='24' net='24'/>
-			<HINT pin='25' net='25'/>
-			<HINT pin='26' net='26'/>
-			<HINT pin='27' net='27'/>
-			<HINT pin='28' net='28'/>
+			<HINT pin='23' net='201'/>
+			<HINT pin='24' net='209'/>
+			<HINT pin='25' net='210'/>
+			<HINT pin='26' net='211'/>
+			<HINT pin='27' net='212'/>
+			<HINT pin='28' net='201'/>
 			<HINT pin='29' net='29'/>
-			<HINT pin='3' net='3'/>
+			<HINT pin='3' net='201'/>
 			<HINT pin='30' net='30'/>
-			<HINT pin='31' net='31'/>
-			<HINT pin='32' net='32'/>
+			<HINT pin='31' net='213'/>
+			<HINT pin='32' net='214'/>
 			<HINT pin='33' net='33'/>
-			<HINT pin='34' net='34'/>
+			<HINT pin='34' net='201'/>
 			<HINT pin='35' net='35'/>
-			<HINT pin='36' net='36'/>
+			<HINT pin='36' net='200'/>
 			<HINT pin='37' net='37'/>
-			<HINT pin='38' net='38'/>
-			<HINT pin='39' net='39'/>
+			<HINT pin='38' net='201'/>
+			<HINT pin='39' net='215'/>
 			<HINT pin='4' net='4'/>
 			<HINT pin='40' net='40'/>
 			<HINT pin='5' net='5'/>
 			<HINT pin='6' net='6'/>
 			<HINT pin='7' net='7'/>
-			<HINT pin='8' net='8'/>
+			<HINT pin='8' net='201'/>
 			<HINT pin='9' net='9'/>
 		</SYMBOL>
+<WIRE a='132.00000,122.00000' b='128.00000,122.00000'/>
+<WIRE a='132.00000,124.00000' b='128.00000,124.00000'/>
+<WIRE a='132.00000,126.00000' b='128.00000,126.00000'/>
+<WIRE a='132.00000,128.00000' b='128.00000,128.00000'/>
+<WIRE a='132.00000,138.00000' b='128.00000,138.00000'/>
+<WIRE a='132.00000,140.00000' b='128.00000,140.00000'/>
+<WIRE a='132.00000,142.00000' b='128.00000,142.00000'/>
+<WIRE a='78.00000,88.00000' b='74.00000,88.00000'/>
+<WIRE a='78.00000,90.00000' b='74.00000,90.00000'/>
+<WIRE a='94.00000,76.00000' b='98.00000,76.00000'/>
+<WIRE a='94.00000,78.00000' b='98.00000,78.00000'/>
+<WIRE a='94.00000,80.00000' b='98.00000,80.00000'/>
+<WIRE a='94.00000,82.00000' b='98.00000,82.00000'/>
+<WIRE a='94.00000,88.00000' b='98.00000,88.00000'/>
+<WIRE a='94.00000,90.00000' b='98.00000,90.00000'/>
+<WIRE a='114.00000,114.00000' b='118.00000,114.00000'/>
+<WIRE a='114.00000,106.00000' b='118.00000,106.00000'/>
+<WIRE a='104.00000,114.00000' b='100.00000,114.00000'/>
+<WIRE a='104.00000,106.00000' b='100.00000,106.00000'/>
+<WIRE a='26.00000,76.00000' b='22.00000,76.00000'/>
+<WIRE a='26.00000,82.00000' b='22.00000,82.00000'/>
+<WIRE a='24.00000,170.00000' b='24.00000,166.00000'/>
+<WIRE a='32.00000,170.00000' b='32.00000,166.00000'/>
+<WIRE a='40.00000,170.00000' b='40.00000,166.00000'/>
+<WIRE a='52.00000,102.00000' b='52.00000,106.00000'/>
+<WIRE a='52.00000,114.00000' b='56.00000,114.00000'/>
+<WIRE a='52.00000,126.00000' b='52.00000,122.00000'/>
+<WIRE a='136.00000,172.00000' b='136.00000,168.00000'/>
+<WIRE a='144.00000,172.00000' b='144.00000,168.00000'/>
+<WIRE a='152.00000,172.00000' b='152.00000,168.00000'/>
+<WIRE a='136.00000,206.00000' b='136.00000,202.00000'/>
+<WIRE a='144.00000,206.00000' b='144.00000,202.00000'/>
+<WIRE a='152.00000,206.00000' b='152.00000,202.00000'/>
+<WIRE a='22.00000,208.00000' b='22.00000,204.00000'/>
+<WIRE a='30.00000,208.00000' b='30.00000,204.00000'/>
+<WIRE a='38.00000,208.00000' b='38.00000,204.00000'/>
+<WIRE a='72.00000,160.00000' b='68.00000,160.00000'/>
+<WIRE a='72.00000,162.00000' b='68.00000,162.00000'/>
+<WIRE a='72.00000,164.00000' b='68.00000,164.00000'/>
+<WIRE a='72.00000,170.00000' b='68.00000,170.00000'/>
+<WIRE a='72.00000,172.00000' b='68.00000,172.00000'/>
+<WIRE a='72.00000,174.00000' b='68.00000,174.00000'/>
+<WIRE a='90.00000,160.00000' b='94.00000,160.00000'/>
+<WIRE a='90.00000,162.00000' b='94.00000,162.00000'/>
+<WIRE a='90.00000,164.00000' b='94.00000,164.00000'/>
+<WIRE a='90.00000,170.00000' b='94.00000,170.00000'/>
+<WIRE a='90.00000,172.00000' b='94.00000,172.00000'/>
+<WIRE a='90.00000,174.00000' b='94.00000,174.00000'/>
+<WIRE a='76.00000,176.00000' b='76.00000,172.00000'/>
+<WIRE a='78.00000,176.00000' b='78.00000,172.00000'/>
+<WIRE a='80.00000,176.00000' b='80.00000,172.00000'/>
+<WIRE a='82.00000,176.00000' b='82.00000,172.00000'/>
+<WIRE a='84.00000,176.00000' b='84.00000,172.00000'/>
+<WIRE a='86.00000,176.00000' b='86.00000,172.00000'/>
+<WIRE a='78.00000,108.00000' b='74.00000,108.00000'/>
+<WIRE a='78.00000,110.00000' b='74.00000,110.00000'/>
+<WIRE a='78.00000,112.00000' b='74.00000,112.00000'/>
+<WIRE a='78.00000,122.00000' b='74.00000,122.00000'/>
+<WIRE a='78.00000,132.00000' b='74.00000,132.00000'/>
+<WIRE a='78.00000,134.00000' b='74.00000,134.00000'/>
+<WIRE a='78.00000,136.00000' b='74.00000,136.00000'/>
+<WIRE a='78.00000,138.00000' b='74.00000,138.00000'/>
+<WIRE a='78.00000,140.00000' b='74.00000,140.00000'/>
+<WIRE a='78.00000,142.00000' b='74.00000,142.00000'/>
+<WIRE a='78.00000,144.00000' b='74.00000,144.00000'/>
+<WIRE a='94.00000,142.00000' b='98.00000,142.00000'/>
+<WIRE a='94.00000,140.00000' b='98.00000,140.00000'/>
+<WIRE a='94.00000,138.00000' b='98.00000,138.00000'/>
+<WIRE a='94.00000,136.00000' b='98.00000,136.00000'/>
+<WIRE a='94.00000,134.00000' b='98.00000,134.00000'/>
+<WIRE a='94.00000,132.00000' b='98.00000,132.00000'/>
+<WIRE a='94.00000,126.00000' b='98.00000,126.00000'/>
+<WIRE a='94.00000,124.00000' b='98.00000,124.00000'/>
+<WIRE a='94.00000,120.00000' b='98.00000,120.00000'/>
+<WIRE a='94.00000,116.00000' b='98.00000,116.00000'/>
+<WIRE a='94.00000,112.00000' b='98.00000,112.00000'/>
+<WIRE a='94.00000,110.00000' b='98.00000,110.00000'/>
+<LABEL pos='128.00000,122.00000' direction='3' font='5' color='208000' style='1'>3V3</LABEL>
+<LABEL pos='128.00000,124.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='128.00000,126.00000' direction='3' font='5' color='208000' style='1'>SPI1_SCK</LABEL>
+<LABEL pos='128.00000,128.00000' direction='3' font='5' color='208000' style='1'>SPI1_MOSI</LABEL>
+<LABEL pos='128.00000,138.00000' direction='3' font='5' color='208000' style='1'>SPI1_MISO</LABEL>
+<LABEL pos='128.00000,140.00000' direction='3' font='5' color='208000' style='1'>MPU_DRDY</LABEL>
+<LABEL pos='128.00000,142.00000' direction='3' font='5' color='208000' style='1'>MPU_CS</LABEL>
+<LABEL pos='74.00000,88.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='74.00000,90.00000' direction='3' font='5' color='208000' style='1'>5V</LABEL>
+<LABEL pos='98.00000,76.00000' direction='3' font='5' color='208000' style='1'>GPS_TX</LABEL>
+<LABEL pos='98.00000,78.00000' direction='3' font='5' color='208000' style='1'>CRSF_RX</LABEL>
+<LABEL pos='98.00000,80.00000' direction='3' font='5' color='208000' style='1'>CRSF_TX</LABEL>
+<LABEL pos='98.00000,82.00000' direction='3' font='5' color='208000' style='1'>GPS_RX</LABEL>
+<LABEL pos='98.00000,88.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='98.00000,90.00000' direction='3' font='5' color='208000' style='1'>3V3</LABEL>
+<LABEL pos='118.00000,114.00000' direction='3' font='5' color='208000' style='1'>5V</LABEL>
+<LABEL pos='118.00000,106.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='100.00000,114.00000' direction='3' font='5' color='208000' style='1'>VBAT</LABEL>
+<LABEL pos='100.00000,106.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='22.00000,76.00000' direction='3' font='5' color='208000' style='1'>VBAT</LABEL>
+<LABEL pos='22.00000,82.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='24.00000,166.00000' direction='3' font='5' color='208000' style='1'>M1_A</LABEL>
+<LABEL pos='32.00000,166.00000' direction='3' font='5' color='208000' style='1'>M1_B</LABEL>
+<LABEL pos='40.00000,166.00000' direction='3' font='5' color='208000' style='1'>M1_C</LABEL>
+<LABEL pos='52.00000,106.00000' direction='3' font='5' color='208000' style='1'>VBAT</LABEL>
+<LABEL pos='56.00000,114.00000' direction='3' font='5' color='208000' style='1'>VBAT_SENSE</LABEL>
+<LABEL pos='52.00000,122.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='136.00000,168.00000' direction='3' font='5' color='208000' style='1'>M2_A</LABEL>
+<LABEL pos='144.00000,168.00000' direction='3' font='5' color='208000' style='1'>M2_B</LABEL>
+<LABEL pos='152.00000,168.00000' direction='3' font='5' color='208000' style='1'>M2_C</LABEL>
+<LABEL pos='136.00000,202.00000' direction='3' font='5' color='208000' style='1'>M3_A</LABEL>
+<LABEL pos='144.00000,202.00000' direction='3' font='5' color='208000' style='1'>M3_B</LABEL>
+<LABEL pos='152.00000,202.00000' direction='3' font='5' color='208000' style='1'>M3_C</LABEL>
+<LABEL pos='22.00000,204.00000' direction='3' font='5' color='208000' style='1'>M4_A</LABEL>
+<LABEL pos='30.00000,204.00000' direction='3' font='5' color='208000' style='1'>M4_B</LABEL>
+<LABEL pos='38.00000,204.00000' direction='3' font='5' color='208000' style='1'>M4_C</LABEL>
+<LABEL pos='68.00000,160.00000' direction='3' font='5' color='208000' style='1'>M1_A</LABEL>
+<LABEL pos='68.00000,162.00000' direction='3' font='5' color='208000' style='1'>M1_B</LABEL>
+<LABEL pos='68.00000,164.00000' direction='3' font='5' color='208000' style='1'>M1_C</LABEL>
+<LABEL pos='68.00000,170.00000' direction='3' font='5' color='208000' style='1'>M3_A</LABEL>
+<LABEL pos='68.00000,172.00000' direction='3' font='5' color='208000' style='1'>M3_B</LABEL>
+<LABEL pos='68.00000,174.00000' direction='3' font='5' color='208000' style='1'>M3_C</LABEL>
+<LABEL pos='94.00000,160.00000' direction='3' font='5' color='208000' style='1'>M2_A</LABEL>
+<LABEL pos='94.00000,162.00000' direction='3' font='5' color='208000' style='1'>M2_B</LABEL>
+<LABEL pos='94.00000,164.00000' direction='3' font='5' color='208000' style='1'>M2_C</LABEL>
+<LABEL pos='94.00000,170.00000' direction='3' font='5' color='208000' style='1'>M4_A</LABEL>
+<LABEL pos='94.00000,172.00000' direction='3' font='5' color='208000' style='1'>M4_B</LABEL>
+<LABEL pos='94.00000,174.00000' direction='3' font='5' color='208000' style='1'>M4_C</LABEL>
+<LABEL pos='76.00000,172.00000' direction='3' font='5' color='208000' style='1'>M1_A</LABEL>
+<LABEL pos='78.00000,172.00000' direction='3' font='5' color='208000' style='1'>M1_B</LABEL>
+<LABEL pos='80.00000,172.00000' direction='3' font='5' color='208000' style='1'>M1_C</LABEL>
+<LABEL pos='82.00000,172.00000' direction='3' font='5' color='208000' style='1'>M3_A</LABEL>
+<LABEL pos='84.00000,172.00000' direction='3' font='5' color='208000' style='1'>M3_B</LABEL>
+<LABEL pos='86.00000,172.00000' direction='3' font='5' color='208000' style='1'>M3_C</LABEL>
+<LABEL pos='74.00000,108.00000' direction='3' font='5' color='208000' style='1'>CRSF_TX</LABEL>
+<LABEL pos='74.00000,110.00000' direction='3' font='5' color='208000' style='1'>CRSF_RX</LABEL>
+<LABEL pos='74.00000,112.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='74.00000,122.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='74.00000,132.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='74.00000,134.00000' direction='3' font='5' color='208000' style='1'>SPI1_SCK</LABEL>
+<LABEL pos='74.00000,136.00000' direction='3' font='5' color='208000' style='1'>SPI1_MOSI</LABEL>
+<LABEL pos='74.00000,138.00000' direction='3' font='5' color='208000' style='1'>SPI1_MISO</LABEL>
+<LABEL pos='74.00000,140.00000' direction='3' font='5' color='208000' style='1'>MPU_CS</LABEL>
+<LABEL pos='74.00000,142.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='74.00000,144.00000' direction='3' font='5' color='208000' style='1'>MPU_DRDY</LABEL>
+<LABEL pos='98.00000,142.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='98.00000,140.00000' direction='3' font='5' color='208000' style='1'>DSHOT_M1</LABEL>
+<LABEL pos='98.00000,138.00000' direction='3' font='5' color='208000' style='1'>DSHOT_M2</LABEL>
+<LABEL pos='98.00000,136.00000' direction='3' font='5' color='208000' style='1'>DSHOT_M3</LABEL>
+<LABEL pos='98.00000,134.00000' direction='3' font='5' color='208000' style='1'>DSHOT_M4</LABEL>
+<LABEL pos='98.00000,132.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='98.00000,126.00000' direction='3' font='5' color='208000' style='1'>VBAT_SENSE</LABEL>
+<LABEL pos='98.00000,124.00000' direction='3' font='5' color='208000' style='1'>CURRENT_SENSE</LABEL>
+<LABEL pos='98.00000,120.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='98.00000,116.00000' direction='3' font='5' color='208000' style='1'>3V3</LABEL>
+<LABEL pos='98.00000,112.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
+<LABEL pos='98.00000,110.00000' direction='3' font='5' color='208000' style='1'>5V</LABEL>
 	</TinyCAD>
 </TinyCADSheets>
