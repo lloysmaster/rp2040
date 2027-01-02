@@ -202,19 +202,19 @@ download the executable.-->
 			</FIELD>
 			<REF_POINT power='0' part='0' pos='136.00000,96.00000'/>
 			<TinyCAD>
-				<PIN pos='116.00000,58.00000' which='0' elec='0' direction='2' part='0' number='1' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,60.00000' which='0' elec='0' direction='2' part='0' number='2' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,62.00000' which='0' elec='0' direction='2' part='0' number='3' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,64.00000' which='0' elec='0' direction='2' part='0' number='4' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,66.00000' which='0' elec='0' direction='2' part='0' number='5' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,68.00000' which='0' elec='0' direction='2' part='0' number='6' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,70.00000' which='0' elec='0' direction='2' part='0' number='7' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,72.00000' which='0' elec='0' direction='2' part='0' number='8' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,74.00000' which='0' elec='0' direction='2' part='0' number='9' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,76.00000' which='0' elec='0' direction='2' part='0' number='10' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,78.00000' which='0' elec='0' direction='2' part='0' number='11' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,80.00000' which='0' elec='0' direction='2' part='0' number='12' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='116.00000,82.00000' which='0' elec='0' direction='2' part='0' number='13' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='116.00000,58.00000' which='0' elec='0' direction='2' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>GP0</PIN>
+				<PIN pos='116.00000,60.00000' which='0' elec='0' direction='2' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>GP1</PIN>
+				<PIN pos='116.00000,62.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='116.00000,64.00000' which='0' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>GP2</PIN>
+				<PIN pos='116.00000,66.00000' which='0' elec='0' direction='2' part='0' number='5' show='1' length='10' number_pos='0' centre_name='0'>GP3</PIN>
+				<PIN pos='116.00000,68.00000' which='0' elec='0' direction='2' part='0' number='6' show='1' length='10' number_pos='0' centre_name='0'>GP4</PIN>
+				<PIN pos='116.00000,70.00000' which='0' elec='0' direction='2' part='0' number='7' show='1' length='10' number_pos='0' centre_name='0'>GP5</PIN>
+				<PIN pos='116.00000,72.00000' which='0' elec='0' direction='2' part='0' number='8' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='116.00000,74.00000' which='0' elec='0' direction='2' part='0' number='9' show='1' length='10' number_pos='0' centre_name='0'>GP6</PIN>
+				<PIN pos='116.00000,76.00000' which='0' elec='0' direction='2' part='0' number='10' show='1' length='10' number_pos='0' centre_name='0'>GP7</PIN>
+				<PIN pos='116.00000,78.00000' which='0' elec='0' direction='2' part='0' number='11' show='1' length='10' number_pos='0' centre_name='0'>GP8</PIN>
+				<PIN pos='116.00000,80.00000' which='0' elec='0' direction='2' part='0' number='12' show='1' length='10' number_pos='0' centre_name='0'>GP9</PIN>
+				<PIN pos='116.00000,82.00000' which='0' elec='0' direction='2' part='0' number='13' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
 				<PIN pos='116.00000,84.00000' which='0' elec='0' direction='2' part='0' number='14' show='1' length='10' number_pos='0' centre_name='0'>GP10</PIN>
 				<PIN pos='116.00000,86.00000' which='0' elec='0' direction='2' part='0' number='15' show='1' length='10' number_pos='0' centre_name='0'>GP11</PIN>
 				<PIN pos='116.00000,88.00000' which='0' elec='0' direction='2' part='0' number='16' show='1' length='10' number_pos='0' centre_name='0'>GP12</PIN>
@@ -222,28 +222,28 @@ download the executable.-->
 				<PIN pos='116.00000,92.00000' which='0' elec='0' direction='2' part='0' number='18' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
 				<PIN pos='116.00000,94.00000' which='0' elec='0' direction='2' part='0' number='19' show='1' length='10' number_pos='0' centre_name='0'>GP14</PIN>
 				<PIN pos='116.00000,96.00000' which='0' elec='0' direction='2' part='0' number='20' show='1' length='10' number_pos='0' centre_name='0'>GP15</PIN>
-				<PIN pos='132.00000,96.00000' which='0' elec='0' direction='3' part='0' number='21' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,94.00000' which='0' elec='0' direction='3' part='0' number='22' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,92.00000' which='0' elec='0' direction='3' part='0' number='23' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,90.00000' which='0' elec='0' direction='3' part='0' number='24' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,88.00000' which='0' elec='0' direction='3' part='0' number='25' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,86.00000' which='0' elec='0' direction='3' part='0' number='26' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,84.00000' which='0' elec='0' direction='3' part='0' number='27' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,82.00000' which='0' elec='0' direction='3' part='0' number='28' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,80.00000' which='0' elec='0' direction='3' part='0' number='29' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,78.00000' which='0' elec='0' direction='3' part='0' number='30' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,76.00000' which='0' elec='0' direction='3' part='0' number='31' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,74.00000' which='0' elec='0' direction='3' part='0' number='32' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,72.00000' which='0' elec='0' direction='3' part='0' number='33' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,70.00000' which='0' elec='0' direction='3' part='0' number='34' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,68.00000' which='0' elec='0' direction='3' part='0' number='35' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,66.00000' which='0' elec='0' direction='3' part='0' number='36' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,64.00000' which='0' elec='0' direction='3' part='0' number='37' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,62.00000' which='0' elec='0' direction='3' part='0' number='38' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,60.00000' which='0' elec='0' direction='3' part='0' number='39' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='132.00000,58.00000' which='0' elec='0' direction='3' part='0' number='40' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='132.00000,96.00000' which='0' elec='0' direction='3' part='0' number='21' show='1' length='10' number_pos='0' centre_name='0'>GP16</PIN>
+				<PIN pos='132.00000,94.00000' which='0' elec='0' direction='3' part='0' number='22' show='1' length='10' number_pos='0' centre_name='0'>GP17</PIN>
+				<PIN pos='132.00000,92.00000' which='0' elec='0' direction='3' part='0' number='23' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='132.00000,90.00000' which='0' elec='0' direction='3' part='0' number='24' show='1' length='10' number_pos='0' centre_name='0'>GP18</PIN>
+				<PIN pos='132.00000,88.00000' which='0' elec='0' direction='3' part='0' number='25' show='1' length='10' number_pos='0' centre_name='0'>GP19</PIN>
+				<PIN pos='132.00000,86.00000' which='0' elec='0' direction='3' part='0' number='26' show='1' length='10' number_pos='0' centre_name='0'>GP20</PIN>
+				<PIN pos='132.00000,84.00000' which='0' elec='0' direction='3' part='0' number='27' show='1' length='10' number_pos='0' centre_name='0'>GP21</PIN>
+				<PIN pos='132.00000,82.00000' which='0' elec='0' direction='3' part='0' number='28' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='132.00000,80.00000' which='0' elec='0' direction='3' part='0' number='29' show='1' length='10' number_pos='0' centre_name='0'>GP22</PIN>
+				<PIN pos='132.00000,78.00000' which='0' elec='0' direction='3' part='0' number='30' show='1' length='10' number_pos='0' centre_name='0'>RUN</PIN>
+				<PIN pos='132.00000,76.00000' which='0' elec='0' direction='3' part='0' number='31' show='1' length='10' number_pos='0' centre_name='0'>GP26</PIN>
+				<PIN pos='132.00000,74.00000' which='0' elec='0' direction='3' part='0' number='32' show='1' length='10' number_pos='0' centre_name='0'>GP27</PIN>
+				<PIN pos='132.00000,72.00000' which='0' elec='0' direction='3' part='0' number='33' show='1' length='10' number_pos='0' centre_name='0'>GP28</PIN>
+				<PIN pos='132.00000,70.00000' which='0' elec='0' direction='3' part='0' number='34' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='132.00000,68.00000' which='0' elec='0' direction='3' part='0' number='35' show='1' length='10' number_pos='0' centre_name='0'>ADC_VREF</PIN>
+				<PIN pos='132.00000,66.00000' which='0' elec='0' direction='3' part='0' number='36' show='1' length='10' number_pos='0' centre_name='0'>3V3_OUT</PIN>
+				<PIN pos='132.00000,64.00000' which='0' elec='0' direction='3' part='0' number='37' show='1' length='10' number_pos='0' centre_name='0'>3V3_EN</PIN>
+				<PIN pos='132.00000,62.00000' which='0' elec='0' direction='3' part='0' number='38' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='132.00000,60.00000' which='0' elec='0' direction='3' part='0' number='39' show='1' length='10' number_pos='0' centre_name='0'>VSYS</PIN>
+				<PIN pos='132.00000,58.00000' which='0' elec='0' direction='3' part='0' number='40' show='1' length='10' number_pos='0' centre_name='0'>VBUS</PIN>
 				<RECTANGLE a='116.00000,58.00000' b='132.00000,96.00000' style='3' fill='2'/>
-				<TEXT pos='118.00000,94.00000' direction='3' font='3' color='000000'>RASPBERRY PI PICO</TEXT>
+				<TEXT pos='118.00000,94.00000' direction='3' font='3' color='000000'>RASPBERRY PI PICO - RP2040</TEXT>
 				<POLYGON pos='120.00000,58.00000' style='4' fill='3' polygon='1'>
 					<POINT pos='0.00000,0.00000' arc='0'/>
 					<POINT pos='0.00000,2.00000' arc='0'/>
@@ -286,18 +286,18 @@ download the executable.-->
 			<REF_POINT power='0' part='0' pos='42.00000,62.00000'/>
 			<TinyCAD>
 				<RECTANGLE a='20.00000,36.00000' b='38.00000,54.00000' style='5' fill='6'/>
-				<PIN pos='20.00000,38.00000' which='0' elec='0' direction='2' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>mout1</PIN>
-				<PIN pos='20.00000,40.00000' which='0' elec='0' direction='2' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>mout1</PIN>
-				<PIN pos='20.00000,42.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>mout1</PIN>
-				<PIN pos='20.00000,48.00000' which='0' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>mout3</PIN>
-				<PIN pos='20.00000,50.00000' which='0' elec='0' direction='2' part='0' number='5' show='1' length='10' number_pos='0' centre_name='0'>mout3</PIN>
-				<PIN pos='20.00000,52.00000' which='0' elec='0' direction='2' part='0' number='6' show='1' length='10' number_pos='0' centre_name='0'>mout3</PIN>
-				<PIN pos='38.00000,38.00000' which='0' elec='0' direction='3' part='0' number='7' show='1' length='10' number_pos='0' centre_name='0'>mout2</PIN>
-				<PIN pos='38.00000,40.00000' which='0' elec='0' direction='3' part='0' number='8' show='1' length='10' number_pos='0' centre_name='0'>mout2</PIN>
-				<PIN pos='38.00000,42.00000' which='0' elec='0' direction='3' part='0' number='9' show='1' length='10' number_pos='0' centre_name='0'>mout2</PIN>
-				<PIN pos='38.00000,48.00000' which='0' elec='0' direction='3' part='0' number='10' show='1' length='10' number_pos='0' centre_name='0'>mout4</PIN>
-				<PIN pos='38.00000,50.00000' which='0' elec='0' direction='3' part='0' number='11' show='1' length='10' number_pos='0' centre_name='0'>mout4</PIN>
-				<PIN pos='38.00000,52.00000' which='0' elec='0' direction='3' part='0' number='12' show='1' length='10' number_pos='0' centre_name='0'>mout4</PIN>
+				<PIN pos='20.00000,38.00000' which='0' elec='0' direction='2' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>M1_A</PIN>
+				<PIN pos='20.00000,40.00000' which='0' elec='0' direction='2' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>M1_B</PIN>
+				<PIN pos='20.00000,42.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>M1_C</PIN>
+				<PIN pos='20.00000,48.00000' which='0' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>M3_A</PIN>
+				<PIN pos='20.00000,50.00000' which='0' elec='0' direction='2' part='0' number='5' show='1' length='10' number_pos='0' centre_name='0'>M3_B</PIN>
+				<PIN pos='20.00000,52.00000' which='0' elec='0' direction='2' part='0' number='6' show='1' length='10' number_pos='0' centre_name='0'>M3_C</PIN>
+				<PIN pos='38.00000,38.00000' which='0' elec='0' direction='3' part='0' number='7' show='1' length='10' number_pos='0' centre_name='0'>M2_A</PIN>
+				<PIN pos='38.00000,40.00000' which='0' elec='0' direction='3' part='0' number='8' show='1' length='10' number_pos='0' centre_name='0'>M2_B</PIN>
+				<PIN pos='38.00000,42.00000' which='0' elec='0' direction='3' part='0' number='9' show='1' length='10' number_pos='0' centre_name='0'>M2_C</PIN>
+				<PIN pos='38.00000,48.00000' which='0' elec='0' direction='3' part='0' number='10' show='1' length='10' number_pos='0' centre_name='0'>M4_A</PIN>
+				<PIN pos='38.00000,50.00000' which='0' elec='0' direction='3' part='0' number='11' show='1' length='10' number_pos='0' centre_name='0'>M4_B</PIN>
+				<PIN pos='38.00000,52.00000' which='0' elec='0' direction='3' part='0' number='12' show='1' length='10' number_pos='0' centre_name='0'>M4_C</PIN>
 				<RECTANGLE a='22.00000,40.00000' b='24.00000,42.00000' style='5' fill='0'/>
 				<RECTANGLE a='26.00000,40.00000' b='28.00000,42.00000' style='5' fill='0'/>
 				<RECTANGLE a='34.00000,40.00000' b='36.00000,42.00000' style='5' fill='0'/>
@@ -443,9 +443,9 @@ download the executable.-->
 			</FIELD>
 			<REF_POINT power='0' part='0' pos='138.00000,56.00000'/>
 			<TinyCAD>
-				<PIN pos='134.00000,56.00000' which='0' elec='0' direction='3' part='0' number='' show='1' length='10' number_pos='0' centre_name='0'>5v</PIN>
+				<PIN pos='134.00000,56.00000' which='0' elec='0' direction='3' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>5V_OUT</PIN>
 				<PIN pos='134.00000,48.00000' which='0' elec='0' direction='3' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
-				<PIN pos='124.00000,56.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>VIN</PIN>
+				<PIN pos='124.00000,56.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>VBAT_IN</PIN>
 				<PIN pos='124.00000,48.00000' which='0' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
 				<RECTANGLE a='124.00000,48.00000' b='134.00000,56.00000' style='5' fill='2'/>
 				<RECTANGLE a='130.00000,48.00000' b='134.00000,52.00000' style='5' fill='9'/>
@@ -518,9 +518,9 @@ download the executable.-->
 			<REF_POINT power='0' part='0' pos='62.00000,74.00000'/>
 			<TinyCAD>
 				<ELLIPSE a='42.00000,50.00000' b='62.00000,70.00000' style='5' fill='0'/>
-				<PIN pos='44.00000,70.00000' which='0' elec='0' direction='1' part='0' number='1' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='52.00000,70.00000' which='0' elec='0' direction='1' part='0' number='2' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='60.00000,70.00000' which='0' elec='0' direction='1' part='0' number='3' show='3' length='10' number_pos='0' centre_name='0'></PIN>
+				<PIN pos='44.00000,70.00000' which='0' elec='0' direction='1' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>U</PIN>
+				<PIN pos='52.00000,70.00000' which='0' elec='0' direction='1' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>V</PIN>
+				<PIN pos='60.00000,70.00000' which='0' elec='0' direction='1' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>W</PIN>
 				<POLYGON pos='44.00000,66.00000' style='5' fill='0' polygon='0'>
 					<POINT pos='0.00000,4.00000' arc='0'/>
 					<POINT pos='0.00000,0.00000' arc='0'/>
@@ -594,8 +594,8 @@ download the executable.-->
 					<POINT pos='2.00000,10.00000' arc='0'/>
 					<POINT pos='2.00000,12.00000' arc='0'/>
 				</POLYGON>
-				<PIN pos='86.00000,28.00000' which='0' elec='0' direction='0' part='0' number='1' show='3' length='10' number_pos='0' centre_name='0'></PIN>
-				<PIN pos='86.00000,40.00000' which='0' elec='0' direction='3' part='0' number='3' show='3' length='10' number_pos='0' centre_name='0'>out</PIN>
+				<PIN pos='86.00000,28.00000' which='0' elec='0' direction='0' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>VBAT</PIN>
+				<PIN pos='86.00000,40.00000' which='0' elec='0' direction='3' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>ADC_OUT</PIN>
 				<POLYGON pos='84.00000,40.00000' style='5' fill='0' polygon='0'>
 					<POINT pos='2.00000,0.00000' arc='0'/>
 					<POINT pos='2.00000,2.00000' arc='0'/>
@@ -605,7 +605,8 @@ download the executable.-->
 					<POINT pos='2.00000,10.00000' arc='0'/>
 					<POINT pos='2.00000,12.00000' arc='0'/>
 				</POLYGON>
-				<PIN pos='86.00000,52.00000' which='0' elec='0' direction='1' part='0' number='2' show='3' length='10' number_pos='0' centre_name='0'>GND</PIN>
+				<PIN pos='86.00000,52.00000' which='0' elec='0' direction='1' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
+			<TEXT pos='90.00000,34.00000' direction='3' font='5' color='000000'>R1 47k / R2 10k</TEXT>
 			</TinyCAD>
 		</SYMBOLDEF>
 		<OPTIONS>
@@ -669,7 +670,7 @@ download the executable.-->
 			<HINT pin='9' net='49'/>
 		</SYMBOL>
 		<SYMBOL id='5' pos='98.00000,92.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
-			<FIELD type='0' description='Ref' value='ESP32DEVKITV1' show='0' pos='1.00000,-29.60000'/>
+			<FIELD type='0' description='Ref' value='ESP32DEVKITV1' show='1' pos='1.00000,-29.60000'/>
 			<FIELD type='0' description='Name' value='ESP32DEVKITV1' show='1' pos='1.00000,-32.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
@@ -726,7 +727,7 @@ download the executable.-->
 			<HINT pin='2' net='86'/>
 		</SYMBOL>
 		<SYMBOL id='8' pos='42.00000,174.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
-			<FIELD type='0' description='Ref' value='BLM' show='1' pos='1.00000,-19.60000'/>
+			<FIELD type='0' description='Ref' value='M1' show='1' pos='1.00000,-19.60000'/>
 			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
@@ -850,7 +851,7 @@ download the executable.-->
 
 
 		<SYMBOL id='8' pos='154.00000,176.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
-			<FIELD type='0' description='Ref' value='BLM' show='1' pos='1.00000,-19.60000'/>
+			<FIELD type='0' description='Ref' value='M2' show='1' pos='1.00000,-19.60000'/>
 			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
@@ -860,7 +861,7 @@ download the executable.-->
 			<HINT pin='3' net='113'/>
 		</SYMBOL>
 		<SYMBOL id='8' pos='154.00000,210.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
-			<FIELD type='0' description='Ref' value='BLM' show='1' pos='1.00000,-19.60000'/>
+			<FIELD type='0' description='Ref' value='M3' show='1' pos='1.00000,-19.60000'/>
 			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
@@ -870,7 +871,7 @@ download the executable.-->
 			<HINT pin='3' net='116'/>
 		</SYMBOL>
 		<SYMBOL id='8' pos='40.00000,212.00000' part='0' rotate='0' can_scale='0' show_power='0' scale_x='1.00000' scale_y='1.00000'>
-			<FIELD type='0' description='Ref' value='BLM' show='1' pos='1.00000,-19.60000'/>
+			<FIELD type='0' description='Ref' value='M4' show='1' pos='1.00000,-19.60000'/>
 			<FIELD type='0' description='Name' value='brushless motor' show='1' pos='1.00000,-22.00000'/>
 			<FIELD type='2' description='$$SPICE_PROLOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
 			<FIELD type='2' description='$$SPICE_EPILOG_PRIORITY' value='5' show='0' pos='0.00000,0.00000'/>
