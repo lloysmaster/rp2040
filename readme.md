@@ -84,7 +84,7 @@ La transición es exclusiva y coordinada: Core 0 valida que el controlador esté
 
 Limitado a ESC BLHeli_S / Bluejay con bootloader SiLabs EFM8. No es compatible con AM32 ni BLHeli_32. Para programar, conectar la batería al ESC y mantener el USB al RP2040; nunca conectar VBAT al GPIO. Retirar las hélices y usar resistencia serie en cada línea de señal.
 
-El módulo 4-Way contiene código GPL-3.0-or-later; ver [LICENSE-GPL-3.0](LICENSE-GPL-3.0). El resto del firmware conserva los avisos MIT existentes; la distribución del firmware combinado debe respetar GPL-3.0-or-later.
+El código propio del proyecto se ofrece bajo MIT ([LICENSE-MIT](LICENSE-MIT)), excepto los componentes identificados con otra licencia. El módulo 4-Way está basado en la interfaz `serial_4way` de Cleanflight/Betaflight, cuyo autor original es 4712, y se distribuye bajo GPL-3.0-or-later ([LICENSE-GPL-3.0](LICENSE-GPL-3.0)). Como está integrado en el mismo ejecutable, la distribución del firmware combinado debe cumplir las condiciones aplicables de GPL-3.0-or-later. Los avisos y el inventario de dependencias de terceros están en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Hardware objetivo
 
