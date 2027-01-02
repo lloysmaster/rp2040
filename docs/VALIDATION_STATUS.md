@@ -18,9 +18,9 @@ Estados: **Validado** = evidencia positiva indicada; **Parcial** = comprobación
 | Estimador de actitud | Validado funcionalmente | La calibración mejoró notablemente y redujo inconsistencias en vuelo. La visualización por MSP no muestra deriva aparente. No se realizó un test unitario de hardware aislado. |
 | Calibración IMU | Validado en uso | Mejora observable frente a versiones anteriores; la calibración se usa como condición de armado. |
 | Filtros gyro / D-term / RPM / SDFT | Parcial/validado en vuelo | Comprobación visual y pruebas de PC para algoritmos; comportamiento de vuelo correcto. No se ha probado de forma específica y sistemática la escritura runtime de todos los parámetros de filtros desde MSP. |
-| PID, anti-windup, I-term y FF | Validado en vuelo + host | Respuesta de control correcta, throttle push, recuperación y menor calentamiento de motores en la configuración actual. Host bench cubre ramas numéricas y mixer; no es simulación aerodinámica. |
+| PID, anti-windup, I-term y FF | Validado en vuelo + host | Respuesta de control correcta, throttle push, recuperación y menor calentamiento de motores en la configuración actual. El tuning todavía admite refinamiento, aunque el conjunto actual funciona correctamente en la mayoría de las condiciones ensayadas. Host bench cubre ramas numéricas y mixer; no es simulación aerodinámica. |
 | Rates, expo y super-rate | Validado | Cambios observados y persistencia de configuración comprobada; comportamiento esperado, incluyendo menor autoridad de yaw. |
-| Mixer Quad-X | Validado en vuelo + host | Salidas y autoridad observadas en vuelo; sweep host de 17.576 casos y verificaciones de saturación. Las combinaciones de flags no se han caracterizado todas físicamente. |
+| Mixer Quad-X | Validado en vuelo + host | Salidas y autoridad observadas en vuelo; sweep host de 17.576 casos y verificaciones de saturación. La pregunta sobre combinaciones adicionales de flags no quedó confirmada como una prueba específica; no declarar todas las combinaciones físicas como validadas. |
 | DShot bidireccional / eRPM | Validado en vuelo | Funcionamiento correcto observado; telemetría usada por filtro RPM y chequeo de motores. |
 | Armado / desarmado | Validado en vuelo | Funcionamiento actual correcto. Se recuerda comportamiento anómalo en una versión anterior, no reproducido en la revisión actual. |
 | CRSF / enlace RC | Validado en vuelo | Recepción, canales, telemetría y supervisión de enlace comprobados. |
@@ -29,7 +29,7 @@ Estados: **Validado** = evidencia positiva indicada; **Parcial** = comprobación
 | GPS | No probado | No se conectó un módulo GPS. No declarar recepción, parsing ni telemetría GPS como validados. |
 | Tensión de batería | Parcial / medición incorrecta | Hay lectura y visualización, pero el valor no coincide con el hardware y no se verificó/calibró con una referencia. No usarla como medición fiable. |
 | Corriente / consumo | No probado | Valores actuales no fiables; sensor de corriente sin validación física. |
-| Telemetría CRSF | Parcial | Operativa en general; se observaron pequeños bugs en la sección de texto/string. |
+| Telemetría CRSF | Parcial | Operativa en general; se observaron pequeños bugs en la sección de texto/string que todavía requieren corrección/verificación. |
 | Persistencia Flash A/B | Host validado; hardware parcial | Pruebas host cubren serialización, CRC, slots, interrupciones simuladas, validación, apply y rollback con setters mock. Se comprobó persistencia en una prueba limitada, pero falta una validación física completa y repetible de escritura, reinicio y restauración en hardware. |
 | Seguridad ante fallos inducidos | Parcial/no probado | No se hicieron pruebas unitarias físicas que requieran desconectar o desoldar el MPU. No inferir cobertura de failsafe IMU a partir de vuelos normales. |
 
