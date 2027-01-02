@@ -68,5 +68,4 @@ values against the active snapshot, and cross-checks `MSP_FILTER_CONFIG`
 against `MSP2_RP2040_CONFIG_AUDIT`.
 
 A successful MSP ACK means Core 1 accepted the candidate. The audit's readback
-check is what confirms Core 0 applied it. These settings are RAM-only; this
-change does not implement flash persistence.
+check is what confirms Core 0 applied it. The setter applies values to runtime state. In the persistence branch, supported filter fields are included in the serialized configuration and can be retained with `MSP_EEPROM_WRITE` while disarmed. Host persistence coverage does not yet establish physical Flash validation; see [FLASH_CONFIG_PERSISTENCE.md](FLASH_CONFIG_PERSISTENCE.md).

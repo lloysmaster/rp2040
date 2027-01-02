@@ -1,8 +1,10 @@
 # Runtime flight-tuning configuration contract
 
-This document describes the active setter/readback contract on
-`feature/betaflight-msp-core1`. It covers PID, Rates, Feedforward,
-I-term Relax and Anti-Gravity. It does not describe Flash persistence.
+This document describes the runtime setter/readback contract in
+`feature/flash-config-persistence`. It covers PID, Rates, Feedforward,
+I-term Relax, Anti-Gravity and the filter configuration interface. Flash
+storage and save/restore behavior are documented separately in
+[FLASH_CONFIG_PERSISTENCE.md](FLASH_CONFIG_PERSISTENCE.md).
 
 ## Runtime ownership and source of truth
 
@@ -123,6 +125,4 @@ not a Flash-save acknowledgement.
 5. Apply and revalidate on Core 0 at a main-loop boundary.
 6. Read back the active state, not only the received payload.
 
-Flash/EEPROM persistence, save acknowledgement and profile management are
-intentionally outside this setter layer. Unsupported writes must return MSP
-errors rather than reporting success.
+Flash persistence is a separate transaction initiated by `MSP_EEPROM_WRITE` after runtime setters have been applied. A setter ACK/readback and a successful persistent save are distinct events. Profile management is not implemented as a Betaflight-style multi-profile system. Unsupported writes must return MSP errors rather than reporting success.

@@ -70,7 +70,7 @@ La asignación física de motores y el sentido de yaw se detallan en la document
 
 La placa expone USB CDC y una implementación parcial de **MSP v1 y MSP v2**, atendida en Core 1 (API anunciada 1.49). Permite consultar información de firmware, estado, sensores, actitud, RC, PID, filtros, batería, mixer, motores y telemetría disponible. También admite setters runtime para PID, rates, PID avanzado (FF/I-term Relax/Anti-Gravity) y parámetros de filtro, mediante mailboxes validados hacia Core 0. Las extensiones privadas MSP2 cubren ajustes que no tienen equivalente estándar.
 
-El identificador de variante usado para habilitar la interfaz del Configurator es un requisito de compatibilidad de la aplicación; **no significa que este firmware sea Betaflight ni que implemente todas sus funciones**. Blackbox y OSD no están implementados. Los cambios runtime de PID/rates/FF/I-term Relax/Anti-Gravity/filtros no tienen persistencia flash; el soporte MSP es parcial y algunos setters son extensiones privadas. Ver `docs/BETAFLIGHT_MSP_CORE1.md` para API 1.49, comandos y límites.
+El identificador de variante usado para habilitar la interfaz del Configurator es un requisito de compatibilidad de la aplicación; **no significa que este firmware sea Betaflight ni que implemente todas sus funciones**. Blackbox y OSD no están implementados. Los cambios runtime de PID/rates/FF/I-term Relax/Anti-Gravity/filtros pueden guardarse mediante `MSP_EEPROM_WRITE` y la persistencia dual-slot en Flash. La implementación cuenta con pruebas host; la validación física completa de escritura, reinicio y restauración sigue pendiente. El soporte MSP es parcial y algunos setters son extensiones privadas. Ver `docs/BETAFLIGHT_MSP_CORE1.md` para API 1.49, comandos y límites.
 
 Documentación y matriz de comandos: [MSP / USB y Betaflight Configurator](docs/BETAFLIGHT_MSP_CORE1.md).
 
@@ -106,9 +106,11 @@ La documentación está separada del overview para mantener este README breve:
 - [MSP, USB y Betaflight Configurator](docs/BETAFLIGHT_MSP_CORE1.md)
 - [Programación de dirección de motores](docs/motor-direction.md)
 
-## Seguridad y estado del proyecto
+## Estado de validación y seguridad
 
-Este firmware está en desarrollo y no debe considerarse listo para vuelo sin validación del hardware, sensores, receptor, ESC, failsafe y comportamiento de control en un entorno seguro. Retirar siempre las hélices durante pruebas de banco y verificación de motores.
+El controlador ha realizado vuelos de prueba con la ruta IMU sin FIFO, control Acro, filtros, PID, mixer, DShot y receptor CRSF. Estas pruebas respaldan el funcionamiento integrado, pero no equivalen a una certificación ni cubren todas las maniobras o condiciones de fallo. GPS y medición de corriente no están validados con hardware; la lectura de tensión de batería requiere calibración/verificación frente al hardware real. La persistencia dispone de regresiones host, pero falta completar la prueba física de guardado y restauración tras reinicio. Consultar [matriz de validación](docs/VALIDATION_STATUS.md) para separar evidencia de vuelo, pruebas host, comprobaciones de interfaz y pendientes.
+
+Retirar siempre las hélices durante pruebas de banco y verificación de motores. No ejecutar pruebas de fallo que requieran desoldar sensores o alterar el cableado si no son representativas o seguras.
 
 ## Licencia
 

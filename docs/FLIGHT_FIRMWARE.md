@@ -4,7 +4,7 @@
 
 Firmware propio para quadcopter Quad-X sobre Raspberry Pi Pico (RP2040), escrito en C con Pico SDK. El modo de vuelo activo en el arranque es **Acro**: los sticks definen velocidades angulares y el controlador PID intenta seguirlas usando el giroscopio.
 
-La configuración activa está centralizada en `config/config.h`. Esta guía describe la rama principal `master` en la revisión documentada. Los valores efectivos se toman de `config/config.h`; las mediciones reales pueden variar respecto de las cadencias nominales.
+La configuración activa está centralizada en `config/config.h`. Esta guía describe la implementación de `feature/flash-config-persistence`; los valores efectivos se toman del código de esa revisión. Los valores efectivos se toman de `config/config.h`; las mediciones reales pueden variar respecto de las cadencias nominales.
 
 ## 2. Arquitectura de ejecución
 
@@ -91,7 +91,7 @@ Hay un controlador por eje: roll, pitch y yaw. La curva de sticks utiliza parám
 - `RC_SUPER_RATE = 0.70`
 - `RC_BASE_RATE_DPS = 200`
 
-El máximo teórico resultante es aproximadamente 667 °/s. Las ganancias PID iniciales, límites de salida, feedforward y límites de actualización por radio también se definen en `config/config.h`. Los cambios de PID/rates recibidos por CRSF o MSP son volátiles: no se guardan en flash y se pierden al reiniciar. FF e I-term Relax también tienen una extensión MSP2 privada para ajuste runtime; no existe persistencia flash.
+El máximo teórico resultante es aproximadamente 667 °/s. Las ganancias PID iniciales, límites de salida, feedforward y límites de actualización por radio también se definen en `config/config.h`. Los cambios de PID/rates/FF/I-term Relax/Anti-Gravity/filtros se aplican en runtime mediante mailboxes hacia Core 0. La configuración persistente se serializa en dos slots Flash A/B y se guarda mediante `MSP_EEPROM_WRITE` cuando el FC está desarmado. La capa de persistencia tiene pruebas host; la validación física completa de guardado, reinicio y restauración sigue pendiente. Ver [FLASH_CONFIG_PERSISTENCE.md](FLASH_CONFIG_PERSISTENCE.md).
 
 ## 6. Mixer Quad-X
 
@@ -218,8 +218,8 @@ docs/                 Documentación técnica
 
 - Firmware en desarrollo; no se declara listo para vuelo.
 - Compatibilidad MSP parcial, no equivalencia funcional con Betaflight.
-- Sin persistencia de parámetros PID/configuración en flash.
+- Persistencia dual-slot implementada y cubierta por pruebas host; falta completar validación física en la placa.
 - Blackbox y OSD no implementados.
-- GPS no está habilitado en el ciclo principal actual.
-- Sensor de corriente deshabilitado por defecto.
+- GPS: existe driver y configuración de UART, pero no está integrado al ciclo principal de vuelo ni validado con un módulo GPS.
+- Sensor de corriente deshabilitado por defecto; no hay medición de corriente validada.
 - El filtro RPM requiere DShot bidireccional y telemetría eRPM válida.
