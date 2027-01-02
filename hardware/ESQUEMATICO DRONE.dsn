@@ -159,16 +159,16 @@ download the executable.-->
 			<TinyCAD>
 				<PIN pos='100.00000,76.00000' which='0' elec='0' direction='2' part='0' number='1' show='1' length='10' number_pos='0' centre_name='0'>VCC</PIN>
 				<PIN pos='100.00000,78.00000' which='0' elec='0' direction='2' part='0' number='2' show='1' length='10' number_pos='0' centre_name='0'>GND</PIN>
-				<PIN pos='100.00000,80.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>SCL</PIN>
-				<PIN pos='100.00000,82.00000' which='0' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>SDA</PIN>
+				<PIN pos='100.00000,80.00000' which='0' elec='0' direction='2' part='0' number='3' show='1' length='10' number_pos='0' centre_name='0'>SCL / SCLK</PIN>
+				<PIN pos='100.00000,82.00000' which='0' elec='0' direction='2' part='0' number='4' show='1' length='10' number_pos='0' centre_name='0'>SDA / SDI (MOSI)</PIN>
 				<PIN pos='100.00000,84.00000' which='0' elec='0' direction='2' part='0' number='5' show='1' length='10' number_pos='0' centre_name='0'>EDA</PIN>
 				<PIN pos='100.00000,90.00000' which='0' elec='0' direction='2' part='0' number='6' show='1' length='10' number_pos='0' centre_name='0'>ECL</PIN>
-				<PIN pos='100.00000,92.00000' which='0' elec='0' direction='2' part='0' number='7' show='1' length='10' number_pos='0' centre_name='0'>ADO</PIN>
+				<PIN pos='100.00000,92.00000' which='0' elec='0' direction='2' part='0' number='7' show='1' length='10' number_pos='0' centre_name='0'>AD0 / SDO (MISO)</PIN>
 				<PIN pos='100.00000,94.00000' which='0' elec='0' direction='2' part='0' number='8' show='1' length='10' number_pos='0' centre_name='0'>INT</PIN>
-				<PIN pos='100.00000,96.00000' which='0' elec='0' direction='2' part='0' number='9' show='1' length='10' number_pos='0' centre_name='0'>NCS</PIN>
+				<PIN pos='100.00000,96.00000' which='0' elec='0' direction='2' part='0' number='9' show='1' length='10' number_pos='0' centre_name='0'>NCS / CS</PIN>
 				<PIN pos='100.00000,98.00000' which='0' elec='0' direction='2' part='0' number='10' show='1' length='10' number_pos='0' centre_name='0'>FSYNC</PIN>
 				<RECTANGLE a='100.00000,76.00000' b='116.00000,98.00000' style='5' fill='5'/>
-				<TEXT pos='102.00000,90.00000' direction='3' font='3' color='000000'>MPU6500</TEXT>
+				<TEXT pos='102.00000,90.00000' direction='3' font='3' color='000000'>GY-MPU6500  |  SPI</TEXT>
 				<ELLIPSE a='110.00000,76.00000' b='116.00000,82.00000' style='5' fill='0'/>
 				<ELLIPSE a='110.00000,92.00000' b='116.00000,98.00000' style='5' fill='0'/>
 			</TinyCAD>
