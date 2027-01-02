@@ -1,67 +1,83 @@
-# Diagnostico de IMU y control
+# Diagnóstico de IMU y control
 
-La instrumentacion detallada se selecciona por sectores desde `config/config.h` o mediante defines del compilador. La configuracion normal deja todos los sectores detallados desactivados.
+## Arquitectura medida
 
-## Capa operativa (siempre activa)
+La adquisición activa del MPU6500 **no utiliza su FIFO hardware**. El pin DRDY indica una muestra nueva a 8 kHz; la ISR llama a la rutina de adquisición SPI + DMA y acumula acelerómetro y giroscopio. El foreground consume el acumulador y ejecuta el control con decimación nominal 4:1 (8 kHz → 2 kHz).
 
-La logica de seguridad no depende de estos defines y nunca se desactiva mediante ellos:
+No confundir:
+- **FIFO del MPU6500:** no se utiliza en la ruta de vuelo actual.
+- **FIFO PIO de DShot:** sí se utiliza en el subsistema de ESC para transmitir y capturar respuestas de telemetría bidireccional; no es una ruta FIFO de IMU.
+- Los nombres históricos `IMU_FIFO_*` / `fifo_*` en instrumentación no cambian esta arquitectura.
 
-- deteccion de overflow del FIFO y timeout de muestras;
-- secuencia y consumo de muestras;
-- failsafe y condiciones que impiden armar;
-- ejecucion normal del control y salidas.
+## Protecciones operativas
 
-Esta capa no agrega cronometraje de cada funcion. `IMU_DIAGNOSTICS_ENABLED=0` desactiva la instrumentacion de diagnostico, no las protecciones del firmware.
+La lógica de seguridad permanece activa aunque la instrumentación detallada esté deshabilitada:
+- detección de pérdida/timeout de muestras IMU;
+- continuidad y acumulación de eventos DRDY;
+- validación de calibración y condiciones de prearm;
+- failsafe de enlace CRSF;
+- supervisión de respuesta de ESC y desarme por fallos de motor.
 
-## Sectores detallados
+`IMU_DIAGNOSTICS_ENABLED=0` desactiva los cronómetros/informes opcionales, no estas protecciones.
+
+## Sectores de instrumentación
 
 | Define | Alcance |
 |---|---|
-| `IMU_DIAG_LOOP_DETAIL` | Informe principal: servicio FIFO, backlog/edad estimada, intervalos, tiempos generales del loop, protocolo, control de alto nivel, seguridad, salidas y housekeeping. |
-| `IMU_DIAG_ATTITUDE_DETAIL` | Subfases internas de attitude: RPM, SDFT, filtros, estimador, PID y rates. |
-| `IMU_DIAG_DSHOT_DETAIL` | Subfases internas del driver DShot: reconstruccion/decodificacion RX y preparacion/envio TX. |
+| `IMU_DIAG_LOAD_DETAIL` | Carga/costos agregados de adquisición y procesamiento, cuando el informe correspondiente está habilitado. |
+| `IMU_DIAG_AGE_DETAIL` | Edad/latencia de las muestras y servicio DRDY. |
+| `IMU_DIAG_LOOP_DETAIL` | Informe principal: intervalo y tiempo total del loop, adquisición, protocolo, control de alto nivel, seguridad, salidas y housekeeping. |
+| `IMU_DIAG_ATTITUDE_DETAIL` | Subfases internas de attitude: RPM, SDFT, filtros gyro, estimador, PID y rates. |
+| `IMU_DIAG_DSHOT_DETAIL` | Subfases del driver DShot: preparación/envío TX y drenaje/decodificación RX de telemetría ESC. |
 
-Los sectores ATTITUDE y DSHOT requieren LOOP porque el informe actual se publica mediante el mailbox de diagnostico del loop. Al desactivar un sector, sus cronometros internos no se ejecutan; sus campos quedan en cero en el informe.
+ATTITUDE y DSHOT requieren LOOP porque sus resultados se publican mediante el informe del loop. Los sectores desactivados no ejecutan sus cronómetros y sus campos pueden aparecer en cero; cero no significa que la operación real haya consumido cero tiempo.
 
-## Ejemplos de compilacion
+## Cadencias nominales
 
-Medicion general del FIFO y del loop:
+| Subsistema | Cadencia configurada | Observación |
+|---|---:|---|
+| MPU6500 DRDY/adquisición | 8 kHz | Determinada por configuración del sensor. |
+| Control, filtros, PID, mixer y actualización de DShot | 2 kHz | Periodo nominal de 500 µs; el periodo efectivo se mide a partir de las muestras y puede variar. |
+| Estimador de actitud (integración del cuaternión) | 500 Hz | Se ejecuta una vez cada cuatro ciclos de control. |
+| Conversión a ángulos Euler (roll/pitch/yaw) | 125 Hz | Se actualizan cada cuatro iteraciones del estimador; son los ángulos consumidos por MSP/CRSF. |
+| Housekeeping (batería/telemetría/debug) | 1 kHz | Divisor del loop (`HOUSEKEEPING_DIV`). |
+| Medición de batería | 50 Hz | `BATTERY_SAMPLE_PERIOD_US=20000`; `battery_update()` se llama desde housekeeping y aplica su propio límite temporal. |
+| Snapshot Core 0 → Core 1 para MSP | 100 Hz nominales | Se marca uno cada 10 ciclos de housekeeping y se publica fuera de la rutina de control. Si el lazo se retrasa, la cadencia efectiva también baja. |
+| Telemetría CRSF | Periodos configurados: attitude 10 Hz, batería 5 Hz, GPS 2 Hz y modo 1 Hz | `telemetry_update()` prioriza los tipos mediante una cadena `else if`; son periodos objetivo, no garantías independientes. GPS no se inicializa ni actualiza desde `main.c`, por lo que no hay telemetría GPS operativa en el firmware principal. |
 
-```text
--DIMU_DIAG_LOOP_DETAIL=1
+La configuración GPS tiene periodos definidos, pero el procesamiento GPS no está integrado actualmente en el ciclo principal; no interpretar el valor de 2 Hz como GPS operativo.
+
+## Ejemplos de compilación
+
+Desde la raíz, con el toolchain/Pico SDK configurado:
+
+```bash
+cmake -S . -B build -DCMAKE_C_FLAGS="-DIMU_DIAGNOSTICS_ENABLED=1 -DIMU_DIAG_LOOP_DETAIL=1"
+cmake --build build -j4
 ```
 
-Investigar el costo interno de attitude/filtros:
+Instrumentación de attitude/SDFT/filtros:
 
-```text
--DIMU_DIAG_LOOP_DETAIL=1 -DIMU_DIAG_ATTITUDE_DETAIL=1
+```bash
+cmake -S . -B build -DIMU_DIAGNOSTICS_ENABLED=1 \
+  -DIMU_DIAG_LOOP_DETAIL=1 -DIMU_DIAG_ATTITUDE_DETAIL=1
+cmake --build build -j4
 ```
 
-Investigar DShot:
+Instrumentación DShot:
 
-```text
--DIMU_DIAG_LOOP_DETAIL=1 -DIMU_DIAG_DSHOT_DETAIL=1
+```bash
+cmake -S . -B build -DIMU_DIAGNOSTICS_ENABLED=1 \
+  -DIMU_DIAG_LOOP_DETAIL=1 -DIMU_DIAG_DSHOT_DETAIL=1
+cmake --build build -j4
 ```
 
-Medicion completa (solo durante una investigacion):
+Compatibilidad: `IMU_FIFO_DIAGNOSTIC` se conserva como alias histórico para habilitar los sectores de detalle del loop/attitude/DShot. Para trabajo nuevo usar los defines por sector.
 
-```text
--DIMU_DIAG_LOOP_DETAIL=1 -DIMU_DIAG_ATTITUDE_DETAIL=1 -DIMU_DIAG_DSHOT_DETAIL=1
-```
+## Interpretación y límites
 
-Desactivar toda instrumentacion detallada:
-
-```text
--DIMU_DIAGNOSTICS_ENABLED=0
-```
-
-## Compatibilidad
-
-El define anterior `IMU_FIFO_DIAGNOSTIC=1` se conserva y activa los tres sectores, reproduciendo la compilacion de diagnostico completa que se utilizaba antes de esta separacion. Para nuevas pruebas conviene usar los defines por sector.
-
-## Consideraciones de medicion
-
-- El informe se formatea y transmite desde Core 1; el loop de control no imprime texto por USB.
-- Activar LOOP agrega cronometraje de alto nivel en Core 0. ATTITUDE y DSHOT agregan cronometraje interno en sus respectivos subsistemas.
-- Para comparar rendimiento, mantener la misma configuracion de defines entre ejecuciones y comparar primero la compilacion normal sin sectores detallados.
-- Los valores de sectores desactivados son cero y no deben interpretarse como tiempos reales nulos.
+- El informe se formatea/transmite desde Core 1; el loop de vuelo no debe imprimir por USB.
+- Activar cronometraje agrega trabajo en Core 0 y puede alterar las mediciones; comparar compilaciones con los mismos defines.
+- Separar tiempo de servicio DRDY, intervalo entre muestras, intervalo entre iteraciones y duración de cada etapa: no son magnitudes intercambiables.
+- La frecuencia 2 kHz es nominal, no una garantía de ejecución exacta bajo cualquier carga.
+- La instrumentación de DShot describe el FIFO/PIO y la telemetría del ESC, no el FIFO interno del MPU6500.

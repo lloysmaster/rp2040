@@ -25,7 +25,7 @@ endif()
 # ====================================================================================
 set(PICO_BOARD pico CACHE STRING "Board type")
 
-# Prefer an existing local SDK installation if present; otherwise fall back to
+# Prefer an existing local Pico SDK installation if present; otherwise fall back to
 # fetching a copy into the project. This avoids CMake add_subdirectory errors
 # when the fetched copy references files outside the expected source tree.
 set(local_pico_sdk_path "${USERHOME}/.pico-sdk/sdk/${sdkVersion}")
@@ -35,7 +35,7 @@ if(EXISTS ${local_pico_sdk_path})
     set(PICO_SDK_PATH "${local_pico_sdk_path}" CACHE PATH "Path to the Raspberry Pi Pico SDK" FORCE)
 else()
     set(PICO_SDK_FETCH_FROM_GIT ON CACHE BOOL "Fetch Pico SDK from GitHub if no local SDK is available" FORCE)
-    set(PICO_SDK_FETCH_FROM_GIT_PATH "${CMAKE_CURRENT_LIST_DIR}/.pico-sdk" CACHE FILEPATH "Location for the Pico SDK checkout" FORCE)
+    set(PICO_SDK_FETCH_FROM_GIT_PATH "${CMAKE_CURRENT_LIST_DIR}/.pico-sdk" CACHE FILEPATH "Location for the SDK checkout" FORCE)
     set(PICO_SDK_FETCH_FROM_GIT_TAG "${sdkVersion}" CACHE STRING "Pico SDK tag" FORCE)
     unset(ENV{PICO_SDK_PATH})
     set(PICO_SDK_PATH "" CACHE PATH "Path to the Raspberry Pi Pico SDK" FORCE)
@@ -44,6 +44,9 @@ endif()
 include(pico_sdk_import.cmake)
 
 project(rp2040 C CXX ASM)
+
+# Flash-safety failures must be reported to MSP, not terminate the FC via assert.
+add_compile_definitions(PICO_FLASH_ASSERT_ON_UNSAFE=0)
 
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
@@ -55,6 +58,8 @@ add_executable(rp2040
                       src/hal/mpu/mpu.c
                       src/hal/rx/crossfire.c
                       src/core/attitude.c
+                      src/config/fc_config.c
+                      src/config/fc_config_flash.c
                       src/control/pid.c
                       src/control/rates.c
                       src/control/dynamic_sdft.c
@@ -97,6 +102,7 @@ target_link_libraries(rp2040
         pico_stdlib
         pico_unique_id
         pico_multicore
+        pico_flash
         tinyusb_device
         hardware_spi
         hardware_dma
@@ -105,6 +111,25 @@ target_link_libraries(rp2040
         hardware_adc
         hardware_vreg
         hardware_gpio)
+
+# Reserve two erase sectors at the end of the selected board's Flash.
+# PICO_FLASH_SIZE_BYTES comes from the Pico SDK board definition, not a
+# hard-coded assumption about every RP2040 module's Flash capacity.
+set(FC_CONFIG_FLASH_RESERVED_BYTES 8192)
+math(EXPR FC_CONFIG_FLASH_LINK_LENGTH
+     "${PICO_FLASH_SIZE_BYTES} - ${FC_CONFIG_FLASH_RESERVED_BYTES}")
+if(FC_CONFIG_FLASH_LINK_LENGTH LESS 65536)
+    message(FATAL_ERROR "Flash is too small for firmware plus config reservation")
+endif()
+
+# Pico SDK 2.2.0 memmap_default.ld includes pico_flash_region.ld.
+# pico_standard_link adds CMAKE_BINARY_DIR to the linker search path, so
+# generate the region fragment there instead of using a newer SDK-only API.
+configure_file(
+    "${CMAKE_CURRENT_LIST_DIR}/linker/pico_flash_region.ld.in"
+    "${CMAKE_BINARY_DIR}/pico_flash_region.ld"
+    @ONLY
+)
 
 # Add the standard include files to the build
 target_include_directories(rp2040 PRIVATE

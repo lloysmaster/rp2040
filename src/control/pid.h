@@ -2,6 +2,7 @@
 #define PID_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "math/fixed_point.h"
 #include "control/gyro_filter.h"   // pt1_t
 
@@ -31,6 +32,8 @@ typedef struct {
     bool  iterm_setpoint_primed;
     // Multiplicador temporal de la velocidad de acumulacion del integrador.
     float i_gain_boost;
+    /* Previous mixer saturation direction: -1, 0, +1. */
+    int8_t mixer_saturation_direction;
 } pid_t;
 
 // pid_init ya configura el filtro D con LOOP_FREQ_HZ (y resetea su estado).
@@ -39,6 +42,10 @@ void pid_set_d_filter(pid_t *pid, float cutoff_hz, float fs_hz);
 void pid_set_ff(pid_t *pid, float kff, float max_ff_term);
 void pid_set_iterm_relax(pid_t *pid, bool enabled, float setpoint_rate_rad_s);
 void pid_set_i_gain_boost(pid_t *pid, float boost);
+void pid_set_mixer_saturation(pid_t *pid, int8_t direction);
+void pid_reset_derivative_state(pid_t *pid);
+float pid_limit_d_scale_hz(float dt_s);
+bool pid_is_dt_acceptable(float dt_s);
 void pid_reset(pid_t *pid);
 
 // measurement_q evita float -> fixed; d_scale_hz = 1/dt_s se comparte entre ejes.

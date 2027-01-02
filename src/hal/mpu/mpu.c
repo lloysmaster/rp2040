@@ -421,9 +421,70 @@ void mpu_acquisition_diag_get(mpu_acquisition_diag_t *out)
 }
 
 // ---- Calibración del sesgo del giroscopio ----
-// Un solo acumulador para el bucle principal y para mpu_calibrate(). La ventana
-// se parte en bloques para detectar movimientos lentos que el pico a pico no ve.
-#define CAL_BLOCKS 10
+// Antes de estimar el bias se exige estabilidad sostenida en ventanas cortas.
+// Esto descarta transitorios de alimentación/inicialización y movimientos al
+// conectar la batería sin depender del estado del receptor.
+#define CAL_BLOCKS 10u
+
+static struct {
+    uint16_t count, max_spread;
+    uint8_t good_blocks;
+    float g_sum[3], g_sq[3], a_min[3], a_max[3];
+    float g_min[3], g_max[3];
+} cal_settle;
+static bool cal_settling;
+
+static void cal_settle_reset_window(void) {
+    cal_settle.count = 0u;
+    for (int i = 0; i < 3; ++i) {
+        cal_settle.g_sum[i] = 0.0f;
+        cal_settle.g_sq[i] = 0.0f;
+        cal_settle.g_min[i] = 1.0e9f;
+        cal_settle.g_max[i] = -1.0e9f;
+        cal_settle.a_min[i] = 1.0e9f;
+        cal_settle.a_max[i] = -1.0e9f;
+    }
+}
+
+static bool cal_settle_feed(const float gyro[3], const int16_t accel[3]) {
+    ++cal_settle.count;
+    for (int i = 0; i < 3; ++i) {
+        const float g = gyro[i];
+        const float a = (float)accel[i];
+        cal_settle.g_sum[i] += g;
+        cal_settle.g_sq[i] += g * g;
+        if (g < cal_settle.g_min[i]) cal_settle.g_min[i] = g;
+        if (g > cal_settle.g_max[i]) cal_settle.g_max[i] = g;
+        if (a < cal_settle.a_min[i]) cal_settle.a_min[i] = a;
+        if (a > cal_settle.a_max[i]) cal_settle.a_max[i] = a;
+    }
+
+    if (cal_settle.count < GYRO_CALIBRATION_SETTLE_BLOCK_SAMPLES)
+        return false;
+
+    bool stable = true;
+    const float inv_n = 1.0f / (float)cal_settle.count;
+    for (int i = 0; i < 3; ++i) {
+        const float mean = cal_settle.g_sum[i] * inv_n;
+        float variance = cal_settle.g_sq[i] * inv_n - mean * mean;
+        if (variance < 0.0f) variance = 0.0f;
+        const float spread = cal_settle.g_max[i] - cal_settle.g_min[i];
+        const float accel_spread = cal_settle.a_max[i] - cal_settle.a_min[i];
+        if (spread > (float)cal_settle.max_spread ||
+            sqrtf(variance) > GYRO_CALIBRATION_MAX_STD_LSB ||
+            accel_spread > ACCEL_CALIBRATION_MAX_DRIFT_G * ACCEL_SENSITIVITY_LSB_PER_G)
+            stable = false;
+    }
+
+    if (stable) {
+        if (cal_settle.good_blocks < GYRO_CALIBRATION_SETTLE_REQUIRED_BLOCKS)
+            ++cal_settle.good_blocks;
+    } else {
+        cal_settle.good_blocks = 0u;
+    }
+    cal_settle_reset_window();
+    return cal_settle.good_blocks >= GYRO_CALIBRATION_SETTLE_REQUIRED_BLOCKS;
+}
 
 static struct {
     uint16_t target, count, block_len, max_spread;
@@ -438,6 +499,10 @@ void mpu_cal_start(uint16_t samples, uint16_t max_spread_lsb) {
     cs.block_len = cs.target / CAL_BLOCKS;
     cs.max_spread = max_spread_lsb;
     cs.count = 0;
+    cal_settle.good_blocks = 0u;
+    cal_settle.max_spread = max_spread_lsb;
+    cal_settle_reset_window();
+    cal_settling = true;
     for (int i = 0; i < 3; ++i) {
         cs.g_sum[i] = cs.g_sq[i] = cs.a_sum[i] = 0.0;
         cs.g_min[i] = cs.g_block_min[i] = cs.a_block_min[i] = 1e9f;
@@ -508,6 +573,13 @@ static mpu_cal_status_t cal_add(const float gyro[3], const int16_t accel[3]) {
 }
 
 mpu_cal_status_t mpu_cal_feed(void) {
+    if (cal_settling) {
+        if (cal_settle_feed(g_avg_gyro, g_accel_last)) {
+            cal_settling = false;
+            /* La muestra que cierra el asentamiento se descarta. */
+        }
+        return MPU_CAL_RUNNING;
+    }
     return cal_add(g_avg_gyro, g_accel_last);
 }
 
@@ -516,6 +588,7 @@ bool mpu_calibrate(uint16_t samples, uint16_t max_spread_lsb) {
         return false;
     }
     mpu_cal_start(samples, max_spread_lsb);
+    cal_settling = false; /* La API bloqueante adquiere su propia ventana. */
     mpu_cal_status_t status;
     do {
         int16_t gyro_raw[3], accel[3];

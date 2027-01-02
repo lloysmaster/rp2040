@@ -197,8 +197,8 @@ typedef struct {
 void mpu_acquisition_diag_reset(void);
 void mpu_acquisition_diag_get(mpu_acquisition_diag_t *out);
 
-// Calibración sin bloquear: mpu_cal_start() y después una llamada a
-// mpu_cal_feed() por cada mpu_take_averaged_imu_fixed().
+// Calibración online: mpu_cal_start() exige ventanas consecutivas estables
+// antes de acumular el bias. Llamar mpu_cal_feed() por cada muestra promediada.
 void mpu_cal_start(uint16_t samples, uint16_t max_spread_lsb);
 mpu_cal_status_t mpu_cal_feed(void);
 

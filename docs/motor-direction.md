@@ -43,8 +43,8 @@ dshotprog <index> 21         # temporary Reversed
 - 12 saves the setting in the ESC's nonvolatile memory.
 - 20 and 21 select temporary normal/reversed rotation; they do not save flash.
 
-The private MSP2 CLI-command channel (`0x3012`) and legacy RP2040 command
-(`0x300D`) remain for backwards compatibility and diagnostics. Neither is
+The private MSP2 CLI-command channel (`0x3012`) and legacy RP2040 private command
+(`0xF00D`) remain for backwards compatibility and diagnostics. Neither is
 used by the Configurator's individual direction buttons.
 
 ## Safety and execution
