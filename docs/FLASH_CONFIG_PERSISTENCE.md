@@ -77,18 +77,18 @@ The emulator's partial erase model is simplified. It is not intended to model
 the physical Flash controller's behavior during brownout. No physical power-cut
 test is part of the planned validation.
 
-## Validation still required
+## Validation status and remaining work
 
-A passing host test is a software regression result, not hardware certification.
-Before flight use, still perform:
+Host regression tests pass according to the project test record. The user has also reported a limited hardware check and an observed persistence result; this is evidence that the save/restore path has worked at least once, but it is not a complete hardware validation campaign. A passing host test is a software regression result, not hardware certification.
+
+The following items remain to be confirmed or repeated on the target:
 
 - a real Pico SDK target build for the selected board;
 - inspection of the linker map to confirm both reserved sectors are outside
   the firmware image;
 - confirmation of the board's actual Flash capacity and sector/page geometry;
-- a disarmed hardware test of save, USB/MSP acknowledgement, reboot and restore;
-- verification that the real attitude subsystem applies the restored values;
+- a repeatable end-to-end test recording the exact saved values, MSP response, power cycle/reboot and restored Core-0 readback;
+- a complete verification that all persisted groups (PID, advanced tuning, filters and rates) restore correctly through the real attitude/rates implementation;
 - confirmation that Core 0 control timing remains unaffected during the save path.
 
-No test result should be interpreted as proof of physical power-loss behavior,
-multicore timing or real hardware Flash integrity.
+The limited hardware result must not be interpreted as proof of physical power-loss behavior, multicore timing under all conditions or exhaustive Flash integrity.
