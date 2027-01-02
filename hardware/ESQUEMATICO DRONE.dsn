@@ -698,7 +698,7 @@ download the executable.-->
 			<HINT pin='28' net='78'/>
 			<HINT pin='29' net='201'/>
 			<HINT pin='3' net='53'/>
-			<HINT pin='30' net='200'/>
+			<HINT pin='30' net='231'/>
 			<HINT pin='4' net='54'/>
 			<HINT pin='5' net='55'/>
 			<HINT pin='6' net='56'/>
@@ -933,7 +933,7 @@ download the executable.-->
 <LABEL pos='98.00000,80.00000' direction='3' font='5' color='208000' style='1'>CRSF_TX</LABEL>
 <LABEL pos='98.00000,82.00000' direction='3' font='5' color='208000' style='1'>GPS_RX</LABEL>
 <LABEL pos='98.00000,88.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
-<LABEL pos='98.00000,90.00000' direction='3' font='5' color='208000' style='1'>3V3</LABEL>
+<LABEL pos='98.00000,90.00000' direction='3' font='5' color='208000' style='1'>GPS_3V3</LABEL>
 <LABEL pos='118.00000,114.00000' direction='3' font='5' color='208000' style='1'>5V</LABEL>
 <LABEL pos='118.00000,106.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
 <LABEL pos='100.00000,114.00000' direction='3' font='5' color='208000' style='1'>VBAT</LABEL>
@@ -996,5 +996,7 @@ download the executable.-->
 <LABEL pos='98.00000,116.00000' direction='3' font='5' color='208000' style='1'>3V3</LABEL>
 <LABEL pos='98.00000,112.00000' direction='3' font='5' color='208000' style='1'>GND</LABEL>
 <LABEL pos='98.00000,110.00000' direction='3' font='5' color='208000' style='1'>5V</LABEL>
+		<TEXT pos='104.00000,96.00000' direction='3' font='5' color='000000'>GY-NEO6MV2: VCC=GPS_3V3, GND, TX -&gt; ESP32 D4 (GPS_RX), RX &lt;- ESP32 D5 (GPS_TX)</TEXT>
+
 	</TinyCAD>
 </TinyCADSheets>
