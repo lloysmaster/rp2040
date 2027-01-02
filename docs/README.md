@@ -10,6 +10,8 @@ Esta carpeta contiene la documentación técnica y de funcionamiento del firmwar
 - [Parámetros de configuración](CONFIGURATION_PARAMETERS.md) — qué ajustes se pueden cambiar por MSP, validaciones, límites y persistencia.
 - [Filtros configurables en runtime](MSP_RUNTIME_FILTERS.md) — cadena de filtros, rangos aceptados y setters estándar/privados.
 - [Programación de dirección de motores](motor-direction.md) — secuencias MSPv2 del asistente Betaflight, comandos DShot persistentes/temporales, coordinación entre cores y seguridad.
+- [Persistencia de configuración](FLASH_CONFIG_PERSISTENCE.md) — formato, slots A/B, transacción de guardado y pruebas host.
+- [Matriz de validación](VALIDATION_STATUS.md) — evidencia disponible por subsistema, pruebas de vuelo/host/MSP y pendientes.
 
 ## Alcance
 
